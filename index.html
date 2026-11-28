@@ -3381,6 +3381,14 @@ html.desk .dk-desk .dk-add input:focus{outline:none;border-color:var(--ink-text)
 html.desk .dk-desk .dk-add #dockAddCards{position:absolute;right:3px;top:3px;width:30px !important;height:30px !important;padding:0 !important;}
 html.desk .dk-desk .dk-add #dockAddCards::after{content:none !important;}
 html.desk .dk-desk .dk-find #dockFilterChev{position:absolute;right:3px;top:3px;width:30px;height:30px;padding:0;margin:0;display:flex;align-items:center;justify-content:center;border-radius:6px;font-size:15px;}   /* 1.127 */
+html.desk .dk-desk .dk-find #dockFilterChev svg{width:18px;height:18px;display:block;}   /* 1.129: a funnel */
+html.desk .dk-desk .dk-find #dockFilterChev.on{color:var(--mark);}
+/* 1.129 PC: the deck filter drops down right under the find field, wherever
+   the page is scrolled (it used to sit at the top of the page) */
+html.desk #dlPanelBox.dl-cover.dl-under,
+html.desk .dl-bridge:not(.dl-bridge-60) > #dlPanelBox.dl-cover.dl-under{position:fixed !important;inset:auto !important;top:var(--dlu-top,120px) !important;left:var(--dlu-left,auto) !important;width:var(--dlu-w,420px) !important;min-height:0 !important;max-height:calc(100vh - var(--dlu-top,120px) - 16px) !important;z-index:39;overflow:auto;}
+html.desk #dlPanelBox.dl-cover.dl-under > .panel-card{flex:0 0 auto;}
+html.desk #dlPanelBox.dl-under .df-compact > .panel-h{order:-1;}   /* reads top-down: title, fields, Search */
 html.desk .dk-desk .dk-add-list{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:90;background:var(--pop-bg);border:1.5px solid var(--pop-line);border-radius:10px;overflow:hidden;box-shadow:0 14px 34px rgba(0,0,0,0.55);display:flex;flex-direction:column;max-height:60vh;overflow-y:auto;min-width:280px;}
 html.desk .dk-desk .dk-add-opt{display:block;width:100%;text-align:left;background:none;border:none;border-bottom:1px solid var(--pop-line);color:var(--ink-text);padding:8px 12px;font-size:14px;cursor:pointer;}
 html.desk .dk-desk .dk-add-opt.on{outline:2px solid var(--ink-text);outline-offset:-2px;}
@@ -7891,6 +7899,14 @@ function wireSearchClears(){
       place();
     });
     inp._clrPlace = place;
+    // 1.129: Esc asks the same of every search field -- anything to clear?
+    inp._clrOn = ()=>{ if(inp.value) return true; if(ext){ try{ return !!ext.active(); }catch(err){} } return false; };
+    inp._clrAll = ()=>{
+      const adv = !!ext;
+      if(inp.value){ inp.value = ''; inp.dispatchEvent(new Event('input', { bubbles: true })); }
+      if(adv){ try{ ext.clear(); }catch(err){} }
+      try{ if(inp.isConnected) place(); }catch(err){}
+    };
     requestAnimationFrame(place);
   });
 }
@@ -7904,6 +7920,16 @@ const _clrExtra = {
   colSearchQ: {
     active: ()=>colFilterActive(),
     clear: ()=>{ clearCollectionFilters(); }
+  },
+  // 1.129: find in deck -- the x (and Esc) clears the words AND the filter
+  dockSearchInput: {
+    active: ()=>dlFilterSet(),
+    clear: ()=>{ const d = getDeck(state.activeDeckId); if(d) clearDeckFind(d); }
+  },
+  // 1.129: Inspiration -- the x (and Esc) also clears the chosen menus
+  bsName: {
+    active: ()=>{ const s2 = state.browseSel || {}; return !!(state.browseTypal || s2.count || s2.combo || s2.theme || s2.tribe || s2.type); },
+    clear: ()=>{ state.browseSel = { count:'', combo:'', theme:'', tribe:'', type:'' }; state.browseNameQ = ''; state.browseTypal = null; render(); }
   }
 };
 function replaceSearchClears(){
@@ -8931,13 +8957,19 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '1.128';
+const APP_VERSION = '1.129';
 const CHANGELOG_NOTES = {
   en: [
-    "PC: menus at the top everywhere"
+    "PC: filter icon in find-in-deck",
+    "PC: filter opens under the search bar",
+    "Clear button also clears filters",
+    "Esc clears search and filters"
   ],
   nl: [
-    "PC: menu's overal bovenaan"
+    "PC: filtericoon bij zoeken in deck",
+    "PC: filter opent onder de zoekbalk",
+    "Kruisje wist ook de filters",
+    "Esc wist zoeken en filters"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -8947,6 +8979,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-11-28';
 const CHANGELOG_HISTORY = [
+  { v: '1.128', d: '2026-11-28',
+    en: ["PC: menus at the top everywhere"],
+    nl: ["PC: menu's overal bovenaan"] },
   { v: '1.127', d: '2026-11-28',
     en: ["Card page stays open after a move", "Proxies: only new cards, which ones out", "PC: zoomed card without the cross", "PC: find-in-deck in the add field"],
     nl: ["Kaartpagina blijft open na verplaatsen", "Proxies: alleen nieuwe, welke eruit", "PC: ingezoomde kaart zonder kruisje", "PC: zoeken in deck op het toevoegveld"] },
@@ -10822,8 +10857,8 @@ function closeDeckFilterPanel(d, keepFilter){
   const box = document.getElementById('dlPanelBox');
   if(box){ box.className = ''; box.innerHTML = dlPanelHtml(d); }
   document.querySelectorAll('[data-panel]').forEach(x=>x.classList.remove('active'));
-  const ch = document.getElementById('dockFilterChev'); if(ch) ch.textContent = '▾';
   if(!keepFilter){ state.dlFilter = { ci: [] }; state.dlFilterOn = false; }
+  syncDeckFiltBtn();
   try{ refreshDecklistBox(d); }catch(e){}
   scrollToPageFoot();
 }
@@ -16108,7 +16143,7 @@ function deckMeterHtml(d){
     return `<div class="deck-dock dk-desk" id="deckMeterRow">
     <div class="dk-mid"><div class="dk-types">${dockTypeCounts(d)}</div>
       ${state.dlSearchOpen
-        ? `<div class="dk-add dk-find" style="--nb:1"><input id="dockSearchInput" class="dock-search" type="text" enterkeyhint="search" placeholder="${trS('Find in deck…')}" value="${escapeHtml(state.dlSearchQ||'')}" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="in-chev" id="dockFilterChev" title="${trS('Advanced filter')}">${state.dlPanel==='dsearch'?'▴':'▾'}</button></div>`
+        ? `<div class="dk-add dk-find" style="--nb:1"><input id="dockSearchInput" class="dock-search" type="text" enterkeyhint="search" placeholder="${trS('Find in deck…')}" value="${escapeHtml(state.dlSearchQ||'')}" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="in-chev dk-filt${(state.dlPanel==='dsearch' || dlFilterSet()) ? ' on' : ''}" id="dockFilterChev" title="${trS('Advanced filter')}" aria-label="${trS('Advanced filter')}">${funnelSvg()}</button></div>`
         : `<div class="dk-add"><input id="dkAddQ" type="text" placeholder="${NL ? 'Kaart toevoegen…' : 'Add a card…'}" autocomplete="off" autocapitalize="off" spellcheck="false" value="${escapeHtml(state._dkAddQ || '')}"><button class="dk-tool" id="dockAddCards" title="${NL ? 'Kaarten zoeken en toevoegen' : 'Find and add cards'}">${ICONS.plus}</button><div class="dk-add-list" id="dkAddList" hidden></div></div>`}
       ${tools}</div>
     <button class="icon-btn" id="menuBtn" title="${trS('Menu')}">${ICONS.dots}</button>
@@ -19633,7 +19668,48 @@ function openLogGameOverlay(d){
 function dlBoxClass(){
   const p = state.dlPanel;
   if(!p) return '';
+  if(p === 'dsearch' && isDesk()) return 'dl-cover dl-under';   // 1.129 PC: under the find field
   return (p==='impexp' || p==='import' || p==='export') ? 'dl-popup' : 'dl-cover';
+}
+/* 1.129 the find-in-deck helpers: is a filter set, the funnel's state, the
+   PC drop-down's place, and one "clear everything" for the x and Esc */
+function funnelSvg(){
+  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h18l-7 8.2V19l-4 1.8v-8.1z"/></svg>';
+}
+function dlFilterSet(){
+  const f = state.dlFilter;
+  return !!(f && (f.name || f.text || f.type || f.tag || f.mvVal || (f.ci && f.ci.length)));
+}
+function syncDeckFiltBtn(){
+  const ch = document.getElementById('dockFilterChev'); if(!ch) return;
+  if(ch.classList.contains('dk-filt')) ch.classList.toggle('on', state.dlPanel === 'dsearch' || dlFilterSet());
+  else ch.textContent = state.dlPanel === 'dsearch' ? '▴' : '▾';
+}
+function placeDeskFilter(){
+  const b = document.getElementById('dlPanelBox');
+  if(!b || !b.classList.contains('dl-under')) return;
+  const dock = document.getElementById('deckMeterRow');
+  const f = document.querySelector('#deckMeterRow .dk-find') || dock;
+  if(!f) return;
+  const r = f.getBoundingClientRect(), dr = dock ? dock.getBoundingClientRect() : r;
+  const vw = window.innerWidth;
+  const w = Math.min(Math.max(420, Math.round(r.width)), vw - 24);
+  const left = Math.max(12, Math.min(Math.round(r.left), vw - w - 12));
+  b.style.setProperty('--dlu-top', Math.round(dr.bottom + 6) + 'px');
+  b.style.setProperty('--dlu-left', left + 'px');
+  b.style.setProperty('--dlu-w', w + 'px');
+}
+window.addEventListener('resize', ()=>{ try{ placeDeskFilter(); }catch(e){} });
+function clearDeckFind(d){
+  clearTimeout(state._dfT);
+  state.dlFilter = { ci: [] }; state.dlFilterOn = false; state.dlSearchQ = '';
+  const inp = document.getElementById('dockSearchInput'); if(inp && inp.value) inp.value = '';
+  if(state.dlPanel === 'dsearch'){
+    const pBox = document.getElementById('dlPanelBox');
+    if(pBox){ pBox.innerHTML = dlPanelHtml(d); wireDlPanel(d); }
+  }
+  syncDeckFiltBtn();
+  try{ refreshDecklistBox(d); }catch(e){}
 }
 function toggleDlPanel(d, panelKey){
       // Dock tools always work ON the decklist: pressed from Stats or Deck
@@ -19776,6 +19852,8 @@ function wireDlPanel(d){
   document.querySelector('.dl-panel-x')?.addEventListener('click', ()=>{ try{ history.back(); }catch(e){ state.dlPanel = null; render(); } });
   if(state.dlPanel==='dsearch'){
     const f = state.dlFilter || (state.dlFilter = { ci: [] });
+    try{ placeDeskFilter(); }catch(e){}
+    requestAnimationFrame(()=>{ try{ placeDeskFilter(); syncDeckFiltBtn(); }catch(e){} });
     // No live filtering anymore — fields only collect values; the Search
     // button below applies them, exactly like the Search page.
     const bind = (id, key)=>{
@@ -20421,9 +20499,10 @@ function wireMeterRow(d){
     // 1.35: the keyboard goes down ONCE, before the panel opens; once it is
     // gone the page settles on its foot again.
     try{ document.activeElement && document.activeElement.blur && document.activeElement.blur(); }catch(err){}
+    // 1.129 PC: closing keeps what is set -- the x in the field clears it
+    if(isDesk() && state.dlPanel === 'dsearch'){ closeDeckFilterPanel(d, true); return; }
     toggleDlPanel(d, 'dsearch');
-    const ch = document.getElementById('dockFilterChev');
-    if(ch) ch.textContent = state.dlPanel === 'dsearch' ? '▴' : '▾';
+    syncDeckFiltBtn();
     if(state.dlPanel === 'dsearch') setTimeout(()=>{ try{ scrollToPageFoot(); }catch(err){} }, 380);
   });
   {
@@ -37841,11 +37920,11 @@ function renderModal(){
   if(m.type==='keys'){   // 1.77
     const NL = appLang() === 'nl';
     const rows = NL ? [
-      ['/', 'Naar het zoekveld van de pagina'], ['Esc', 'Sluit de kaart, het venster of de dialoog'], ['\u2190 \u2192', 'Vorige / volgende kaart op een kaartpagina'],
+      ['/', 'Naar het zoekveld van de pagina'], ['Esc', 'Sluit de kaart, het venster of de dialoog; wist zoeken en filters'], ['\u2190 \u2192', 'Vorige / volgende kaart op een kaartpagina'],
       ['Ctrl+Z', 'Laatste wijziging in het deck ongedaan maken'], ['Ctrl+V', 'Plak een decklijst om hem te importeren'], ['Shift+klik', 'Een reeks kaarten selecteren'],
       ['Rechtsklik', 'Snel kaartmenu op een kaart'], ['Muis op kaart', 'In de decklijst: de kaart groot zien'], ['?', 'Dit overzicht']
     ] : [
-      ['/', 'Jump to the page\u2019s search field'], ['Esc', 'Close the card, window or dialog'], ['\u2190 \u2192', 'Previous / next card on a card page'],
+      ['/', 'Jump to the page\u2019s search field'], ['Esc', 'Close the card, window or dialog; clears search and filters'], ['\u2190 \u2192', 'Previous / next card on a card page'],
       ['Ctrl+Z', 'Undo the last change to the deck'], ['Ctrl+V', 'Paste a deck list to import it'], ['Shift+click', 'Select a range of cards'],
       ['Right-click', 'Quick card menu on a card'], ['Mouse on card', 'In the decklist: see the card big'], ['?', 'This overview']
     ];
@@ -38914,11 +38993,25 @@ document.addEventListener('keydown', (e)=>{
   if(isDesk()) e.preventDefault();
   if(e.defaultPrevented && !isDesk()) return;
   const t = e.target;
+  // 1.129: Esc clears a search: the words AND its filters -- everything shows again
+  const clrVis = el=>{ const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const clrIn = scope=>Array.from(document.querySelectorAll('input')).filter(i=>i._clrAll && clrVis(i) && scope(i) && i._clrOn());
+  if(t && t.tagName === 'INPUT' && t._clrAll && t._clrOn()){ e.preventDefault(); t._clrAll(); return; }
   if(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)){ try{ t.blur(); }catch(_){} return; }
   if(document.getElementById('nselPop')) return;   // its own Esc
   if(state.modal){ e.preventDefault(); closeModal(); return; }
   if(document.querySelector('main.xt-tiles .xt-body:not([hidden])')){ e.preventDefault(); xtCloseAll(); return; }   // 1.77: an Extras window
-  if(state.overlayStack && state.overlayStack.length){ e.preventDefault(); closeTopOverlay(); }
+  if(state.overlayStack && state.overlayStack.length){
+    e.preventDefault();
+    const ovs = document.querySelectorAll('body > .overlay:not(.swipe-leaving)'), top = ovs[ovs.length - 1];
+    const hits = top ? clrIn(i=>top.contains(i)) : [];
+    if(hits.length){ hits.forEach(i=>i._clrAll()); return; }
+    closeTopOverlay(); return;
+  }
+  const hits = clrIn(i=>!i.closest('.overlay'));
+  if(hits.length){ e.preventDefault(); hits.forEach(i=>i._clrAll()); return; }
+  // nothing left to clear: the PC deck filter drop-down folds away
+  if(state.screen === 'decklist' && state.dlPanel === 'dsearch'){ const d = getDeck(state.activeDeckId); if(d){ e.preventDefault(); closeDeckFilterPanel(d, true); } }
 });
 /* Keyboard: '/' jumps to the search field of the page (Search when the page
    has none). Typing in a field is left alone. */
@@ -39616,7 +39709,7 @@ function appBackStep(viaHistory){
         document.querySelectorAll('[data-panel]').forEach(x=>x.classList.remove('active'));
         // Closing Search deck clears the search whole: the full deck returns.
         if(wasSearch){ if(!state.dlSearchOpen){ state.dlFilter = { ci: [] }; state.dlFilterOn = false; } try{ refreshDecklistBox(d); }catch(err){} scrollToPageFoot(); }
-        const _chv = document.getElementById('dockFilterChev'); if(_chv) _chv.textContent = '▾';
+        syncDeckFiltBtn();   // 1.129: the PC funnel keeps its icon
       }
       rearm({screen: state.screen}, '#'+state.screen);
       return true;
