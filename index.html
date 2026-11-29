@@ -527,6 +527,7 @@ main.card-detail > div:nth-child(2){order:10;}
    panel) anchored down by the dock instead of drifting to the top. */
 #builderBody{display:flex;flex-direction:column-reverse;justify-content:flex-start;min-height:calc(100vh - var(--nav-h) - 290px);flex:1 0 auto;}
 #builderBody[hidden], #dkAddRes[hidden]{display:none !important;}   /* 1.132: the add bar's results take the deck's place */
+#dkAddRes{padding-bottom:28px;}   /* 1.133: the last row clears the bar */
 /* A short deck (only its leader) rests on the dock like a full one: the
    body fills the free height; the list box takes the room above the
    leader strip, and the big + sits in its middle. */
@@ -8963,19 +8964,15 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '1.132';
+const APP_VERSION = '1.133';
 const CHANGELOG_NOTES = {
   en: [
-    "Add a card: filter icon in the bar",
-    "Add a card: filters open from the side",
-    "Add a card: results replace the deck",
-    "Add a card: closing keeps your search"
+    "Add a card: last row of results visible",
+    "Add a card: deck stays where you were"
   ],
   nl: [
-    "Kaart toevoegen: filtericoon in de balk",
-    "Kaart toevoegen: filter vanaf de zijkant",
-    "Kaart toevoegen: resultaten i.p.v. deck",
-    "Kaart toevoegen: sluiten bewaart zoeken"
+    "Kaart toevoegen: laatste rij zichtbaar",
+    "Kaart toevoegen: deck blijft op z'n plek"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -8985,6 +8982,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-11-29';
 const CHANGELOG_HISTORY = [
+  { v: '1.132', d: '2026-11-29',
+    en: ["Add a card: filter icon in the bar", "Add a card: filters open from the side", "Add a card: results replace the deck", "Add a card: closing keeps your search"],
+    nl: ["Kaart toevoegen: filtericoon in de balk", "Kaart toevoegen: filter vanaf de zijkant", "Kaart toevoegen: resultaten i.p.v. deck", "Kaart toevoegen: sluiten bewaart zoeken"] },
   { v: '1.131', d: '2026-11-29',
     en: ["PC: back button in its normal colour", "PC: click beside find-in-deck closes it", "PC: Esc closes find-in-deck"],
     nl: ["PC: terugknop weer in normale kleur", "PC: klik naast zoeken in deck sluit het", "PC: Esc sluit zoeken in deck"] },
@@ -11020,7 +11020,7 @@ function render(){
   }
   if(state.screen !== 'decklist' && state._dkAdvOwn){
     // 1.132: the add bar's search belonged to the deck page
-    state._dkAdvOwn = null; state._dkAddQ = '';
+    state._dkAdvOwn = null; state._dkAddQ = ''; state._dkDeckGap = null; state._dkResWas = false;
     if(state.screen !== 'search') state.searchPinnedDeckId = null;
     state.searchRan = false; state.searchResults = []; state.searchSel = null;
     state.searchName = ''; state.advOpen = false;
@@ -18261,14 +18261,34 @@ function dkAdvActive(){
 function dkAddResMode(){
   return !isDesk() && state.screen === 'decklist' && !!state.dlAddOpen && state.builderTab === 'list' && !!state.searchRan;
 }
+/* 1.133: where the deck was (its distance from the page foot) is kept while
+   the results stand in for it; when the deck comes back, so does that place */
+function dkSaveGap(){
+  const se = document.scrollingElement || document.documentElement;
+  state._dkDeckGap = Math.max(0, se.scrollHeight - window.scrollY - window.innerHeight);
+}
+function dkHoldDeck(){
+  const g = state._dkDeckGap;
+  if(g == null) return;
+  const put = ()=>{
+    if(state.screen !== 'decklist' || dkAddResMode()) return;
+    const se = document.scrollingElement || document.documentElement;
+    const y = Math.max(0, se.scrollHeight - window.innerHeight - g);
+    if(Math.abs(window.scrollY - y) > 2) window.scrollTo(0, y);
+  };
+  put(); requestAnimationFrame(put); [80, 220, 450].forEach(ms=>setTimeout(put, ms));
+}
 function dkAddShow(){
   const on = dkAddResMode();
+  const was = !!state._dkResWas; state._dkResWas = on;
+  if(on && !was && state._dkDeckGap == null && state.screen === 'decklist') dkSaveGap();   // the deck's place, just before it steps aside
   const bb = document.getElementById('builderBody'), rb = document.getElementById('dkAddRes');
   if(bb && bb.hidden !== on) bb.hidden = on;
   if(rb && rb.hidden !== !on) rb.hidden = !on;
   const fb = document.getElementById('dkAddFilt');
   if(fb) fb.classList.toggle('on', !!state.advOpen || dkAdvActive());
   try{ const inp = document.getElementById('dkAddQ'); if(inp && inp._clrPlace) inp._clrPlace(); }catch(e){}
+  if(was && !on) dkHoldDeck();   // 1.133: the deck returns where it was
 }
 // the bar takes the (shared) search state over: fresh, pinned to this deck
 function dkAddOwn(d){
@@ -20507,6 +20527,7 @@ function wireDeskAddField(d){
         close(); clearTimeout(t); clearTimeout(state._dkReT);
         state._dkAddQ = inp.value; state.searchName = inp.value;
         const dd = getDeck(state.activeDeckId) || d; dkAddOwn(dd);
+        if(!dkAddResMode()) dkSaveGap();   // 1.133
         if(state.advOpen) dkAdvToggle(false);
         try{ inp.blur(); }catch(err){}
         runAdvancedSearch();
@@ -20587,6 +20608,7 @@ function wireMeterRow(d){
       try{ refreshDecklistBox(d); }catch(e){}
     }
     dkAddOwn(d);
+    if(!state.searchRan) dkSaveGap();   // 1.133
     state.dlAddOpen = true;   // 1.132: what was filled in before is still there
     updateDeckMeter(d);
     dkAddShow();
@@ -20599,7 +20621,13 @@ function wireMeterRow(d){
     try{ document.activeElement && document.activeElement.blur && document.activeElement.blur(); }catch(err){}
     dkAddOwn(d);
     const q = document.getElementById('dkAddQ'); if(q) state.searchName = q.value;
+    // 1.133: the sheet opens OVER the page -- the deck (or the results) holds still
+    const deckIn = !dkAddResMode();
+    if(deckIn) dkSaveGap();
+    const se = document.scrollingElement || document.documentElement, gap0 = se.scrollHeight - window.scrollY - window.innerHeight;
     dkAdvToggle(!state.advOpen);
+    if(deckIn) dkHoldDeck();
+    else { const keep = ()=>{ const y = Math.max(0, se.scrollHeight - window.innerHeight - gap0); if(Math.abs(window.scrollY - y) > 2) window.scrollTo(0, y); }; requestAnimationFrame(keep); [80, 220, 450].forEach(ms=>setTimeout(keep, ms)); }
   });
   document.querySelectorAll('.dk-type').forEach(b=>b.addEventListener('click', ()=>{
     // A tap on a type count JUMPS to that category and names it — the map
