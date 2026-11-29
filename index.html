@@ -1155,6 +1155,18 @@ button.bld-mini{border:none;background:none;cursor:pointer;display:block;}
 .px-row .px-nm{flex:1;min-width:0;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .px-row small{flex:none;font-size:11px;color:var(--sub-text);}
 .px-row small.px-new{color:var(--brass);font-weight:700;}   /* 1.127 */
+/* 1.136 PC: three columns of big cards, picked like a multi-select */
+html.desk .deckpick-scrim > .deckpick.px-grid{max-width:min(980px, calc(100vw - 48px));}
+html.desk .px-grid .px-list{display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:14px;max-height:min(66vh, 900px);padding:4px;align-content:start;}
+html.desk .px-grid .px-row{position:relative;flex-direction:column;align-items:stretch;gap:6px;padding:8px;border-radius:12px;}
+html.desk .px-grid .px-row input{display:none;}
+html.desk .px-grid .px-row img{width:100%;border-radius:8px;}
+html.desk .px-grid .px-row .px-nm{text-align:center;font-size:14px;white-space:normal;}
+html.desk .px-grid .px-row small{text-align:center;}
+html.desk .px-grid .px-row.on{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold);}
+html.desk .px-grid .px-row .sel-check{position:absolute;top:14px;right:14px;width:28px;height:28px;border-radius:50%;background:var(--gold);color:#241A04;box-shadow:0 1px 4px rgba(0,0,0,0.5);font-weight:700;display:none;align-items:center;justify-content:center;font-size:16px;pointer-events:none;}
+html.desk .px-grid .px-row.on .sel-check{display:flex;}
+body:has(#proxyPick) #printOverlay{z-index:220 !important;}   /* the printings open OVER the proxy window */
 .px-out{border:1.5px solid var(--line);border-radius:10px;padding:8px;background:var(--field);}
 .px-out-h{font-size:13px;font-weight:700;color:var(--ink-text);margin:0 0 6px;}
 .px-out-list{display:flex;flex-direction:column;gap:4px;max-height:22vh;overflow-y:auto;}
@@ -8996,13 +9008,19 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '1.135';
+const APP_VERSION = '1.136';
 const CHANGELOG_NOTES = {
   en: [
-    "Legal cards no longer marked red"
+    "Search tags: mdfc, transform and more",
+    "Colour filter now finds two-sided cards",
+    "PC proxies: 3 columns, big cards",
+    "PC proxies: right click for printing"
   ],
   nl: [
-    "Legale kaarten niet meer rood omrand"
+    "Zoektags: mdfc, transform en meer",
+    "Kleurfilter: ook dubbelzijdige kaarten",
+    "Pc-proxies: 3 kolommen, grote kaarten",
+    "Pc-proxies: rechtsklik voor printing"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9012,6 +9030,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-11-29';
 const CHANGELOG_HISTORY = [
+  { v: '1.135', d: '2026-11-29',
+    en: ["Legal cards no longer marked red"],
+    nl: ["Legale kaarten niet meer rood omrand"] },
   { v: '1.134', d: '2026-11-29',
     en: ["Add a card: no keyboard when filled in"],
     nl: ["Kaart toevoegen: ingevuld, geen toetsen"] },
@@ -18692,7 +18713,10 @@ function _deckFilterPredicate(d, f){
       const op = f.mvOp || '=';
       if(op === '<=' ? !(mv <= v) : op === '>=' ? !(mv >= v) : mv !== v) return false;
     }
-    if(tagQ){
+    if(tagQ && shapeTag(tagQ)){
+      // 1.136: a card shape -- the card's layout decides
+      if(!shapeTag(tagQ).ly.includes(cardLayoutOf(c, e))) return false;
+    } else if(tagQ){
       const user = getCardTags(d, c.name).map(low);
       let auto = [];
       if(e && e.o && ix.tagByOid){ auto = ix.tagByOid.get(e.o) || []; }
@@ -20049,7 +20073,7 @@ function wireDlPanel(d){
       const fill = ()=>{
         if(!inp || !pop) return;
         const q = inp.value.trim().toLowerCase().replace(/\s+/g, '-');
-        const hits = BUDGET_OTAGS.filter(t=>!q || t.includes(q)).slice().sort((a,b)=>a.localeCompare(b)).slice(0, 400);
+        const hits = tagPickList().filter(t=>!q || t.includes(q)).slice().sort((a,b)=>a.localeCompare(b)).slice(0, 400);
         pop.innerHTML = hits.map(t=>`<button type="button" data-dftagpick="${t}">${t}</button>`).join('');
         pop.hidden = !hits.length;
         pop.querySelectorAll('[data-dftagpick]').forEach(o=>o.addEventListener('mousedown', (ev)=>{
@@ -22672,7 +22696,7 @@ function wireAdvancedPanel(){
       if(!inp || !pop) return;
       const q = inp.value.trim().toLowerCase().replace(/\s+/g, '-');
       const on = new Set(otagSearchList(state.searchOtag));
-      const hits = BUDGET_OTAGS.filter(t=>!q || t.includes(q)).slice().sort((a,b)=>a.localeCompare(b)).slice(0, 400);
+      const hits = tagPickList().filter(t=>!q || t.includes(q)).slice().sort((a,b)=>a.localeCompare(b)).slice(0, 400);
       pop.innerHTML = hits.map(t=>`<button type="button" data-otagpick="${t}" class="${on.has(t) ? 'on' : ''}">${on.has(t) ? '\u2713 ' : ''}${t}</button>`).join('');
       pop.hidden = !hits.length;
       pop.querySelectorAll('[data-otagpick]').forEach(o=>o.addEventListener('click', ()=>{
@@ -22691,7 +22715,8 @@ function wireAdvancedPanel(){
       if(e.key !== 'Enter') return;
       const q = inp.value.trim().toLowerCase().replace(/\s+/g, '-');
       if(!q) return;
-      const hit = BUDGET_OTAGS.includes(q) ? q : (BUDGET_OTAGS.filter(t=>t.includes(q)).length === 1 ? BUDGET_OTAGS.find(t=>t.includes(q)) : q);
+      const TL = tagPickList();
+      const hit = TL.includes(q) ? q : (TL.filter(t=>t.includes(q)).length === 1 ? TL.find(t=>t.includes(q)) : q);
       if(!otagSearchList(state.searchOtag).includes(hit)) toggle(hit);
       inp.value = '';
     }, true);
@@ -22754,7 +22779,7 @@ function buildAdvancedClause(){
     });
   }
   if(state.searchKeyword.trim()) parts.push(`keyword:"${state.searchKeyword.trim().replace(/"/g,'')}"`);
-  otagSearchList(state.searchOtag).forEach(t=>parts.push('otag:' + t));   // 1.33: every picked tag
+  otagSearchList(state.searchOtag).forEach(t=>parts.push(shapeTag(t) ? shapeTag(t).q : 'otag:' + t));   // 1.33: every picked tag (1.136: a shape is its is:)
   if(state.searchFlavorText.trim()) parts.push(`ft:"${state.searchFlavorText.trim().replace(/"/g,'')}"`);
   if(state.searchArtist.trim()) parts.push(`a:"${state.searchArtist.trim().replace(/"/g,'')}"`);
 
@@ -22918,7 +22943,8 @@ async function localSearch(limit){
       .map(low).filter(Boolean);
   }
   const kw = low((st.searchKeyword || '').trim());
-  const otagWant = otagSearchList(st.searchOtag).map(normTagKey);   // 1.33: all of them
+  const otagWant = otagSearchList(st.searchOtag).filter(t=>!shapeTag(t)).map(normTagKey);   // 1.33: all of them
+  const shapeWant = otagSearchList(st.searchOtag).map(shapeTag).filter(Boolean);           // 1.136: card shapes
   const idWant = Object.keys(st.searchColors || {}).filter(c=>c !== 'C' && st.searchColors[c]);
   const idColorless = !!(st.searchColors && st.searchColors.C) && !idWant.length;
   const ccWant = Object.keys(st.searchCardColors || {}).filter(c=>c !== 'C' && st.searchCardColors[c]);
@@ -22944,8 +22970,10 @@ async function localSearch(limit){
     }
     if(idColorless){ if((c.ci || '') !== '') continue; }
     else if(idWant.length && !_lsColors(c.ci, idWant, st.searchColorMode)) continue;
-    if(ccColorless){ if((c.c || '') !== '') continue; }
-    else if(ccWant.length && !_lsColors(c.c, ccWant, st.searchCardColorMode)) continue;
+    // 1.136: a double-faced card keeps its colours on its faces
+    const _cc = c.c || (c.f ? [...new Set(c.f.map(f=>f.c || '').join('').split(''))].join('') : '');
+    if(ccColorless){ if(_cc !== '') continue; }
+    else if(ccWant.length && !_lsColors(_cc, ccWant, st.searchCardColorMode)) continue;
     if(st.searchCmcOp && st.searchCmcVal !== '' && !_lsOp(c.mv, st.searchCmcOp, st.searchCmcVal)) continue;
     if((st.searchManaCost || '').trim() && !_lsCostFits(c.mc, st.searchManaCost.trim())) continue;
     if(st.searchPowOp && st.searchPowVal !== '' && !_lsOp(c.pw, st.searchPowOp, st.searchPowVal)) continue;
@@ -22955,6 +22983,7 @@ async function localSearch(limit){
       const tags = new Set(((ix.tagByOid && c.o) ? (ix.tagByOid.get(c.o) || []) : []).map(normTagKey));
       if(!otagWant.every(t=>tags.has(t))) continue;
     }
+    if(shapeWant.length && !shapeWant.every(sh=>sh.ly.includes(String(c.ly || '').toLowerCase()))) continue;
     if(rars.length && !rars.includes(low(c.r))) continue;
     if(st.searchEurMin > 0 && !(c.eur != null && +c.eur >= st.searchEurMin)) continue;
     if(st.searchEurMax != null && !(c.eur != null && +c.eur <= st.searchEurMax)) continue;
@@ -26214,10 +26243,16 @@ function openProxySheet(d){
   el.style.zIndex = 210; el.style.alignItems = 'flex-end';
   const outHtml = out.length ? `<div class="px-out"><div class="px-out-h">${T(`Haal uit je proxystapel (${nOut})`, `Take out of your proxy pile (${nOut})`)}</div>
       <div class="px-out-list">${out.map(o=>`<div class="px-out-row">${o.img ? `<img src="${escapeHtml(o.img)}" alt="" loading="lazy">` : ''}<span class="px-nm">${escapeHtml(o.name)}${o.n > 1 ? ` <b>×${o.n}</b>` : ''}</span></div>`).join('')}</div></div>` : '';
-  el.innerHTML = `<div class="deckpick bc-sheet px-sheet">
+  // 1.136 PC: three wide columns of big cards, picked like a multi-select
+  // (a gold ring and tick, no tick boxes); one button selects or clears all;
+  // the right mouse button changes a card's printing
+  const desk = isDesk();
+  el.innerHTML = `<div class="deckpick bc-sheet px-sheet${desk ? ' px-grid' : ''}">
     <button type="button" class="primary-btn" id="pxGo" style="width:100%;margin:0;"></button>
-    <div class="px-quick">${hist ? `<button type="button" class="ghost-btn" data-pxq="new">${T('Nieuw', 'New')}</button>` : ''}<button type="button" class="ghost-btn" data-pxq="all">${T('Alles', 'All')}</button><button type="button" class="ghost-btn" data-pxq="unowned">${T('Zonder collectie', 'Skip owned')}</button><button type="button" class="ghost-btn" data-pxq="none">${T('Niets', 'None')}</button></div>
-    <div class="px-list">${list.map((g, i)=>`<label class="px-row"><input type="checkbox" data-px="${i}" ${g.on ? 'checked' : ''}><img src="${cardImageMed(g.card)}" alt="" loading="lazy"><span class="px-nm">${escapeHtml(g.card.name)}${(g.isNew ? g.need : g.qty) > 1 ? ` <b>×${g.isNew ? g.need : g.qty}</b>` : ''}</span>${g.isNew ? `<small class="px-new">${T('Nieuw', 'New')}</small>` : (hist && g.before ? `<small>${T('Al geprint', 'Printed')}</small>` : g.owned ? `<small>${T('In je collectie', 'In your collection')}</small>` : g.tok ? `<small>Token</small>` : '')}</label>`).join('')}</div>
+    <div class="px-quick">${hist ? `<button type="button" class="ghost-btn" data-pxq="new">${T('Nieuw', 'New')}</button>` : ''}${desk
+      ? `<button type="button" class="ghost-btn" data-pxq="toggle" id="pxAll"></button><button type="button" class="ghost-btn" data-pxq="unowned">${T('Zonder collectie', 'Skip owned')}</button>`
+      : `<button type="button" class="ghost-btn" data-pxq="all">${T('Alles', 'All')}</button><button type="button" class="ghost-btn" data-pxq="unowned">${T('Zonder collectie', 'Skip owned')}</button><button type="button" class="ghost-btn" data-pxq="none">${T('Niets', 'None')}</button>`}</div>
+    <div class="px-list">${list.map((g, i)=>`<label class="px-row${g.on ? ' on' : ''}" data-pxi="${i}"${desk ? ` title="${T('Rechtermuisknop: andere printing', 'Right click: change printing')}"` : ''}><input type="checkbox" data-px="${i}" ${g.on ? 'checked' : ''}><img src="${cardImageMed(g.card)}" alt="" loading="lazy">${desk ? '<span class="sel-check">\u2713</span>' : ''}<span class="px-nm">${escapeHtml(g.card.name)}${(g.isNew ? g.need : g.qty) > 1 ? ` <b>×${g.isNew ? g.need : g.qty}</b>` : ''}</span>${g.isNew ? `<small class="px-new">${T('Nieuw', 'New')}</small>` : (hist && g.before ? `<small>${T('Al geprint', 'Printed')}</small>` : g.owned ? `<small>${T('In je collectie', 'In your collection')}</small>` : g.tok ? `<small>Token</small>` : '')}</label>`).join('')}</div>
     ${outHtml}
     <div class="bc-head"><div><b>${T('Welke kaarten printen?', 'Which cards to print?')}</b><span>${hist
       ? T(`Sinds je vorige print (${when}): ${nNew} nieuw, ${nOut} eruit.`, `Since your last print (${when}): ${nNew} new, ${nOut} out.`)
@@ -26231,13 +26266,37 @@ function openProxySheet(d){
     const b = el.querySelector('#pxGo');
     b.textContent = n ? T(`Print ${n} kaart${n === 1 ? '' : 'en'}`, `Print ${n} card${n === 1 ? '' : 's'}`) : T('Kies kaarten', 'Pick cards');
     b.disabled = !n;
-    el.querySelectorAll('[data-px]').forEach(cb=>{ cb.checked = !!list[+cb.dataset.px].on; });
+    el.querySelectorAll('[data-px]').forEach(cb=>{ cb.checked = !!list[+cb.dataset.px].on; const row = cb.closest('.px-row'); if(row) row.classList.toggle('on', cb.checked); });
+    const ta = el.querySelector('#pxAll');
+    if(ta) ta.textContent = list.every(g=>g.on) ? T('Alles deselecteren', 'Deselect all') : T('Alles selecteren', 'Select all');
   };
   el.querySelectorAll('[data-px]').forEach(cb=>cb.addEventListener('change', ()=>{ list[+cb.dataset.px].on = cb.checked; paint(); }));
   el.querySelectorAll('[data-pxq]').forEach(b=>b.addEventListener('click', ()=>{
     const q = b.dataset.pxq;
+    if(q === 'toggle'){ const allOn = list.every(g=>g.on); list.forEach(g=>{ g.on = !allOn; }); paint(); return; }   // 1.136
     list.forEach(g=>{ g.on = q === 'all' ? true : q === 'none' ? false : q === 'new' ? (g.isNew && !g.owned && !g.tok) : (!g.owned && !g.tok); });
     paint();
+  }));
+  // 1.136 PC: right click -- the usual printings window; the pick shows at
+  // once here and is the deck's printing from then on (every copy of it)
+  if(desk) el.querySelectorAll('.px-row[data-pxi]').forEach(row=>row.addEventListener('contextmenu', (e)=>{
+    e.preventDefault(); e.stopPropagation();
+    const g = list[+row.dataset.pxi];
+    if(!g) return;
+    openPrintingGrid(g.card, (picked)=>{
+      const chosen = Object.assign({}, picked, { pin: 1 });
+      if(!g.tok){
+        const nm = g.card.name;
+        if(d.admiral && d.admiral.name === nm) d.admiral = chosen;
+        if(d.partner && d.partner.name === nm) d.partner = chosen;
+        (d.cards || []).forEach((c, k)=>{ if(c && c.name === nm) d.cards[k] = chosen; });
+        scheduleSave(d);
+        try{ refreshDecklistBox(d); }catch(err){}
+      }
+      g.card = g.tok ? Object.assign({}, picked, { id: g.card.id }) : chosen;
+      const im = row.querySelector('img'); if(im) im.src = cardImageMed(g.card);
+      toast(T(`Nu de ${chosen.set_name || ''} printing.`, `Now the ${chosen.set_name || ''} printing.`));
+    });
   }));
   el.addEventListener('click', (e)=>{ if(e.target === el) brSheetClose('proxyPick'); });
   el.querySelector('#pxGo').addEventListener('click', ()=>{
@@ -29393,6 +29452,27 @@ function edhrecTagCatalogFrom(data){
    carry a hyphenless variant (pillow-fort vs pillowfort). Comparing on a
    normalized key — letters and digits only — makes those the same theme. */
 /* 1.33: the advanced search's picked tags, from their comma list. */
+/* 1.136: card SHAPES as tags -- not Scryfall tags but layouts (is:mdfc
+   and friends). They sit in the tag lists like any tag; a search turns
+   them into the right Scryfall words, the device checks the card's layout.
+   They stay out of the Similar/Budget ranking catalogue on purpose. */
+function shapeTag(t){
+  const T = {
+    mdfc:      { ly: ['modal_dfc'], q: 'is:mdfc' },
+    transform: { ly: ['transform'], q: 'is:transform' },
+    adventure: { ly: ['adventure'], q: 'is:adventure' },
+    split:     { ly: ['split'],     q: 'is:split' },
+    flip:      { ly: ['flip'],      q: 'is:flip' }
+  };
+  return T[String(t || '').trim().toLowerCase()] || null;
+}
+function tagPickList(){
+  const shapes = ['mdfc', 'transform', 'adventure', 'split', 'flip'];
+  return BUDGET_OTAGS.concat(shapes.filter(x=>!BUDGET_OTAGS.includes(x)));
+}
+function cardLayoutOf(c, e){
+  return String((c && c.layout) || (e && e.ly) || '').toLowerCase();
+}
 function otagSearchList(v){
   const out = [];
   String(v || '').split(',').forEach(t=>{
@@ -38960,7 +39040,7 @@ function cardImgShape(el){
 /* What a right-click lands on: a card picture (or a decklist text row). */
 function ctxCardTarget(t){
   if(!t || !t.closest) return null;
-  if(t.closest('.overlay.cs-pop, #hoverPrevBox, .cd-hero, .life-grid-v2')) return null;
+  if(t.closest('.overlay.cs-pop, #hoverPrevBox, .cd-hero, .life-grid-v2, #proxyPick')) return null;   // 1.136: the proxy window has its own clicks
   const row = t.closest('[data-himg]'); if(row) return row;
   let img = t.tagName === 'IMG' ? t : null;
   if(!img){ const tile = t.closest('.sr-tile, .sc-tile, .vg-card, .col-tile, .pair-cell'); img = tile ? tile.querySelector('img') : null; }
