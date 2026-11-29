@@ -6076,9 +6076,40 @@ function commanderVerdict(card){
       const bc = _bulkIdx && _bulkIdx.byName && _bulkIdx.byName.get(String(card.name || '').toLowerCase());
       if(bc && bc.lg === 'legal') return 'legal';
     }catch(e){}
+    // 1.135: the weekly database can be that old too (a set that just came
+    // out). Scryfall is asked once; its answer is kept for a week and the
+    // deck redraws -- the red rim goes when the card page says Legal.
+    const lv = cmdrLiveLegality(card.name);
+    if(lv) return lv === 'legal' ? 'legal' : 'not_legal';
+    cmdrAskLive(card.name);
     return 'not_legal';
   }
   return 'legal';
+}
+function _cmdrLiveStore(){
+  if(!window._cmdrLiveMem){
+    try{ window._cmdrLiveMem = JSON.parse(localStorage.getItem('admiral_app:cmdrLive') || 'null') || {}; }catch(e){ window._cmdrLiveMem = {}; }   // the key written out: this runs before LS_PREFIX exists
+  }
+  return window._cmdrLiveMem;
+}
+function cmdrLiveLegality(name){
+  const st = _cmdrLiveStore(), nm = String(name || '');
+  const rec = st[nm] || st[nm.split(' // ')[0]];
+  if(!rec || Date.now() - (rec[0] || 0) > 7*24*60*60*1000) return null;   // a week, as FMT_LEG_TTL
+  return rec[1] || null;
+}
+function cmdrNoteLive(name, leg){
+  if(!name || !leg || !leg.commander) return;
+  const st = _cmdrLiveStore(), rec = [Date.now(), leg.commander];
+  st[name] = rec;
+  const cut = name.indexOf(' // '); if(cut > 0) st[name.slice(0, cut)] = rec;
+  try{ localStorage.setItem('admiral_app:cmdrLive', JSON.stringify(st)); }catch(e){}
+}
+function cmdrAskLive(name){
+  const asked = window._cmdrAsked || (window._cmdrAsked = new Set());
+  if(!name || asked.has(name)) return;   // once per session, also when offline
+  asked.add(name);
+  try{ queueFmtLegality([name]); }catch(e){}
 }
 /* ================= CONSTRUCTED LEGALITY =================
    The same shape as Commander's: bans by NAME from a list that stays
@@ -6202,6 +6233,7 @@ function queueFmtLegality(names){
           if(!c || !c.name || !c.legalities) return;
           const rec = [Date.now(), lxLetters(c.legalities)];
           store[c.name] = rec;
+          try{ cmdrNoteLive(c.name, c.legalities); }catch(e){}   // 1.135: Commander too
           const cut = c.name.indexOf(' // ');
           if(cut > 0) store[c.name.slice(0, cut)] = rec;
           got++;
@@ -8964,13 +8996,13 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '1.134';
+const APP_VERSION = '1.135';
 const CHANGELOG_NOTES = {
   en: [
-    "Add a card: no keyboard when filled in"
+    "Legal cards no longer marked red"
   ],
   nl: [
-    "Kaart toevoegen: ingevuld, geen toetsen"
+    "Legale kaarten niet meer rood omrand"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -8980,6 +9012,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-11-29';
 const CHANGELOG_HISTORY = [
+  { v: '1.134', d: '2026-11-29',
+    en: ["Add a card: no keyboard when filled in"],
+    nl: ["Kaart toevoegen: ingevuld, geen toetsen"] },
   { v: '1.133', d: '2026-11-29',
     en: ["Add a card: last row of results visible", "Add a card: deck stays where you were"],
     nl: ["Kaart toevoegen: laatste rij zichtbaar", "Kaart toevoegen: deck blijft op z'n plek"] },
@@ -26700,6 +26735,7 @@ async function _legBlockRefresh(gid, card){
     if(!f || !f.legalities) return;
     _legLiveCache.set(card.name, f.legalities);
     card.legalities = f.legalities;   // in-memory heal for this session
+    try{ cmdrNoteLive(f.name || card.name, f.legalities); }catch(e){}   // 1.135: the deck list learns it too
     const el = document.getElementById(gid);
     if(!el) return;
     // 1.124: only a value that differs changes (and fades); names stay
