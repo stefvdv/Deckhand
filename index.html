@@ -526,6 +526,7 @@ main.card-detail > div:nth-child(2){order:10;}
    list nearly empty — the min-height keeps the bridge (and any open tool
    panel) anchored down by the dock instead of drifting to the top. */
 #builderBody{display:flex;flex-direction:column-reverse;justify-content:flex-start;min-height:calc(100vh - var(--nav-h) - 290px);flex:1 0 auto;}
+#builderBody[hidden], #dkAddRes[hidden]{display:none !important;}   /* 1.132: the add bar's results take the deck's place */
 /* A short deck (only its leader) rests on the dock like a full one: the
    body fills the free height; the list box takes the room above the
    leader strip, and the big + sits in its middle. */
@@ -7921,6 +7922,11 @@ const _clrExtra = {
     active: ()=>colFilterActive(),
     clear: ()=>{ clearCollectionFilters(); }
   },
+  // 1.132: the phone's add bar -- the x clears the words, the filters and the results
+  dkAddQ: {
+    active: ()=>!isDesk() && (dkAdvActive() || !!state.searchRan),
+    clear: ()=>{ dkAddReset(); }
+  },
   // 1.129: find in deck -- the x (and Esc) clears the words AND the filter
   dockSearchInput: {
     active: ()=>dlFilterSet(),
@@ -8957,17 +8963,19 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '1.131';
+const APP_VERSION = '1.132';
 const CHANGELOG_NOTES = {
   en: [
-    "PC: back button in its normal colour",
-    "PC: click beside find-in-deck closes it",
-    "PC: Esc closes find-in-deck"
+    "Add a card: filter icon in the bar",
+    "Add a card: filters open from the side",
+    "Add a card: results replace the deck",
+    "Add a card: closing keeps your search"
   ],
   nl: [
-    "PC: terugknop weer in normale kleur",
-    "PC: klik naast zoeken in deck sluit het",
-    "PC: Esc sluit zoeken in deck"
+    "Kaart toevoegen: filtericoon in de balk",
+    "Kaart toevoegen: filter vanaf de zijkant",
+    "Kaart toevoegen: resultaten i.p.v. deck",
+    "Kaart toevoegen: sluiten bewaart zoeken"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -8977,6 +8985,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-11-29';
 const CHANGELOG_HISTORY = [
+  { v: '1.131', d: '2026-11-29',
+    en: ["PC: back button in its normal colour", "PC: click beside find-in-deck closes it", "PC: Esc closes find-in-deck"],
+    nl: ["PC: terugknop weer in normale kleur", "PC: klik naast zoeken in deck sluit het", "PC: Esc sluit zoeken in deck"] },
   { v: '1.130', d: '2026-11-29',
     en: ["PC: right-click menu closes after a move", "PC: deck search bars empty on leaving", "PC: hover zoom comes a bit later", "PC: click beside a card menu closes it"],
     nl: ["PC: rechtermuismenu sluit na verplaatsen", "PC: zoekbalken deck leeg bij weggaan", "PC: zoom bij aanwijzen iets later", "PC: klik naast kaartmenu sluit het"] },
@@ -11006,6 +11017,14 @@ function render(){
     // field and the deck filter all start clean on the next visit
     state._dkAddQ = ''; state.dlFilter = { ci: [] }; state.dlFilterOn = false;
     if(state.dlPanel === 'dsearch') state.dlPanel = null;
+  }
+  if(state.screen !== 'decklist' && state._dkAdvOwn){
+    // 1.132: the add bar's search belonged to the deck page
+    state._dkAdvOwn = null; state._dkAddQ = '';
+    if(state.screen !== 'search') state.searchPinnedDeckId = null;
+    state.searchRan = false; state.searchResults = []; state.searchSel = null;
+    state.searchName = ''; state.advOpen = false;
+    resetSearchFilters();
   }
   // Category folds are page-scoped too: leaving the decklist (any way \u2014
   // navigation, back press, swipe) clears them, so the next visit opens
@@ -16138,11 +16157,10 @@ function deckMeterHtml(d){
         <button class="dk-tool" id="dlSelDel" title="Delete" style="color:var(--danger);">${ICONS.trash}</button>
         <button class="dk-tool" id="dlSelX" title="Cancel">✕</button>`;
     } else     mid = (!isDesk() && state.dlAddOpen)
-      // 1.100 phone: the + turns the tools into an add field (as on the PC),
-      // with Advanced beside it for the full search page
-      ? `<div class="dock-search-wrap searchbar dk-add dk-add-m"><input id="dkAddQ" class="dock-search" enterkeyhint="search" placeholder="${appLang() === 'nl' ? 'Kaart toevoegen\u2026' : 'Add a card\u2026'}" value="${escapeHtml(state._dkAddQ || '')}" autocomplete="off" autocapitalize="off" spellcheck="false"><div class="dk-add-list" id="dkAddList" hidden></div></div>
-        <button class="dk-tool active" id="dockAddCards" title="${appLang() === 'nl' ? 'Sluiten' : 'Close'}">${ICONS.plus}</button>
-        <button type="button" class="dk-tool dk-adv" id="dkAddAdv">${appLang() === 'nl' ? 'Uitgebreid' : 'Advanced'}</button>`
+      // 1.100 phone: the + turns the tools into an add field (as on the PC).
+      // 1.132: its funnel opens the Search page's own filter sheet, right here
+      ? `<div class="dock-search-wrap searchbar dk-add dk-add-m"><input id="dkAddQ" class="dock-search" enterkeyhint="search" placeholder="${appLang() === 'nl' ? 'Kaart toevoegen\u2026' : 'Add a card\u2026'}" value="${escapeHtml(state._dkAddQ || '')}" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="in-chev bs-filt-btn${(state.advOpen || dkAdvActive()) ? ' on' : ''}" id="dkAddFilt" title="Filters" aria-label="Filters"></button><div class="dk-add-list" id="dkAddList" hidden></div></div>
+        <button class="dk-tool active" id="dockAddCards" title="${appLang() === 'nl' ? 'Sluiten' : 'Close'}">${ICONS.plus}</button>`
       : state.dlSearchOpen
       // The tools left of the loupe step aside for a search bar; its ▾
       // opens the full filter, like the Collection's bar.
@@ -16224,8 +16242,10 @@ function decklistPageHtml(){
       <button class="b-tab ${state.builderTab==='stats'?'active':''}" data-btab="stats">Stats</button>
       <button class="b-tab ${state.builderTab==='primer'?'active':''}" data-btab="primer">Deck Log</button>
     </div>
-    <div id="builderBody"></div>
+    <div id="dkAddRes"${dkAddResMode() ? '' : ' hidden'}><div id="searchResultsBox"></div></div>
+    <div id="builderBody"${dkAddResMode() ? ' hidden' : ''}></div>
     ${deckMeterHtml(d)}
+    <div id="advSlot" class="dk-adv-slot">${(!isDesk() && state.dlAddOpen && state.advOpen) ? advancedPanelHtml() : ''}</div>
     <div id="legalityWrap">${legalityHtml(d)}</div>
   </main>`;
 }
@@ -18166,6 +18186,11 @@ function wireDecklistPage(){
   wireMeterRow(d);
   refreshLegality(d);
   renderBuilderBody(d);
+  // 1.132: the add bar's filter sheet and its results, after a redraw
+  if(!isDesk() && state.dlAddOpen){
+    if(state.advOpen && document.querySelector('#advSlot .adv-panel')){ wireAdvancedPanel(); try{ csFitSheetFoot(); }catch(e){} }
+    if(dkAddResMode()) renderSearchResultsBox();
+  }
 }
 function syncTabsUI(){ document.querySelectorAll('.b-tab').forEach(b=>b.classList.toggle('active', b.dataset.btab===state.builderTab)); }
 function wireMenu(d){
@@ -18218,6 +18243,62 @@ function renderBuilderBody(d){
   else if(state.builderTab==='stats') box.innerHTML = statsTabHtml(d);
   else box.innerHTML = primerTabHtml(d);
   wireBuilderBody(d);
+  try{ dkAddShow(); }catch(e){}
+}
+/* 1.132 phone: the add-a-card bar searches like the Search page. Its funnel
+   opens the very same filter sheet (from the side); a search shows its
+   results where the deck was, and a tap adds straight to this deck. The +
+   closes the bar and the deck is back -- but what was filled in stays, so
+   opening the bar again brings it all back. Leaving the deck wipes it. */
+function dkAdvActive(){
+  const d = getDeck(state.activeDeckId), f = state.searchFormat;
+  if(d && f === deckFormat(d)) state.searchFormat = '';   // the deck's own format is no filter
+  let r = false;
+  try{ r = searchFiltersActive(); }catch(e){}
+  state.searchFormat = f;
+  return r;
+}
+function dkAddResMode(){
+  return !isDesk() && state.screen === 'decklist' && !!state.dlAddOpen && state.builderTab === 'list' && !!state.searchRan;
+}
+function dkAddShow(){
+  const on = dkAddResMode();
+  const bb = document.getElementById('builderBody'), rb = document.getElementById('dkAddRes');
+  if(bb && bb.hidden !== on) bb.hidden = on;
+  if(rb && rb.hidden !== !on) rb.hidden = !on;
+  const fb = document.getElementById('dkAddFilt');
+  if(fb) fb.classList.toggle('on', !!state.advOpen || dkAdvActive());
+  try{ const inp = document.getElementById('dkAddQ'); if(inp && inp._clrPlace) inp._clrPlace(); }catch(e){}
+}
+// the bar takes the (shared) search state over: fresh, pinned to this deck
+function dkAddOwn(d){
+  if(state._dkAdvOwn === d.id) return;
+  state._dkAdvOwn = d.id;
+  state.searchPinnedDeckId = d.id;
+  state.searchRan = false; state.searchResults = []; state.searchSel = null;
+  state.searching = false; state.searchError = false; state.advOpen = false;
+  resetSearchFilters();
+  state.searchName = state._dkAddQ || '';
+}
+function dkAdvToggle(open){
+  state.advOpen = !!open;
+  const slot = document.getElementById('advSlot');
+  if(slot){
+    slot.innerHTML = state.advOpen ? advancedPanelHtml() : '';
+    if(state.advOpen) wireAdvancedPanel();
+    try{ csFitSheetFoot(); }catch(e){}
+  }
+  dkAddShow();
+}
+function dkAddReset(){
+  try{ _searchSeq++; }catch(e){}
+  state.searchRan = false; state.searchResults = []; state.searchSel = null;
+  state.searching = false; state.searchError = false;
+  resetSearchFilters();
+  state.searchName = ''; state._dkAddQ = '';
+  const box = document.getElementById('searchResultsBox'); if(box && state.screen === 'decklist') box.innerHTML = '';
+  if(state.advOpen) dkAdvToggle(true); else dkAddShow();
+  const d = getDeck(state.activeDeckId); if(d) try{ refreshDecklistBox(d); }catch(e){}
 }
 /* ---- Matchups: a sideboard guide per 60-card deck -----------------------
    One plan per opposing deck: how they win, how we play it, what comes in
@@ -20381,6 +20462,14 @@ function wireDeskAddField(d){
   const run = async ()=>{
     const my = ++seq, q = inp.value;
     state._dkAddQ = q;
+    if(!isDesk()) state.searchName = q;   // 1.132: the same words drive the search
+    if(dkAddResMode()){
+      // 1.132: results on show -- they follow the typing instead of a list
+      close();
+      clearTimeout(state._dkReT);
+      state._dkReT = setTimeout(()=>{ if(dkAddResMode()) runAdvancedSearch(); }, 450);
+      return;
+    }
     if(suggestNorm(q).replace(/\s+/g, '').length < 2){ close(); return; }
     let all = [];
     try{ all = (await allCardNamesFor(q)) || []; }catch(e){ all = []; }
@@ -20413,6 +20502,16 @@ function wireDeskAddField(d){
       on = (on + (e.key === 'ArrowDown' ? 1 : names.length - 1)) % names.length; paint();
     } else if(e.key === 'Enter'){
       e.preventDefault(); e.stopPropagation();
+      // 1.132 phone: with a filter set (or results showing) Enter searches
+      if(!isDesk() && (dkAdvActive() || state.searchRan || !names.length) && inp.value.trim() + (dkAdvActive() ? 'x' : '')){
+        close(); clearTimeout(t); clearTimeout(state._dkReT);
+        state._dkAddQ = inp.value; state.searchName = inp.value;
+        const dd = getDeck(state.activeDeckId) || d; dkAddOwn(dd);
+        if(state.advOpen) dkAdvToggle(false);
+        try{ inp.blur(); }catch(err){}
+        runAdvancedSearch();
+        return;
+      }
       if(names.length) pick(names[on]);
     } else if(e.key === 'Escape'){
       if(!list.hidden){ e.preventDefault(); e.stopPropagation(); close(); }
@@ -20472,23 +20571,35 @@ function wireMeterRow(d){
   document.getElementById('dockAddCards')?.addEventListener('click', ()=>{
     if(isDesk()){ openAddCardsFor(d); return; }
     // 1.100 phone: + opens (and closes again) the add field in the bar
-    if(state.dlAddOpen){ state.dlAddOpen = false; state._dkAddQ = ''; updateDeckMeter(d); return; }
+    if(state.dlAddOpen){
+      // 1.132: closing keeps what was filled in -- only the deck comes back
+      state.dlAddOpen = false;
+      try{ document.querySelectorAll('.dk-add-float').forEach(x=>x.remove()); }catch(e){}
+      if(state.advOpen) dkAdvToggle(false);
+      updateDeckMeter(d); dkAddShow();
+      try{ refreshDecklistBox(d); }catch(e){}
+      return;
+    }
     if(state.dlSearchOpen){
       closeNameSuggest();
       state.dlFilter = { ci: [] }; state.dlFilterOn = false;
       state.dlSearchOpen = false; state.dlSearchQ = '';
       try{ refreshDecklistBox(d); }catch(e){}
     }
-    state.dlAddOpen = true; state._dkAddQ = '';
+    dkAddOwn(d);
+    state.dlAddOpen = true;   // 1.132: what was filled in before is still there
     updateDeckMeter(d);
+    dkAddShow();
+    if(dkAddResMode()) renderSearchResultsBox();
     // still inside the tap: the keyboard comes up with the cursor in the field
     const f = document.getElementById('dkAddQ'); if(f) try{ f.focus(); }catch(e){}
   });
-  document.getElementById('dkAddAdv')?.addEventListener('click', ()=>{
-    // the full search page, adding straight to this deck, filters open
-    state.dlAddOpen = false; state._dkAddQ = '';
-    openAddCardsFor(d);
-    state.advOpen = true; render();
+  document.getElementById('dkAddFilt')?.addEventListener('click', (e)=>{
+    e.preventDefault(); e.stopPropagation();
+    try{ document.activeElement && document.activeElement.blur && document.activeElement.blur(); }catch(err){}
+    dkAddOwn(d);
+    const q = document.getElementById('dkAddQ'); if(q) state.searchName = q.value;
+    dkAdvToggle(!state.advOpen);
   });
   document.querySelectorAll('.dk-type').forEach(b=>b.addEventListener('click', ()=>{
     // A tap on a type count JUMPS to that category and names it — the map
@@ -23070,6 +23181,8 @@ function refreshSearchTile(name){
 /* The grid's refresh hook: with the changed card known, only its tile is
    touched; without it (leader change, toggle, …) the full rebuild runs. */
 function searchGridRefresh(c){
+  // 1.132: added from the deck page's own results -- the count up top follows
+  if(state.screen === 'decklist'){ const dd = getDeck(state.activeDeckId); if(dd){ try{ refreshLegality(dd); refreshDecklistBox(dd); }catch(e){} } }
   if(c && c.name && refreshSearchTile(c.name)) return;
   renderSearchResultsBox();
 }
@@ -23220,6 +23333,7 @@ async function loadSearchSalt(){
   repaint();
 }
 function renderSearchResultsBox(){
+  if(state.screen === 'decklist') try{ dkAddShow(); }catch(e){}   // 1.132: the add bar's results
   const box = document.getElementById('searchResultsBox');
   if(!box) return;
   const d = state.searchPinnedDeckId ? getDeck(state.searchPinnedDeckId) : null;
@@ -39702,12 +39816,18 @@ function appBackStep(viaHistory){
   }
   // 1.109: the phone's add-a-card bar consumes the back press too: it closes
   // and the bar is the usual one again -- the deck stays open
+  if(state.screen === 'decklist' && state.dlAddOpen && !isDesk() && state.advOpen && !state.openCSelect){
+    dkAdvToggle(false);   // 1.132: the filter sheet closes first
+    rearm({screen: state.screen}, '#'+state.screen);
+    return true;
+  }
   if(state.screen === 'decklist' && state.dlAddOpen && !isDesk()){
-    state.dlAddOpen = false; state._dkAddQ = '';
+    state.dlAddOpen = false;   // 1.132: what was filled in stays for the next opening
     try{ document.querySelectorAll('.dk-add-float').forEach(x=>x.remove()); }catch(err){}
     try{ if(document.activeElement && document.activeElement.blur) document.activeElement.blur(); }catch(err){}
     const dd = getDeck(state.activeDeckId);
     try{ if(dd) updateDeckMeter(dd); }catch(err){}
+    try{ dkAddShow(); if(dd) refreshDecklistBox(dd); }catch(err){}   // 1.132: the deck is back
     rearm({screen: state.screen}, '#'+state.screen);
     return true;
   }
