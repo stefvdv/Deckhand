@@ -8957,19 +8957,19 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '1.129';
+const APP_VERSION = '1.130';
 const CHANGELOG_NOTES = {
   en: [
-    "PC: filter icon in find-in-deck",
-    "PC: filter opens under the search bar",
-    "Clear button also clears filters",
-    "Esc clears search and filters"
+    "PC: right-click menu closes after a move",
+    "PC: deck search bars empty on leaving",
+    "PC: hover zoom comes a bit later",
+    "PC: click beside a card menu closes it"
   ],
   nl: [
-    "PC: filtericoon bij zoeken in deck",
-    "PC: filter opent onder de zoekbalk",
-    "Kruisje wist ook de filters",
-    "Esc wist zoeken en filters"
+    "PC: rechtermuismenu sluit na verplaatsen",
+    "PC: zoekbalken deck leeg bij weggaan",
+    "PC: zoom bij aanwijzen iets later",
+    "PC: klik naast kaartmenu sluit het"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -8977,8 +8977,11 @@ const CHANGELOG_NOTES = {
    above and set APP_DATE. The start-up note shows every release since the
    player's last visit; Extras -> What's new shows the past month (the
    button appears once there is a history: 1.0 is the starting point). */
-const APP_DATE = '2026-11-28';
+const APP_DATE = '2026-11-29';
 const CHANGELOG_HISTORY = [
+  { v: '1.129', d: '2026-11-28',
+    en: ["PC: filter icon in find-in-deck", "PC: filter opens under the search bar", "Clear button also clears filters", "Esc clears search and filters"],
+    nl: ["PC: filtericoon bij zoeken in deck", "PC: filter opent onder de zoekbalk", "Kruisje wist ook de filters", "Esc wist zoeken en filters"] },
   { v: '1.128', d: '2026-11-28',
     en: ["PC: menus at the top everywhere"],
     nl: ["PC: menu's overal bovenaan"] },
@@ -10979,9 +10982,13 @@ function render(){
   // back press) records its rung. Home resets the ladder; returning to a
   // screen already on it trims back to that rung, so back always retraces
   // the way you actually came down.
-  if(state.screen !== 'decklist' && (state.dlSearchOpen || state.dlSearchQ)){
+  if(state.screen !== 'decklist' && (state.dlSearchOpen || state.dlSearchQ || state._dkAddQ || state.dlFilterOn || dlFilterSet())){
     state._dlSel = null;   // any multi-select ends with the page
     state.dlSearchOpen = false; state.dlSearchQ = '';   // the find bar lives on the decklist only
+    // 1.130: leaving the deck empties its bars -- the add field, the find
+    // field and the deck filter all start clean on the next visit
+    state._dkAddQ = ''; state.dlFilter = { ci: [] }; state.dlFilterOn = false;
+    if(state.dlPanel === 'dsearch') state.dlPanel = null;
   }
   // Category folds are page-scoped too: leaving the decklist (any way \u2014
   // navigation, back press, swipe) clears them, so the next visit opens
@@ -20634,9 +20641,12 @@ function csNextAfterLeave(d, loc, idx){
   if(!mb && d.admiral) return { card: d.admiral, loc: 'admiral' };
   return null;
 }
-function csStayAfterLeave(d, next){
+function csStayAfterLeave(d, next, keep){
   try{ refreshDecklistBox(d); }catch(e){}
   try{ updateDeckMeter(d); }catch(e){}
+  // 1.130 PC: the right-click popup closes at once -- only a copy that is
+  // still in the deck keeps it open (on that copy)
+  { const pop = csPopTop(); if(pop && pop.id === 'cardSheetOverlay'){ if(!keep){ csPopCloseNow(); return; } next = keep; } }
   if(!next){ closeTopOverlay(); return; }
   const lead = next.loc === 'admiral' || next.loc === 'partner';
   const list = next.loc === 'maybe' ? (d.maybeboard || []) : d.cards;
@@ -20855,7 +20865,8 @@ function renderCardSheet(d, card, loc, idx){
     arr.splice(idx,1);
     logDeckChange(d, {type: loc==='maybe' ? 'removeMaybe' : 'remove', name:card.name, card});
     scheduleSave(d); toast(`${card.name} removed.`);
-    csStayAfterLeave(d, next);
+    const left = arr.find(x=>x && x.name === card.name);   // 1.130: another copy?
+    csStayAfterLeave(d, next, left ? { card: left, loc: loc==='maybe' ? 'maybe' : 'main' } : null);
   });
   document.getElementById('csMakeAdmiral')?.addEventListener('click', ()=>{
     // Promote from within the deck: this card leaves its board slot, and the
@@ -38863,7 +38874,12 @@ document.addEventListener('pointerdown', (e)=>{
   if(pop.contains(e.target)) return;
   // 1.45: menus and sheets the popup opened stay; anything else closes it --
   // the page AND the empty margins beside it
-  if(e.target.closest && e.target.closest('.overlay, .deckpick-scrim, .menu-pop, #nselPop, .cselect-panel, #cardZoomBox, .toast, .modal-backdrop')) return;
+  // 1.130: a window that lies UNDER the popup (the page it was opened on:
+  // Similar cards, Upgrades, a binder...) is "beside it" too -- only what
+  // the popup itself opened (above it) keeps it open
+  const ov = e.target.closest && e.target.closest('.overlay');
+  const under = !!(ov && ov !== pop && (pop.compareDocumentPosition(ov) & Node.DOCUMENT_POSITION_PRECEDING));
+  if(!under && e.target.closest && e.target.closest('.overlay, .deckpick-scrim, .menu-pop, #nselPop, .cselect-panel, #cardZoomBox, .toast, .modal-backdrop')) return;
   csPopCloseNow();
 }, true);
 window.addEventListener('resize', ()=>{ const p = csPopTop(); if(p) csPopPlace(p); });
@@ -39354,7 +39370,7 @@ document.addEventListener('keydown', (e)=>{
 /* 1.101 PC: resting the mouse on a card for a moment shows it big, beside
    the pointer. It stays put while the mouse moves over that card and goes
    the moment the mouse leaves it; brushing over many cards shows nothing. */
-const HOVER_ZOOM_MS = 350;
+const HOVER_ZOOM_MS = 600;   // 1.130: a little later (was 350)
 {
   let t = null, tg = null, mx = 0, my = 0;
   const srcOf = (el)=>{
