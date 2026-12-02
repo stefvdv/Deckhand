@@ -9082,15 +9082,15 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.2';
+const APP_VERSION = '2.3';
 const CHANGELOG_NOTES = {
   en: [
-    "Inspiration: filter button for theme",
-    "Phone: top of a page no longer hidden"
+    "Inspiration: theme list no longer black",
+    "Find in deck: text matches part of words"
   ],
   nl: [
-    "Inspiratie: filterknop voor thema",
-    "Telefoon: bovenkant pagina niet bedekt"
+    "Inspiratie: themalijst niet meer zwart",
+    "Zoek in deck: vindt ook deel van woord"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9100,6 +9100,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-02';
 const CHANGELOG_HISTORY = [
+  { v: '2.2', d: '2026-12-02',
+    en: ["Inspiration: filter button for theme", "Phone: top of a page no longer hidden"],
+    nl: ["Inspiratie: filterknop voor thema", "Telefoon: bovenkant pagina niet bedekt"] },
   { v: '2.1', d: '2026-11-30',
     en: ["Phone: Tags button opens as when pinned", "Tag list: fixed height, scrolls"],
     nl: ["Telefoon: Tags-knop zoals vastgezet", "Taglijst: vaste hoogte, scrollt"] },
@@ -18841,12 +18844,13 @@ function _deckFilterPredicate(d, f){
   const ix = _bulkIdx;
   const low = v=>String(v || '').toLowerCase();
   // Word-based matching like the Search page: every word must appear, in
-  // any order — and text/type words must be COMPLETE words (plus their
-  // s/es/ed/ing endings), so "car" no longer catches "card". Names keep
-  // loose substring tokens: a half-typed name should still find its card.
+  // any order, each anywhere in the text (2.3: also inside a longer word).
   const toks = v=>low(v).split(/\s+/).filter(Boolean);
   const escRe = t=>t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const wordRe = t=>new RegExp('\\b' + escRe(t) + '(s|es|ed|ing)?\\b');
+  // 2.3 (Stef): every word may sit anywhere, also inside a longer word --
+  // "car" finds "card", "+1/+1" finds "+1/+1"; curly apostrophes count as straight
+  const apos = v=>String(v || '').replace(/[\u2018\u2019]/g, "'");
+  const wordRe = t=>{ const w = apos(t); return { test: (txt)=>apos(txt).includes(w) }; };
   const nameQ = toks(f.name), textQ = toks(f.text).map(wordRe), typeQ = low(f.type).split(/[\s,]+/).filter(Boolean).map(wordRe), tagQ = low(f.tag);
   return (c)=>{
     const e = (ix && ix.byName) ? ix.byName.get(low(c.name)) : null;
@@ -28495,6 +28499,7 @@ function wireInspirationPage(){
   wireCSelects();
   if(state._cutsDeck !== d.id){ state._cutsDeck = d.id; state._cutsOpenFor = null; state._cutsMore = 0; }
   paintCuts(d);
+  try{ if(state.inspFiltOpen) inspFiltPlace(); }catch(e){}   // 2.3
   loadInspiration(d);
 }
 /* ---- Deck Inspiration on EDHREC's full commander data --------------------
@@ -28835,10 +28840,15 @@ function inspFiltSet(open){
 function inspFiltPlace(){
   try{
     const sh = document.querySelector('.app > main.insp-deck > .browse-selects');
+    if(!sh || isDesk()) return;
     const lf = document.querySelector('.app > main .edh-sec > .section-label > .lbl-filt.on');
     const at = lf ? lf.closest('.section-label') : document.querySelector('.app > main .edh-jump-row.insp-jump');
-    if(!sh || !at || isDesk()) return;
-    sh.style.setProperty('--bs-foot', Math.max(0, Math.round(window.innerHeight - at.getBoundingClientRect().top + 8)) + 'px');
+    // 2.3: only a button that is really on screen gives the place -- with a
+    // list open the feed is hidden (a hidden button measures 0 and sent the
+    // sheet up and off the screen: a black page); the last good place stays
+    const r = at && at.getBoundingClientRect();
+    if(r && r.height > 0 && r.top > 0 && r.top < window.innerHeight) state._inspFoot = Math.max(0, Math.round(window.innerHeight - r.top + 8));
+    if(state._inspFoot != null) sh.style.setProperty('--bs-foot', state._inspFoot + 'px');
   }catch(e){}
 }
 document.addEventListener('click', (e)=>{
