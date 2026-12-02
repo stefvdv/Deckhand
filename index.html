@@ -9082,15 +9082,13 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.3';
+const APP_VERSION = '2.4';
 const CHANGELOG_NOTES = {
   en: [
-    "Inspiration: theme list no longer black",
-    "Find in deck: text matches part of words"
+    "Card page no longer stuck on top"
   ],
   nl: [
-    "Inspiratie: themalijst niet meer zwart",
-    "Zoek in deck: vindt ook deel van woord"
+    "Kaartpagina blijft niet meer hangen"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9100,6 +9098,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-02';
 const CHANGELOG_HISTORY = [
+  { v: '2.3', d: '2026-12-02',
+    en: ["Inspiration: theme list no longer black", "Find in deck: text matches part of words"],
+    nl: ["Inspiratie: themalijst niet meer zwart", "Zoek in deck: vindt ook deel van woord"] },
   { v: '2.2', d: '2026-12-02',
     en: ["Inspiration: filter button for theme", "Phone: top of a page no longer hidden"],
     nl: ["Inspiratie: filterknop voor thema", "Telefoon: bovenkant pagina niet bedekt"] },
@@ -11122,6 +11123,7 @@ function dismissAllOverlays(){
       try{ t.closeFn(); }catch(e){}
     }
   }finally{ _ovNoGhost = false; }
+  try{ sweepOrphanCardPages(); }catch(e){}   // 2.4
 }
 
 /* One page's HTML without wiring — render() uses it for the live screen,
@@ -21085,8 +21087,24 @@ function csStayAfterLeave(d, next, keep){
   if(!lead && i < 0){ closeTopOverlay(); return; }
   renderCardSheet(d, next.card, next.loc, i);
 }
+/* 2.4: is a card page open right now? A redraw that arrives late (a swipe
+   still landing, a price or printing coming in) must not rebuild a page
+   that was closed meanwhile -- that orphan sat over everything and no back
+   press or page jump could take it away. */
+function cardPageOpen(){
+  return (state.overlayStack || []).some(o=>o && (o.id === 'cardSheet' || o.id === 'cardInfo'));
+}
+/* ...and should one ever be left behind anyway, it goes with the next jump
+   or back press */
+function sweepOrphanCardPages(){
+  if(cardPageOpen()) return false;
+  const left = document.querySelectorAll('body > #cardSheetOverlay, body > [id^="cardSheetOverlay_bg"]');
+  left.forEach(x=>{ try{ x.remove(); }catch(e){} });
+  return left.length > 0;
+}
 function renderCardSheet(d, card, loc, idx){
   if(ccDefer(()=>renderCardSheet(d, card, loc, idx))) return;   // 1.118
+  if(!cardPageOpen()) return;   // 2.4: closed meanwhile -- no ghost page
   _cardSheetGen++;   // this render owns csPrice/csRulings from here on
   let el = document.getElementById('cardSheetOverlay');
   if(!el){ el = document.createElement('div'); el.className='overlay'; el.id='cardSheetOverlay'; }
@@ -25152,6 +25170,7 @@ function sweepSwipeClips(){
 setInterval(()=>{ try{ if(document.querySelector('body > .swipe-clip')) sweepSwipeClips(); }catch(e){} }, 1000);
 function openCardInfo(card, opts){
   if(opts && opts._replace && ccDefer(()=>openCardInfo(card, opts))) return;   // 1.118
+  if(opts && opts._replace && !cardPageOpen()) return;   // 2.4: closed meanwhile -- no ghost page
   if(!(opts && opts._replace) && zoomTake(card)) return;   // 1.28 desk: a click shows the card big
   _cardSheetGen++;   // this render owns csPrice/csRulings from here on
   opts = opts || {};
@@ -40242,6 +40261,11 @@ window.androidBack = function(){
 };
 function appBackStep(viaHistory){
   const rearm = (obj, tag)=>{ if(viaHistory){ try{ history.pushState(obj, '', tag); }catch(err){} } };
+  // 2.4: a card page left over without its place on the ladder: back takes it away
+  if(!(state.overlayStack && state.overlayStack.length) && sweepOrphanCardPages()){
+    rearm({screen: state.screen}, '#'+(state.screen||'home'));
+    return true;
+  }
   // An open picker inside a sheet (the game-log MVP/Weakest drop-ups) is the
   // topmost transient of all: back closes it and nothing else moves.
   if(state._localCsClose){
