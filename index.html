@@ -1164,7 +1164,7 @@ button.bld-mini{border:none;background:none;cursor:pointer;display:block;}
 .px-row small.px-new{color:var(--brass);font-weight:700;}   /* 1.127 */
 /* 1.136 PC: three columns of big cards, picked like a multi-select */
 html.desk .deckpick-scrim > .deckpick.px-grid{max-width:min(980px, calc(100vw - 48px));}
-html.desk .px-grid .px-list{display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:14px;max-height:min(66vh, 900px);padding:4px;align-content:start;}
+html.desk .px-grid .px-list{display:flex;flex-direction:column;gap:14px;max-height:min(66vh, 900px);padding:4px;align-content:start;}
 html.desk .px-grid .px-row{position:relative;flex-direction:column;align-items:stretch;gap:6px;padding:8px;border-radius:12px;}
 html.desk .px-grid .px-row input{display:none;}
 html.desk .px-grid .px-row img{width:100%;border-radius:8px;}
@@ -1174,6 +1174,14 @@ html.desk .px-grid .px-row.on{border-color:var(--gold);box-shadow:0 0 0 2px var(
 html.desk .px-grid .px-row .sel-check{position:absolute;top:14px;right:14px;width:28px;height:28px;border-radius:50%;background:var(--gold);color:#241A04;box-shadow:0 1px 4px rgba(0,0,0,0.5);font-weight:700;display:none;align-items:center;justify-content:center;font-size:16px;pointer-events:none;}
 html.desk .px-grid .px-row.on .sel-check{display:flex;}
 body:has(#proxyPick) #printOverlay{z-index:220 !important;}   /* the printings open OVER the proxy window */
+.px-sec{display:flex;flex-direction:column-reverse;gap:6px;flex:none;}   /* 2.6: to print / rest of the deck */
+.px-sec[hidden]{display:none;}
+.px-sec-body{display:flex;flex-direction:column-reverse;gap:6px;}
+.px-sec-h{font-size:13px;font-weight:700;color:var(--ink-text);margin:6px 2px 0;}
+html.desk .px-grid .px-sec-body{display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:14px;}
+html.desk .px-grid .px-sec-h{font-size:15px;}
+.px-out-sub{font-size:12px;color:var(--sub-text);margin:-3px 0 6px;}
+.px-out[hidden]{display:none;}
 .px-out{border:1.5px solid var(--line);border-radius:10px;padding:8px;background:var(--field);}
 .px-out-h{font-size:13px;font-weight:700;color:var(--ink-text);margin:0 0 6px;}
 .px-out-list{display:flex;flex-direction:column;gap:4px;max-height:22vh;overflow-y:auto;}
@@ -9085,15 +9093,15 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.5';
+const APP_VERSION = '2.6';
 const CHANGELOG_NOTES = {
   en: [
-    "Tour: short tips with clear arrows",
-    "Tour fits the phone screen"
+    "Proxies: to print and rest of deck",
+    "Proxies: spare copies from collection"
   ],
   nl: [
-    "Rondleiding: korte tips, duidelijke pijl",
-    "Rondleiding past op je telefoonscherm"
+    "Proxies: te printen en rest van deck",
+    "Proxies: vrije kaarten uit collectie"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9103,6 +9111,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-03';
 const CHANGELOG_HISTORY = [
+  { v: '2.5', d: '2026-12-03',
+    en: ["Tour: short tips with clear arrows", "Tour fits the phone screen"],
+    nl: ["Rondleiding: korte tips, duidelijke pijl", "Rondleiding past op je telefoonscherm"] },
   { v: '2.4', d: '2026-12-02',
     en: ["Card page no longer stuck on top"],
     nl: ["Kaartpagina blijft niet meer hangen"] },
@@ -26568,37 +26579,62 @@ function proxyLogAll(){ try{ return JSON.parse(localStorage.getItem(PROXY_LOG_KE
 function proxyLogSave(all){ try{ localStorage.setItem(PROXY_LOG_KEY, JSON.stringify(all)); }catch(e){} }
 function openProxySheet(d){
   const T = (nl, en)=>appLang() === 'nl' ? nl : en;
-  const own = ownedNames();
+  // 2.6: how many copies you own, and how many your OTHER decks already hold
+  const ownQ = new Map(), elsewhere = new Map();
+  (state.collection.items || []).forEach(it=>{ if(it && it.name) ownQ.set(it.name, (ownQ.get(it.name) || 0) + (+it.qty || 1)); });
+  (state.decksIndex || []).forEach(o=>{ if(!o || o.id === d.id) return; deckLeaders(o).concat(o.cards || []).forEach(c=>{ if(c && c.name) elsewhere.set(c.name, (elsewhere.get(c.name) || 0) + 1); }); });
   const groups = new Map();
   deckLeaders(d).concat(d.cards || []).forEach(c=>{
     if(!c || !c.name) return;
     const g = groups.get(c.name);
-    if(g) g.qty++; else groups.set(c.name, { key: c.name, card: c, qty: 1, owned: own.has(c.name), tok: false });
+    if(g) g.qty++; else groups.set(c.name, { key: c.name, card: c, qty: 1, owned: ownQ.has(c.name), tok: false });
   });
   (d.tokens || []).forEach(t=>{ if(t && t.name && !groups.has('tok:' + t.id)) groups.set('tok:' + t.id, { key: 'tok:' + t.id, card: t, qty: 1, owned: false, tok: true }); });
   // what was printed last time, and what changed since
   const log = proxyLogAll()[d.id] || null;
   const was = (log && log.c) || {};
   const hist = !!log;
-  groups.forEach(g=>{ const before = was[g.key] ? (+was[g.key].q || 0) : 0; g.before = Math.min(before, g.qty); g.need = hist ? g.qty - g.before : g.qty; g.isNew = hist && g.need > 0; });
+  // 2.6: the log also keeps the whole deck as it was (s), so a card that came
+  // from your collection last time is not "new" again. An older log only
+  // knows the printed cards: for a card you own, the deck log says whether
+  // it came in since.
+  const snap = log && log.s;
+  const addedSince = new Map();
+  if(hist && !snap) (d.changelog || []).forEach(e=>{
+    if(!e || e.undone || !e.name || !(e.ts > (log.at || 0))) return;
+    const v = (e.type === 'add' || e.type === 'toMain') ? 1 : (e.type === 'remove' || e.type === 'toMaybe') ? -1 : 0;
+    if(v) addedSince.set(e.name, (addedSince.get(e.name) || 0) + v);
+  });
+  groups.forEach(g=>{
+    const before = was[g.key] ? (+was[g.key].q || 0) : 0; g.before = Math.min(before, g.qty);
+    let fresh;
+    if(!hist) fresh = g.qty;
+    else if(snap) fresh = Math.max(0, g.qty - (+snap[g.key] || 0));
+    else if(was[g.key] || g.tok || !g.owned) fresh = g.qty - g.before;
+    else fresh = Math.max(0, Math.min(g.qty, addedSince.get(g.key) || 0));
+    g.need = fresh; g.isNew = hist && fresh > 0;
+    // free copies: owned, minus your other decks, minus this deck's own older
+    // (not printed) copies -- those come out of your collection, not the printer
+    const kept = Math.max(0, g.qty - fresh - g.before);
+    const free = g.tok ? 0 : Math.max(0, (ownQ.get(g.key) || 0) - (elsewhere.get(g.key) || 0) - kept);
+    g.coll = Math.min(fresh, free);
+    g.pnd = fresh - g.coll;
+  });
   const out = [];
   Object.keys(was).forEach(k=>{
     const cur = groups.get(k) ? groups.get(k).qty : 0, n = (+was[k].q || 0) - cur;
     if(n > 0) out.push({ name: was[k].n || k, img: was[k].i || '', n });
   });
   out.sort((a, b)=>String(a.name).localeCompare(String(b.name)));
-  // new cards sit nearest the Print button (the list reads from the foot)
-  let list = Array.from(groups.values()).sort((a, b)=>(b.isNew - a.isNew) || (a.tok - b.tok) || (a.owned - b.owned) || String(a.card.name).localeCompare(String(b.card.name)));
-  if(isDesk()){
-    // 1.137 PC: the deck's own order -- leaders, then by type and mana value
-    // as the list shows them; tokens last
-    const rank = new Map();
-    deckLeaders(d).forEach((c, k)=>{ if(c && !rank.has(c.name)) rank.set(c.name, k - 1000); });
-    try{ displayOrderIdxs(d, 'main').forEach((i, k)=>{ const c = d.cards[i]; if(c && !rank.has(c.name)) rank.set(c.name, k); }); }catch(e){}
-    list = list.slice().sort((a, b)=>(a.tok - b.tok) || ((rank.has(a.key) ? rank.get(a.key) : 1e6) - (rank.has(b.key) ? rank.get(b.key) : 1e6)) || String(a.card.name).localeCompare(String(b.card.name)));
-  }
+  // 1.137 / 2.6: the deck's own order -- leaders, then by type and mana value
+  // as the list shows them; tokens last. Both groups (to print, rest of the
+  // deck) keep it; on the phone the first card sits at the foot.
+  const rank = new Map();
+  deckLeaders(d).forEach((c, k)=>{ if(c && !rank.has(c.name)) rank.set(c.name, k - 1000); });
+  try{ displayOrderIdxs(d, 'main').forEach((i, k)=>{ const c = d.cards[i]; if(c && !rank.has(c.name)) rank.set(c.name, k); }); }catch(e){}
+  const list = Array.from(groups.values()).sort((a, b)=>(a.tok - b.tok) || ((rank.has(a.key) ? rank.get(a.key) : 1e6) - (rank.has(b.key) ? rank.get(b.key) : 1e6)) || String(a.card.name).localeCompare(String(b.card.name)));
   if(!list.length){ toast(T('Nog geen kaarten om te printen.', 'No cards to print yet.')); return; }
-  list.forEach(g=>{ g.on = hist ? (g.isNew && !g.owned && !g.tok) : (!g.owned && !g.tok); });
+  list.forEach(g=>{ g.on = !g.tok && g.pnd > 0 && (!hist || g.isNew); });
   const nNew = list.reduce((n, g)=>n + (g.isNew ? g.need : 0), 0), nOut = out.reduce((n, o)=>n + o.n, 0);
   const when = log && log.at ? new Date(log.at).toLocaleDateString(appLang() === 'nl' ? 'nl-NL' : 'en-GB', { day: 'numeric', month: 'short' }) : '';
   document.getElementById('proxyPick')?.remove();
@@ -26616,16 +26652,47 @@ function openProxySheet(d){
     <div class="px-quick">${hist ? `<button type="button" class="ghost-btn" data-pxq="new">${T('Nieuw', 'New')}</button>` : ''}${desk
       ? `<button type="button" class="ghost-btn" data-pxq="toggle" id="pxAll"></button><button type="button" class="ghost-btn" data-pxq="unowned">${T('Zonder collectie', 'Skip owned')}</button>`
       : `<button type="button" class="ghost-btn" data-pxq="all">${T('Alles', 'All')}</button><button type="button" class="ghost-btn" data-pxq="unowned">${T('Zonder collectie', 'Skip owned')}</button><button type="button" class="ghost-btn" data-pxq="none">${T('Niets', 'None')}</button>`}</div>
-    <div class="px-list">${list.map((g, i)=>`<label class="px-row${g.on ? ' on' : ''}" data-pxi="${i}"${desk ? ` title="${T('Rechtermuisknop: andere printing', 'Right click: change printing')}"` : ''}><input type="checkbox" data-px="${i}" ${g.on ? 'checked' : ''}><img src="${cardImageMed(g.card)}" alt="" loading="lazy">${desk ? '<span class="sel-check">\u2713</span>' : ''}<span class="px-nm">${escapeHtml(g.card.name)}${(g.isNew ? g.need : g.qty) > 1 ? ` <b>×${g.isNew ? g.need : g.qty}</b>` : ''}</span>${g.isNew ? `<small class="px-new">${T('Nieuw', 'New')}</small>` : (hist && g.before ? `<small>${T('Al geprint', 'Printed')}</small>` : g.owned ? `<small>${T('In je collectie', 'In your collection')}</small>` : g.tok ? `<small>Token</small>` : '')}</label>`).join('')}</div>
+    <div class="px-list">
+      <div class="px-sec" data-sec="on"><div class="px-sec-body"></div><div class="px-sec-h"></div></div>
+      <div class="px-sec" data-sec="off"><div class="px-sec-body"></div><div class="px-sec-h"></div></div>
+    </div>
+    <div class="px-rows" hidden>${list.map((g, i)=>`<label class="px-row${g.on ? ' on' : ''}" data-pxi="${i}"${desk ? ` title="${T('Rechtermuisknop: andere printing', 'Right click: change printing')}"` : ''}><input type="checkbox" data-px="${i}" ${g.on ? 'checked' : ''}><img src="${cardImageMed(g.card)}" alt="" loading="lazy">${desk ? '<span class="sel-check">\u2713</span>' : ''}<span class="px-nm">${escapeHtml(g.card.name)}<b class="px-q"></b></span>${g.isNew && g.pnd > 0 ? `<small class="px-new">${T('Nieuw', 'New')}</small>` : g.coll > 0 ? `<small>${T('Uit je collectie', 'From your collection')}</small>` : (hist && g.before ? `<small>${T('Al geprint', 'Printed')}</small>` : g.owned ? `<small>${T('In je collectie', 'In your collection')}</small>` : g.tok ? `<small>Token</small>` : '')}</label>`).join('')}</div>
+    <div class="px-out px-coll" hidden><div class="px-out-h"></div><div class="px-out-sub">${T('Die heb je nog vrij: ze zitten niet in een ander deck. Leg ze in je deck, dan hoef je ze niet te printen.', 'You have these spare: no other deck uses them. Put them in your deck, no need to print.')}</div><div class="px-out-list"></div></div>
     ${outHtml}
     <div class="bc-head"><div><b>${T('Welke kaarten printen?', 'Which cards to print?')}</b><span>${hist
       ? T(`Sinds je vorige print (${when}): ${nNew} nieuw, ${nOut} eruit.`, `Since your last print (${when}): ${nNew} new, ${nOut} out.`)
-      : T('Kaarten uit je collectie staan uit.', 'Cards from your collection start unticked.')}</span></div></div>
+      : T('Wat je nog vrij hebt in je collectie, staat uit.', 'Cards you have spare start unticked.')}</span></div></div>
   </div>`;
-  // a ticked card prints its new copies -- or all of them when nothing is new
-  const printQty = (g)=>g.need > 0 ? g.need : g.qty;
+  // a ticked card prints what your collection cannot give -- its new copies,
+  // or all of them when nothing is new
+  const printQty = (g)=>g.pnd > 0 ? g.pnd : g.need > 0 ? g.need : g.qty;
   const count = ()=>list.reduce((n, g)=>n + (g.on ? printQty(g) : 0), 0);
+  // 2.6: two groups -- the cards to print (gold ring) and the rest of the
+  // deck -- each in the deck's order; a tap moves a card across
+  const rows = Array.from(el.querySelectorAll('.px-rows > .px-row'));
+  const secOn = el.querySelector('.px-sec[data-sec="on"]'), secOff = el.querySelector('.px-sec[data-sec="off"]');
+  const place = ()=>{
+    let nOn = 0, nOff = 0;
+    list.forEach((g, i)=>{
+      const row = rows[i]; if(!row) return;
+      (g.on ? secOn : secOff).querySelector('.px-sec-body').appendChild(row);
+      const q = g.on ? printQty(g) : g.qty;
+      row.querySelector('.px-q').textContent = q > 1 ? ` \u00d7${q}` : '';
+      if(g.on) nOn += printQty(g); else nOff += g.qty;
+    });
+    secOn.hidden = !nOn; secOff.hidden = !nOff;
+    secOn.querySelector('.px-sec-h').textContent = T(`Te printen (${nOn})`, `To print (${nOn})`);
+    secOff.querySelector('.px-sec-h').textContent = T(`Rest van het deck (${nOff})`, `Rest of the deck (${nOff})`);
+    // the copies your collection gives -- unless you print that card anyway
+    const coll = list.filter(g=>g.coll > 0 && !(g.on && g.pnd === 0));
+    const box = el.querySelector('.px-coll');
+    box.hidden = !coll.length;
+    const nColl = coll.reduce((n, g)=>n + g.coll, 0);
+    box.querySelector('.px-out-h').textContent = T(`Pak uit je collectie (${nColl})`, `Take from your collection (${nColl})`);
+    box.querySelector('.px-out-list').innerHTML = coll.map(g=>`<div class="px-out-row"><img src="${escapeHtml(cardImageMed(g.card) || '')}" alt="" loading="lazy"><span class="px-nm">${escapeHtml(g.card.name)}${g.coll > 1 ? ` <b>\u00d7${g.coll}</b>` : ''}</span></div>`).join('');
+  };
   const paint = ()=>{
+    place();
     const n = count();
     const b = el.querySelector('#pxGo');
     b.textContent = n ? T(`Print ${n} kaart${n === 1 ? '' : 'en'}`, `Print ${n} card${n === 1 ? '' : 's'}`) : T('Kies kaarten', 'Pick cards');
@@ -26638,7 +26705,7 @@ function openProxySheet(d){
   el.querySelectorAll('[data-pxq]').forEach(b=>b.addEventListener('click', ()=>{
     const q = b.dataset.pxq;
     if(q === 'toggle'){ const allOn = list.every(g=>g.on); list.forEach(g=>{ g.on = !allOn; }); paint(); return; }   // 1.136
-    list.forEach(g=>{ g.on = q === 'all' ? true : q === 'none' ? false : q === 'new' ? (g.isNew && !g.owned && !g.tok) : (!g.owned && !g.tok); });
+    list.forEach(g=>{ g.on = q === 'all' ? true : q === 'none' ? false : q === 'new' ? (g.isNew && g.pnd > 0 && !g.tok) : (!g.tok && (g.need > 0 ? g.pnd > 0 : !g.owned)); });
     paint();
   }));
   // 1.136 PC: right click -- the usual printings window; the pick shows at
@@ -26677,7 +26744,9 @@ function openProxySheet(d){
       const q = Math.min(g.qty, g.before + (g.on ? printQty(g) : 0));
       if(q > 0) c[g.key] = { q, n: g.card.name, i: cardImageMed(g.card) || '' };
     });
-    const all = proxyLogAll(); all[d.id] = { at: Date.now(), c }; proxyLogSave(all);
+    const sn = {};   // 2.6: the whole deck as it is now, printed or not
+    list.forEach(g=>{ sn[g.key] = g.qty; });
+    const all = proxyLogAll(); all[d.id] = { at: Date.now(), c, s: sn }; proxyLogSave(all);
     printProxyImages(d, imgs);
     brSheetClose('proxyPick');
   });
