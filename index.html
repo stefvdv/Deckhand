@@ -2378,7 +2378,10 @@ body:has(#crOverlay) .card-preview-backdrop, body:has(main.xt-tiles > .xt-scrim)
 /* ---------- add-to-deck popup ---------- */
 .deckpick-scrim{position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:120;display:flex;align-items:flex-end;justify-content:center;}
 /* 1.50 tour: a bubble beside its feature, an arrow and a ring pointing at it */
-#tourScrim .tour-bubble{position:absolute;margin:0;max-width:none;max-height:none;border:2px solid var(--line);border-radius:14px;padding:10px 12px 12px;box-shadow:0 10px 30px rgba(0,0,0,0.6);}
+#tourScrim .tour-bubble{position:absolute;margin:0;box-sizing:border-box;max-width:calc(100vw - 20px);max-height:none;border:2px solid var(--line);border-radius:14px;padding:10px 12px 12px;box-shadow:0 10px 30px rgba(0,0,0,0.6);}
+html:not(.desk) #tourScrim > .tour-bubble{width:min(330px, calc(100vw - 20px)) !important;margin:0 !important;border-radius:14px !important;}
+#tourScrim .tour-list{margin:2px 0 0;padding:0 0 0 16px;display:flex;flex-direction:column;gap:3px;}   /* 2.5: points, not paragraphs */
+#tourScrim .tour-list li{margin:0;padding:0;}
 #tourScrim .tour-ring{position:absolute;border:2.5px solid var(--gold);border-radius:12px;pointer-events:none;box-shadow:0 0 16px var(--gold);animation:tourRing 1.4s ease-in-out infinite;}
 @keyframes tourRing{0%,100%{opacity:1;}50%{opacity:.4;}}
 #tourScrim .tour-arrow{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;}
@@ -9082,13 +9085,15 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.4';
+const APP_VERSION = '2.5';
 const CHANGELOG_NOTES = {
   en: [
-    "Card page no longer stuck on top"
+    "Tour: short tips with clear arrows",
+    "Tour fits the phone screen"
   ],
   nl: [
-    "Kaartpagina blijft niet meer hangen"
+    "Rondleiding: korte tips, duidelijke pijl",
+    "Rondleiding past op je telefoonscherm"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9096,8 +9101,11 @@ const CHANGELOG_NOTES = {
    above and set APP_DATE. The start-up note shows every release since the
    player's last visit; Extras -> What's new shows the past month (the
    button appears once there is a history: 1.0 is the starting point). */
-const APP_DATE = '2026-12-02';
+const APP_DATE = '2026-12-03';
 const CHANGELOG_HISTORY = [
+  { v: '2.4', d: '2026-12-02',
+    en: ["Card page no longer stuck on top"],
+    nl: ["Kaartpagina blijft niet meer hangen"] },
   { v: '2.3', d: '2026-12-02',
     en: ["Inspiration: theme list no longer black", "Find in deck: text matches part of words"],
     nl: ["Inspiratie: themalijst niet meer zwart", "Zoek in deck: vindt ook deel van woord"] },
@@ -9579,42 +9587,45 @@ function noticeNext(){ setTimeout(()=>{ if(noticeBusy()) return; const f = _noti
 function tourSteps(){
   const NL = appLang() === 'nl';
   const d0 = ()=> (state.decksIndex && state.decksIndex[0]) || null;
-  const P = (x)=>`<p style="margin:2px 0;">${x}</p>`;
-  // 1.50: highlights only -- what sets Deckhand apart. Each step points at
-  // its feature (sel); steps that need a deck are skipped without one.
+  // 2.5: short points, no running text -- and in Dutch plain speech with the
+  // Magic words in English (commander, staples, removal, rarity …); where
+  // the app itself shows a Dutch word ("mappen", "Pakketten") the tour says
+  // that same word.
+  const L = (items)=>`<ul class="tour-list">${items.map(x=>`<li>${x}</li>`).join('')}</ul>`;
+  const dsk = isDesk();
   return [
     { k:'home', go:()=>switchPage('home'), sel:['.banner-tabs'],
       t: NL ? 'Welkom bij Deckhand' : 'Welcome to Deckhand',
-      b: NL ? P('Gebouwd voor je duim: alles zit <strong>onderin</strong>. Tien formats, ook <strong>Admiral</strong>. Werkt <strong>offline</strong>.') + P(`<span style="color:var(--sub-text);">Tip: Chrome ⋮ → <em>App installeren</em>.</span>`)
-            : P('Built for your thumb: everything sits <strong>at the bottom</strong>. Ten formats, <strong>Admiral</strong> included. Works <strong>offline</strong>.') + P(`<span style="color:var(--sub-text);">Tip: Chrome ⋮ → <em>Install app</em>.</span>`) },
+      b: NL ? L([dsk ? 'Alles zit in de balk <strong>bovenaan</strong>' : 'Alles zit <strong>onderin</strong>, bij je duim', 'Tien formats, ook <strong>Admiral</strong>', 'Werkt ook <strong>offline</strong>', dsk ? 'Tip: installeer de app via je browser' : 'Tip: Chrome ⋮ → <em>App installeren</em>'])
+            : L([dsk ? 'Everything sits in the bar at the <strong>top</strong>' : 'Everything sits <strong>at the bottom</strong>, by your thumb', 'Ten formats, <strong>Admiral</strong> included', 'Works <strong>offline</strong> too', dsk ? 'Tip: install the app from your browser' : 'Tip: Chrome ⋮ → <em>Install app</em>']) },
     { k:'decks', go:()=>switchPage('decks'), sel:['#deckFab'],
       t: NL ? 'Je decks' : 'Your decks',
-      b: NL ? P('Plak of laad een lijst: elk deck valt vanzelf in de map van zijn <strong>format</strong>.')
-            : P('Paste or load a list: every deck files itself into its <strong>format</strong> folder.') },
+      b: NL ? L(['Tik <strong>+</strong> voor een nieuw deck', 'Of plak een decklist', 'Elk deck komt vanzelf bij zijn <strong>format</strong>'])
+            : L(['Tap <strong>+</strong> for a new deck', 'Or paste a decklist', 'Every deck files itself under its <strong>format</strong>']) },
     { k:'decklist', need:'deck', go:()=>{ const d = d0(); if(d){ state.activeDeckId = d.id; state.builderTab = 'list'; switchPage('decklist'); } }, sel:['#dockInspire'],
       t: '✦ Inspiration',
-      b: NL ? P('Alle <strong>EDHREC</strong>-tips voor je commander die je nog niet speelt, plus landbases en je eigen pakketten.')
-            : P('Every <strong>EDHREC</strong> pick for your commander you don’t run yet, plus land bases and your own packages.') },
-    { k:'card', need:'deck', go:()=>{ const d = d0(); const c = d && (d.admiral || (d.cards || [])[0]); if(c){ try{ openCardInfo(c); }catch(e){} } }, sel:['#ciSimilar', '#csSimilar'],
-      t: NL ? 'Similar cards' : 'Similar cards',
-      b: NL ? P('Kaarten die <strong>hetzelfde doen</strong>, op tags gerangschikt. Budget vindt goedkopere.')
-            : P('Cards that <strong>do the same job</strong>, ranked by tags. Budget finds cheaper ones.') },
+      b: NL ? L(['<strong>EDHREC</strong>-picks voor je commander die je nog niet speelt', 'Plus landbases en je eigen pakketten'])
+            : L(['<strong>EDHREC</strong> picks for your commander you don’t run yet', 'Plus land bases and your own packages']) },
+    { k:'card', need:'deck', go:()=>{ const d = d0(); const c = d && (d.admiral || (d.cards || [])[0]); if(c){ try{ openCardInfo(c); }catch(e){} } }, sel: dsk ? ['#ciSimilar', '#csSimilar'] : ['.cs-info .csi-more', '#ciSimilar', '#csSimilar'],
+      t: 'Similar cards',
+      b: NL ? L([dsk ? 'Kaarten die <strong>hetzelfde doen</strong>' : 'Tik <strong>⋯</strong> → <strong>Similar cards</strong>', dsk ? 'Gesorteerd op tags' : 'Kaarten die hetzelfde doen, gesorteerd op tags', '<strong>Budget</strong> vindt goedkopere alternatieven'])
+            : L([dsk ? 'Cards that <strong>do the same job</strong>' : 'Tap <strong>⋯</strong> → <strong>Similar cards</strong>', dsk ? 'Ranked by tags' : 'Cards that do the same job, ranked by tags', '<strong>Budget</strong> finds cheaper alternatives']) },
     { k:'collection', go:()=>switchPage('collection'), sel:['#colFab'],
       t: NL ? 'Mappen die zichzelf vullen' : 'Binders that fill themselves',
-      b: NL ? P('Geef een map <strong>regels</strong> (kleur, rarity, prijs) en nieuwe kaarten landen vanzelf in de goede.')
-            : P('Give a binder <strong>rules</strong> (colour, rarity, price) and new cards land in the right one.') },
+      b: NL ? L(['Geef een map regels: kleur, rarity, prijs', 'Nieuwe kaarten komen vanzelf in de goede map'])
+            : L(['Give a binder rules: colour, rarity, price', 'New cards land in the right binder by themselves']) },
     { k:'search', go:()=>switchPage('search'), sel:['#qChev'],
       t: NL ? 'Zoek op wat een kaart doet' : 'Search by what a card does',
-      b: NL ? P('Het filter zoekt op <strong>tags</strong>: removal, ramp, draw … combineer er zoveel je wilt.')
-            : P('The filter searches by <strong>tags</strong>: removal, ramp, draw … combine as many as you like.') },
-    { k:'inspiration', go:()=>switchPage('browse'), sel:['.browse-selects .bs-row', '#bsName'],
+      b: NL ? L(['Tik de <strong>trechter</strong> voor het filter', 'Zoek op tags: removal, ramp, draw …', 'Combineer zoveel tags als je wilt'])
+            : L(['Tap the <strong>funnel</strong> for the filter', 'Search by tags: removal, ramp, draw …', 'Combine as many as you like']) },
+    { k:'inspiration', go:()=>switchPage('browse'), sel:['#guideBtn', '.browse-selects .bs-row', '#bsName'],
       t: '✦ Inspiration',
-      b: NL ? P('<strong>Top-commanders</strong>, staples en <strong>meta-decks</strong> voor elk format. Geen idee wat je wilt bouwen? <strong>Inspireer mij</strong> (naast het zoekveld) stelt een paar vragen en zoekt commanders en kaarten die bij je passen.')
-            : P('<strong>Top commanders</strong>, staples and <strong>meta decks</strong> for every format. No idea what to build? <strong>Inspire me</strong> (beside the search field) asks a few questions and finds commanders and cards that fit you.') },
+      b: NL ? L(['Top-commanders, staples en meta-decks voor elk format', 'Geen idee wat je wilt bouwen? Tik <strong>Inspireer mij</strong>'])
+            : L(['Top commanders, staples and meta decks for every format', 'No idea what to build? Tap <strong>Inspire me</strong>']) },
     { k:'extras', go:()=>switchPage('settings'), sel:['#crRow'],
       t: NL ? 'Vraag de AI-judge' : 'Ask the AI judge',
-      b: NL ? P('Regelvraag aan tafel? Tag de kaarten met @ en krijg antwoord mét de officiële regels. Ook in de Life Counter: de hamer midden in het tafelmenu. De Life Counter zelf staat rechts in de balk onderaan.')
-            : P('Rules question at the table? Tag the cards with @ and get an answer with the official rules. In the Life Counter too: the gavel in the middle of the table menu. The Life Counter itself sits at the right of the bar at the foot.') }
+      b: NL ? L(['Regelvraag aan tafel? Tag de kaarten met <strong>@</strong>', 'Je krijgt antwoord met de officiële regels', 'Ook in de Life Counter: de hamer in het tafelmenu'])
+            : L(['Rules question at the table? Tag the cards with <strong>@</strong>', 'You get an answer with the official rules', 'In the Life Counter too: the gavel in the table menu']) }
   ].filter(st=>st.need !== 'deck' || d0());
 }
 /* 1.50: the tour bubble sits beside its feature -- above it when there is
