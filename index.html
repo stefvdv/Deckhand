@@ -1386,7 +1386,7 @@ html:not(.desk) body.dl-searching .dl-bridge{min-height:0;margin-bottom:0;gap:0;
 .dtp-card{display:none;}
 .dtp.split .dtp-mid > .dtp-chips{position:absolute;top:0;bottom:0;left:var(--dtp-nb);width:var(--dtp-w);padding:0;}
 .dtp.split .dtp-card{display:block;position:absolute;top:0;bottom:0;left:var(--dtp-me);width:var(--dtp-w);}
-.dtp-cimg{position:absolute;bottom:0;box-sizing:border-box;overflow:hidden;border-radius:4.75% / 3.5%;border:2px solid var(--gold);background:#111113;box-shadow:0 8px 22px rgba(0,0,0,0.55);transform-origin:0 0;}
+.dtp-cimg{touch-action:none;cursor:zoom-in;position:absolute;bottom:0;box-sizing:border-box;overflow:hidden;border-radius:4.75% / 3.5%;border:2px solid var(--gold);background:#111113;box-shadow:0 8px 22px rgba(0,0,0,0.55);transform-origin:0 0;}
 .dtp-cimg img{width:108.5%;max-width:none;margin:-4.25% 0 0 -4.25%;display:block;}
 .dtp-row{position:relative;flex:none;height:40px;margin:0 -10px;}
 .dtp-scry, .dtp-find{position:absolute;top:0;height:40px;box-sizing:border-box;}
@@ -9128,23 +9128,19 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.8';
+const APP_VERSION = '2.9';
 const CHANGELOG_NOTES = {
   en: [
-    "Tags: Untagged sorted like the decklist",
-    "Tag search list opens upward (phone)",
-    "Tag panel: close X beside the slider",
-    "Tags mode ends when you reopen the deck",
-    "Tag search clears after adding a tag",
-    "Typing a tag: card shown in the panel"
+    "Tags: Untagged at the bottom, folded",
+    "Typing a tag: card stays full size",
+    "Typing a tag: tap the card to zoom",
+    "Typing a tag: swipe card for next/prev"
   ],
   nl: [
-    "Tags: Untagged gesorteerd als decklist",
-    "Tag-zoeklijst klapt omhoog (telefoon)",
-    "Tag-paneel: kruisje naast schakelaar",
-    "Tags-modus stopt bij deck heropenen",
-    "Tag-zoekbalk leeg na tag toevoegen",
-    "Tag typen: kaart zichtbaar in paneel"
+    "Tags: Untagged onderaan, ingeklapt",
+    "Tag typen: kaart blijft even groot",
+    "Tag typen: tik kaart om te vergroten",
+    "Tag typen: veeg kaart voor volgende"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9154,6 +9150,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-04';
 const CHANGELOG_HISTORY = [
+  { v: '2.8', d: '2026-12-04',
+    en: ["Tags: Untagged sorted like the decklist", "Tag search list opens upward (phone)", "Tag panel: close X beside the slider", "Tags mode ends when you reopen the deck", "Tag search clears after adding a tag", "Typing a tag: card shown in the panel"],
+    nl: ["Tags: Untagged gesorteerd als decklist", "Tag-zoeklijst klapt omhoog (telefoon)", "Tag-paneel: kruisje naast schakelaar", "Tags-modus stopt bij deck heropenen", "Tag-zoekbalk leeg na tag toevoegen", "Tag typen: kaart zichtbaar in paneel"] },
   { v: '2.7', d: '2026-12-04',
     en: ["Tags button groups your deck by tags", "Tag mode: tap a card to edit its tags", "≡ menu shows card types and counts", "Maybeboard card: + to main, − removes", "Search: ? moves maybeboard card to main", "Mana curve without lands", "Curve cards: small box that scrolls"],
     nl: ["Tags-knop groepeert je deck op tags", "Tag-modus: tik een kaart voor zijn tags", "≡-menu toont kaarttypen met aantallen", "Maybeboard-kaart: + naar main, − weg", "Zoeken: ? zet maybeboard-kaart in main", "Mana curve zonder lands", "Curvekaarten: klein vak dat scrolt"] },
@@ -14064,6 +14063,7 @@ function openDeck(id){
   // (stats, log ...), not past closing and opening it again
   if(state._tagBtn && state.sortMode === 'tags') state.sortMode = (state._sortPrev && state._sortPrev !== 'tags') ? state._sortPrev : 'type-cmc-name';
   state._tagBtn = false;
+  if(state.collapsed) delete state.collapsed['tag:Untagged'];   // 2.9: Untagged starts folded again
   state.activeDeckId = id;
   state.dockSet = 0;   // the tools bar is home base — every visit starts there
   if(!state.searchDeckId) state.searchDeckId = id;
@@ -19196,7 +19196,9 @@ function categorizedListHtml(d){
       tags.forEach(t=>{ if(!byTag[t]) byTag[t]=[]; byTag[t].push(i); });
     });
     const groups = tagNames.map(t=>[t, byTag[t]]).filter(g=>g[1].length);
-    if(untagged.length) groups.push(['Untagged', untagged]);
+    // 2.9: Untagged at the very foot -- first in the phone's reversed list,
+    // last in the PC's grid that reads from the top
+    if(untagged.length){ if(isDesk()) groups.push(['Untagged', untagged]); else groups.unshift(['Untagged', untagged]); }
     if(!groups.length){
       html += `<div class="empty-note">No tags yet. Tap a card and use <strong>Tags</strong> to label it — then this view groups your deck by those tags.</div>`;
     }
@@ -19204,6 +19206,7 @@ function categorizedListHtml(d){
       const sorted = _dlMain(idxs === untagged ? dlUntaggedSort(d, idxs) : sortIdxs(idxs.slice(), d.cards, 'cmc-name'));
       if(!sorted.length) return;
       const key = 'tag:'+tag;
+      if(idxs === untagged && !(key in state.collapsed)) state.collapsed[key] = true;   // 2.9: folded until opened
       const collapsed = _dlq ? false : !!state.collapsed[key];
       html += `<div class="cat-group">
         <div class="cat-head ${collapsed?'collapsed':''}" data-cat="${escapeHtml(key)}"><span class="t">${escapeHtml(tag)}</span><span class="cat-price">${groupPriceLabel(sorted.map(i=>d.cards[i]))}</span><span class="n">${sorted.length}</span><span class="car">▾</span></div>
@@ -19290,7 +19293,7 @@ function displayOrderIdxs(d, loc){
       tags.forEach(t=>{ if(!byTag[t]) byTag[t]=[]; byTag[t].push(i); });
     });
     const groups = tagNames.map(t=>byTag[t]).filter(a=>a.length);
-    if(untagged.length) groups.push(untagged);
+    if(untagged.length){ if(isDesk()) groups.push(untagged); else groups.unshift(untagged); }
     groups.forEach(idxs=>{
       dedupeIdxs(idxs === untagged ? dlUntaggedSort(d, idxs) : sortIdxs(idxs.slice(), d.cards, 'cmc-name'), d.cards).forEach(g=>out.push(g.i));
     });
@@ -20759,6 +20762,7 @@ function openDlTagPanel(d, card, loc, idx, tile){
   let el = document.getElementById('dlTagPanel');
   const fresh = !el;
   if(!el){ el = document.createElement('div'); el.id = 'dlTagPanel'; el.className = 'dtp'; document.body.appendChild(el); }
+  el.classList.remove('split');
   const st = state._dtp = { d, card, loc, idx, tile, key: dtpTileKey(tile), dirty: prev ? prev.dirty : false, pad: prev ? prev.pad : 0, base: prev ? prev.base : undefined };
   tile.classList.add('dl-tagsel');
   // where things are: the page bar above, the type bar (phone) or the
@@ -20832,7 +20836,8 @@ function openDlTagPanel(d, card, loc, idx, tile){
     }));
   };
   if(!loadOtagCache()[card.name]){
-    detectOtagsForCards([card]).then(m=>{ autoTags = (m[card.name] || []).slice(); if(el.isConnected && state._dtp === st){ paintChips(); if(drop && !drop.hidden) paintDrop(); } }).catch(()=>{});
+    const nm0 = card.name;
+    detectOtagsForCards([card]).then(m=>{ if(card.name !== nm0) return; autoTags = (m[card.name] || []).slice(); if(el.isConnected && state._dtp === st){ paintChips(); if(drop && !drop.hidden) paintDrop(); } }).catch(()=>{});
   }
   paintChips();
   el.querySelector('#dtpScry').addEventListener('change', (e)=>{
@@ -20902,7 +20907,10 @@ function openDlTagPanel(d, card, loc, idx, tile){
     el.style.height = Math.max(150, Math.min(H, Math.round(foot - 6 - capB))) + 'px';
     const mid = el.querySelector('.dtp-mid'), cw = el.querySelector('.dtp-cimg');
     if(!cw || !mid) return;
-    const ch = Math.max(40, Math.min(Math.round(w * 88 / 63), mid.clientHeight)), cwd = Math.round(ch * 63 / 88);
+    // 2.9: full size -- it may rise over the panel's head; smaller only
+    // when even the whole panel is too short for it
+    const room = Math.round(mid.getBoundingClientRect().bottom - el.getBoundingClientRect().top - 4);
+    const ch = Math.max(40, Math.min(Math.round(w * 88 / 63), room)), cwd = Math.round(ch * 63 / 88);
     cw.style.width = cwd + 'px'; cw.style.height = ch + 'px'; cw.style.left = Math.round((w - cwd) / 2) + 'px';
     if(anim && cw.animate && motionOk()){
       const tr = tile.getBoundingClientRect(), cr = cw.getBoundingClientRect();
@@ -20925,12 +20933,65 @@ function openDlTagPanel(d, card, loc, idx, tile){
       // the keyboard gone: the card sits right above the type bar again
       setTimeout(()=>{
         if(state._dtp !== st || el.classList.contains('split') || !tile.isConnected) return;
+        if(st.swapped){ st.tile = null; openDlTagPanel(d, card, loc, idx, tile); return; }
         const dd = tile.getBoundingClientRect().bottom - limit();
         if(Math.abs(dd) > 2) window.scrollBy(0, dd);
       }, 350);
     }
   };
   st.split = split;
+  // 2.9: the raised card -- a tap shows it big (over everything, nothing
+  // closes), a swipe up or down brings the next or previous card of the list
+  const swapTo = (nt, dir)=>{
+    const nloc = nt.dataset.loc, nidx = parseInt(nt.dataset.idx, 10);
+    const nc = (nloc === 'maybe' ? (d.maybeboard || []) : d.cards)[nidx];
+    if(!nc) return false;
+    tile.classList.remove('dl-tagsel');
+    tile = nt; card = nc; loc = nloc; idx = nidx;
+    tile.classList.add('dl-tagsel');
+    st.tile = tile; st.card = card; st.loc = loc; st.idx = idx; st.key = dtpTileKey(tile); st.swapped = true;
+    el.querySelector('.dtp-name').textContent = card.name;
+    autoTags = (loadOtagCache()[card.name] || []).slice();
+    if(!loadOtagCache()[card.name]){
+      const nm1 = card.name;
+      detectOtagsForCards([card]).then(m=>{ if(card.name !== nm1) return; autoTags = (m[card.name] || []).slice(); if(el.isConnected && state._dtp === st){ paintChips(); if(drop && !drop.hidden) paintDrop(); } }).catch(()=>{});
+    }
+    q.value = ''; hideDrop(); paintChips();
+    const im = tile.querySelector('img'), ci = el.querySelector('.dtp-cimg');
+    if(ci){
+      ci.innerHTML = im ? `<img src="${escapeHtml(im.currentSrc || im.src)}" alt="">` : '';
+      if(ci.animate && motionOk()) ci.animate([{ transform: `translateY(${dir > 0 ? 60 : -60}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 200, easing: 'ease-out' });
+    }
+    return true;
+  };
+  const stepCard = (dir)=>{
+    const box3 = document.getElementById('decklistBox'); if(!box3) return;
+    const all = Array.from(box3.querySelectorAll('.vg-card[data-idx][data-loc]')).filter(t=>!t.classList.contains('tok-card') && t.offsetWidth > 0);
+    let i = all.indexOf(tile);
+    if(i < 0) return;
+    for(i += dir; i >= 0 && i < all.length; i += dir){ if(swapTo(all[i], dir)) return; }
+    toast(nl ? (dir > 0 ? 'Dit is de laatste kaart.' : 'Dit is de eerste kaart.') : (dir > 0 ? 'That was the last card.' : 'That was the first card.'));
+  };
+  st.step = stepCard;
+  {
+    const cb = el.querySelector('.dtp-card');
+    let sw = null, swiped = 0;
+    cb.addEventListener('mousedown', (ev)=>{ if(document.activeElement === q) ev.preventDefault(); });
+    cb.addEventListener('pointerdown', (ev)=>{ if(!ev.target.closest('.dtp-cimg')) return; sw = { x: ev.clientX, y: ev.clientY, id: ev.pointerId }; });
+    cb.addEventListener('pointercancel', ()=>{ sw = null; });
+    cb.addEventListener('pointerup', (ev)=>{
+      if(!sw || ev.pointerId !== sw.id) return;
+      const dx = ev.clientX - sw.x, dy = ev.clientY - sw.y; sw = null;
+      if(Math.abs(dy) > 30 && Math.abs(dy) > Math.abs(dx) * 1.2){ swiped = Date.now(); stepCard(dy < 0 ? 1 : -1); }
+    });
+    cb.addEventListener('click', (ev)=>{
+      if(!ev.target.closest('.dtp-cimg') || Date.now() - swiped < 400) return;
+      let src = '';
+      try{ src = cardImageLarge(card) || ''; }catch(e){}
+      if(!src){ const im = el.querySelector('.dtp-cimg img'); src = im ? String(im.src).replace('/small/', '/large/').replace('/normal/', '/large/') : ''; }
+      if(src) showCardPreview(card, src);
+    });
+  }
   q.addEventListener('focus', ()=>split(true));
   q.addEventListener('blur', ()=>setTimeout(()=>{ if(state._dtp === st && document.activeElement !== q) split(false); }, 0));
   const onVV = ()=>{
@@ -20950,6 +21011,7 @@ function openDlTagPanel(d, card, loc, idx, tile){
   const onOut = (ev)=>{
     if(state._dtp !== st) return;
     const t = ev.target;
+    if(t.closest && t.closest('#previewRoot')) return;
     if(t.closest && (t.closest('#dlTagPanel') || t.closest('#dlTagDrop') || t.closest('#decklistBox .vg-card'))){
       if(drop && !t.closest('#dlTagDrop') && !t.closest('.dtp-find')) hideDrop();
       return;
@@ -20957,8 +21019,11 @@ function openDlTagPanel(d, card, loc, idx, tile){
     closeDlTagPanel();
   };
   document.addEventListener('pointerdown', onOut, true);
+  const keepKb = (ev)=>{ if(state._dtp === st && document.activeElement === q && ev.target.closest && ev.target.closest('#previewRoot')) ev.preventDefault(); };
+  document.addEventListener('mousedown', keepKb, true);
   st.unlisten = ()=>{
     document.removeEventListener('pointerdown', onOut, true);
+    document.removeEventListener('mousedown', keepKb, true);
     if(window.visualViewport) window.visualViewport.removeEventListener('resize', onVV);
   };
   // in from the top, like the filter panel comes in from the side
