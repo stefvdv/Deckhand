@@ -5888,6 +5888,7 @@ function parseFormatFile(text){
    '== Title' makes a section header, '> text' a muted example line,
    **bold** works inline. Everything is HTML-escaped first. */
 let RULES_OVERRIDE = { quick: null, full: null };
+let FORMAT_FILE_OK = false;   // 2.12: did this session really read format.txt?
 async function loadFormatFile(){
   try{
     const res = await fetch('format.txt?ts=' + Date.now(), {cache:'no-store'});
@@ -5903,6 +5904,7 @@ async function loadFormatFile(){
     if(parsed.ubs.length){ UB_SET_NAMES = parsed.ubs; }
     if(parsed.quickRules.length){ RULES_OVERRIDE.quick = parsed.quickRules; }
     if(parsed.fullRules.length){ RULES_OVERRIDE.full = parsed.fullRules; }
+    if(parsed.bans.length || parsed.quickRules.length || parsed.fullRules.length) FORMAT_FILE_OK = true;
   }catch(e){ /* offline or file absent — baked-in defaults apply */ }
 }
 
@@ -9128,13 +9130,17 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.11';
+const APP_VERSION = '2.12';
 const CHANGELOG_NOTES = {
   en: [
-    "Tag mode: card swipe direction flipped"
+    "News note shows which rules changed",
+    "No false 'rules updated' note",
+    "Explore button without the old anchor"
   ],
   nl: [
-    "Tag-modus: veegrichting kaart omgedraaid"
+    "Nieuws-melding toont welke regels nieuw",
+    "Geen valse melding 'regels bijgewerkt'",
+    "Verkennen-knop zonder het oude anker"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9144,6 +9150,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-04';
 const CHANGELOG_HISTORY = [
+  { v: '2.11', d: '2026-12-04',
+    en: ["Tag mode: card swipe direction flipped"],
+    nl: ["Tag-modus: veegrichting kaart omgedraaid"] },
   { v: '2.10', d: '2026-12-04',
     en: ["≡ menu: icons for Tokens and Maybeboard"],
     nl: ["≡-menu: iconen voor Tokens en Maybeboard"] },
@@ -9876,6 +9885,10 @@ function maybeShowFormatChanges(){
     const prevRaw = localStorage.getItem(LS_PREFIX+'formatSnap');
     if(!prevRaw){ localStorage.setItem(LS_PREFIX+'formatSnap', JSON.stringify(now)); return; }
     const prev = JSON.parse(prevRaw);
+    // 2.12: a start without the format file (offline, slow network) knows
+    // only the built-in list and no rules -- that is no change; what was
+    // seen before is kept as it was
+    if(!FORMAT_FILE_OK){ if(prev.b) now.b = prev.b; if(typeof prev.r === 'string') now.r = prev.r; }
     const diff = (a,b)=>a.filter(x=>!b.includes(x));
     const banned = diff(now.b, prev.b||[]), unbanned = diff(prev.b||[], now.b);
     // UB sets are ordinary sets to the app; only Admiral's rules single
@@ -9889,7 +9902,14 @@ function maybeShowFormatChanges(){
     const spoiled = prev.pc ? Object.keys(now.pc||{})
       .filter(c=> (now.pc[c]||0) > (prev.pc[c]||0))
       .map(c=>`${autoSets.names[c]||c.toUpperCase()} — ${(now.pc[c]||0)-(prev.pc[c]||0)} ${appLang() === 'nl' ? 'nieuw' : 'new'}`) : [];
-    const rulesChanged = (typeof prev.r === 'string') && prev.r !== now.r;
+    const emptyR = r=>!r || r === '|';
+    const rulesChanged = (typeof prev.r === 'string') && !emptyR(prev.r) && !emptyR(now.r) && prev.r !== now.r;
+    // 2.12: which rule lines are new or changed, and which are gone
+    const rLines = r=>{ const t = String(r || ''), i = t.indexOf('|'); return (i < 0 ? t : t.slice(0, i) + '\n' + t.slice(i + 1)).split('\n').map(x=>x.trim()).filter(Boolean); };
+    const rPlain = x=>{ const t = x.replace(/^==\s*/, '').replace(/^>\s*/, '').replace(/\*\*/g, ''); return t.length > 160 ? t.slice(0, 157).trimEnd() + '…' : t; };
+    const rCap = arr=>arr.length > 6 ? arr.slice(0, 6).concat([(appLang() === 'nl' ? '… en ' : '… and ') + (arr.length - 6) + (appLang() === 'nl' ? ' meer' : ' more')]) : arr;
+    const rNew = rulesChanged ? rCap(diff(rLines(now.r), rLines(prev.r)).map(rPlain)) : [];
+    const rGone = rulesChanged ? rCap(diff(rLines(prev.r), rLines(now.r)).map(rPlain)) : [];
     if(!banned.length && !unbanned.length && !ubAdded.length && !ubRemoved.length && !newSets.length && !spoiled.length && !rulesChanged) return;
     // Where does “Explore” sail? The most prominent change decides: fresh
     // sets or spoilers → the Spoilers page; ban moves → the Banned List in
@@ -9916,9 +9936,12 @@ function maybeShowFormatChanges(){
         ${sec(NLf ? '✅ Niet meer verboden' : '✅ Unbanned', unbanned)}
         ${sec(inlIco('planet', 15) + (NLf ? 'Universes Beyond-sets erbij' : 'Universes Beyond sets added'), ubAdded)}
         ${sec(inlIco('planet', 15) + (NLf ? 'Universes Beyond-sets eraf' : 'Universes Beyond sets removed'), ubRemoved)}
-        ${rulesChanged ? `<p style="margin:8px 0;"><strong>📜 ${NLf ? 'De formatregels zijn bijgewerkt' : 'The format rules were updated'}</strong> — ${NLf ? 'lees ze in Extra\u2019s → Formatregels.' : 'read them under Extras → Format Rules.'}</p>` : ''}
+        ${rulesChanged ? `<p style="margin:8px 0 2px;"><strong>📜 ${NLf ? 'De formatregels zijn bijgewerkt' : 'The format rules were updated'}</strong></p>`
+          + sec(NLf ? 'Nieuw of aangepast' : 'New or changed', rNew)
+          + sec(NLf ? 'Weggehaald' : 'Removed', rGone)
+          + `<p style="margin:4px 0 8px;color:var(--sub-text);font-size:13px;">${NLf ? 'Alles lees je in Extra\u2019s → Formatregels.' : 'Read them all under Extras → Format Rules.'}</p>` : ''}
       </div>
-      <button class="primary-btn" id="formatChangeOk" style="margin-top:10px;"><span class="inl-ico" style="--ii:16px;">${anchorSvg(16)}</span>${trS('Explore')}</button>
+      <button class="primary-btn" id="formatChangeOk" style="margin-top:10px;">${trS('Explore')}</button>
     </div>`;
     document.body.appendChild(el);
     el.style.alignItems = 'center';
