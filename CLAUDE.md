@@ -74,7 +74,7 @@ Eén release per antwoord: één versieverhoging, ook als er meerdere fixes in z
 - **Feedback-adres.** Stefs e-mailadres mag **nooit heel** in index.html of sw.js staan. Het wordt in `fbMailto` in stukjes opgebouwd met `[...].join('@')`. De check controleert dit.
 - **Opslag.** Het voorvoegsel `admiral_app:` is onaantastbaar. Bestaande sleutels hernoem je nooit.
 - **Scryfall.** De wachtrij is strikt serieel (`sfFetch`, ongeveer 80 ms tussen verzoeken, een hoge en een lage prioriteit). Voer nooit twee lanen tegelijk in. Alle POSTs naar `/cards/collection` gaan via `postWithTimeout` (6 s).
-- **Modi gescheiden.** Admiral heeft een blauwe vloot: 60 kaarten, singleton, geen lands en een eigen banlijst. Commander heeft een rode vloot: 100 kaarten en de officiële legaliteit van Scryfall. Banlijst, deckpool en woorden lopen nooit door elkaar.
+- **Eén app, veel formats.** Elk deck heeft een format; legaliteit gaat per kaart via Scryfall. Alleen Admiral heeft een eigen banlijst en regels (format.txt).
 - **Similar = Budget.** Budget Alternatives is Similar cards met een prijsgrens. Een wijziging aan Similar geldt ook voor Budget (`SIM_POINTS`), tenzij Stef iets anders zegt.
 - **Kleurenwet.**
   - Per kleurencombinatie zijn er zeven kleuren: main, main licht, main donker, sub, sub licht, sub donker en goud (vlak).
