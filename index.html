@@ -1151,7 +1151,7 @@ button.bld-mini{border:none;background:none;cursor:pointer;display:block;}
 .upg-range::-moz-range-track{height:6px;border-radius:3px;background:rgba(255,255,255,0.55);}
 .upg-range::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:#1E5F8F;border:2px solid rgba(255,255,255,0.85);}
 /* 1.58 the clear-× inside search fields */
-.in-clear, .searchbar > button.in-clear{position:absolute !important;z-index:3;width:30px !important;height:30px !important;min-height:0 !important;margin:0 !important;padding:6px !important;border:none !important;border-radius:50% !important;background:transparent !important;background-image:none !important;box-shadow:none !important;cursor:pointer;opacity:.75;display:flex;align-items:center;justify-content:center;}
+.in-clear, .searchbar > button.in-clear{position:absolute !important;z-index:3;width:30px !important;height:30px !important;min-height:0 !important;margin:0 !important;padding:5px !important;border:none !important;border-radius:50% !important;background:transparent !important;background-image:none !important;box-shadow:none !important;cursor:pointer;opacity:1;display:flex;align-items:center;justify-content:center;}
 .in-clear[hidden], .searchbar > button.in-clear[hidden]{display:none !important;}
 .in-clear svg{width:100%;height:100%;display:block;}
 /* 1.53 proxy picker: the list reads from the foot up like the sheet */
@@ -2625,7 +2625,7 @@ html:not(.desk) .overlay main:has(.edh-sec > .section-label){padding-bottom:0;}
 html:not(.desk) .edh-sec > .section-label, html:not(.desk) .app > main .cat-group > .cat-head, html:not(.desk) .app > main .sp-group > .sp-shelf{
   order:-1;position:sticky;bottom:auto;z-index:30;background:var(--ink) !important;border:none;border-top:1px solid var(--line);border-bottom:2px solid var(--line);border-radius:0;
   margin:0 calc(50% - 50vw) 8px !important;padding:7px calc(50vw - 50% + 6px);box-sizing:border-box;}
-html:not(.desk) .app > main .edh-sec > .section-label, html:not(.desk) .app > main .cat-group > .cat-head, html:not(.desk) .app > main .sp-group > .sp-shelf{top:var(--pcap-h, 44px);}
+html:not(.desk) .app > main .edh-sec > .section-label, html:not(.desk) .app > main .cat-group > .cat-head, html:not(.desk) .app > main .sp-group > .sp-shelf{top:calc(var(--pcap-h, 44px) - 1px);}   /* 2.16: 1px under the cap -- no hairline of card between */
 /* (an overlay scrolls inside its own <main>; sticky keeps clear of that
    main's 16px top padding, so the bar sits 16px higher to touch the bar) */
 html:not(.desk) .overlay main .edh-sec > .section-label, html:not(.desk) #recoOverlay .edh-sec > .section-label{top:-16px !important;z-index:6;padding:7px calc(50vw - 50% + 6px);}
@@ -2777,6 +2777,13 @@ body.col-selecting #binderFab, body.col-selecting #colFab{display:none !importan
 .if-winrow .if-win.active{font-weight:700;}   /* colour comes from the one shared selected state */
 #inspFeed .if-sec{margin-top:14px;}
 #inspFeed .sr-grid{margin-top:0;margin-bottom:8px;}
+/* 2.16 phone: while the list loads, its section fills the screen -- the
+   name bar already sits up under the page bar (where it rides once the
+   cards are in) and the spinner waits at the foot, by the search bar */
+html:not(.desk) .app > main > #inspFeed:has(> .if-sec > .sr-grid > :is(.status, .empty-note)){flex:1 0 auto;display:flex;flex-direction:column;margin-top:0 !important;}
+html:not(.desk) #inspFeed > .if-sec:has(> .sr-grid > :is(.status, .empty-note)){flex:1 0 auto;margin-top:0 !important;}
+html:not(.desk) #inspFeed > .if-sec > .sr-grid:has(> :is(.status, .empty-note)){flex:1 0 auto;}
+html:not(.desk) #inspFeed > .if-sec > .sr-grid > :is(.status, .empty-note){flex:1 1 100%;align-self:flex-start;margin:0 0 18px;}   /* wrap-reverse: flex-start is the foot */
 .if-tile{padding:0;cursor:pointer;}
 
 .browse-hero h2{font-family:'Cinzel',serif;font-size:17px;color:var(--ink-text);margin:0;}
@@ -8052,7 +8059,7 @@ function wireSearchClears(){
     if(getComputedStyle(bar).position === 'static') bar.style.position = 'relative';
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'in-clear'; b.setAttribute('aria-label', appLang() === 'nl' ? 'Wissen' : 'Clear');
-    b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+    b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
     bar.appendChild(b);
     const basePad = parseFloat(getComputedStyle(inp).paddingRight) || 10;
     const ext = _clrExtra[inp.id] || null;   // 1.68: bars with an advanced filter
@@ -8060,9 +8067,10 @@ function wireSearchClears(){
       let on = !!inp.value;
       if(!on && ext){ try{ on = !!ext.active(); }catch(err){} }
       b.hidden = !on;
-      { const nb0 = +(bar.style.getPropertyValue('--nb') || 0); inp.style.paddingRight = on ? (nb0 * 36 + 40) + 'px' : ''; }
+      { const nb0 = +(bar.style.getPropertyValue('--nb') || 0); if(on) inp.style.setProperty('padding-right', (nb0 * 36 + 40) + 'px', 'important'); else inp.style.removeProperty('padding-right'); }
       if(!on) return;
-      b.style.color = getComputedStyle(inp).color;
+      { const c = getComputedStyle(inp).color, k = /^color\(/.test(c) ? 255 : 1; const m = (c.match(/[\d.]+/g) || [255,255,255]).map(Number).map(v=>v * k); const lum = 0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2];
+        b.style.color = lum < 128 ? 'var(--gold-deep)' : 'var(--gold)'; }   // 2.16: gold x -- dark text means a light field
       const nb = +(bar.style.getPropertyValue('--nb') || 0);   // 1.80: icons over the field's end
       const right = inp.offsetLeft + inp.offsetWidth - nb * 36 - 4;
       b.style.left = Math.round(right - 30) + 'px';
@@ -9146,15 +9154,19 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.15';
+const APP_VERSION = '2.16';
 const CHANGELOG_NOTES = {
   en: [
-    "Inspiration opens at the foot again",
-    "Shorter search text on Inspiration"
+    "Inspiration loads calmly, bar on top",
+    "Gold, bold × in every search bar",
+    "Search text stops before the ×",
+    "No stripe above the section bars"
   ],
   nl: [
-    "Inspiratie opent weer onderaan",
-    "Kortere zoektekst bij Inspiratie"
+    "Inspiratie laadt rustig, balk bovenaan",
+    "Goud, dik × in elke zoekbalk",
+    "Zoektekst stopt vóór het ×",
+    "Geen streepje boven de balken"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9164,6 +9176,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-05';
 const CHANGELOG_HISTORY = [
+  { v: '2.15', d: '2026-12-05',
+    en: ["Inspiration opens at the foot again", "Shorter search text on Inspiration"],
+    nl: ["Inspiratie opent weer onderaan", "Kortere zoektekst bij Inspiratie"] },
   { v: '2.14', d: '2026-12-05',
     en: ["Section bars ride at the top everywhere", "One straight, thin look for all bars", "No card peeks beside the bars", "Spoilers: tap a set's bar to fold it", "Inspiration ≡ in a deck works again"],
     nl: ["Balken scrollen overal bovenaan mee", "Alle balken recht, dun en even breed", "Geen kaart meer langs de balk", "Spoilers: sets in- en uitklappen", "≡ bij inspiratie van een deck werkt"] },
