@@ -2637,6 +2637,16 @@ html:not(.desk) .edh-sec{margin-top:14px;}
    the bar closes its section and rides just above the bars at the foot. */
 html:not(.desk) .app > main.insp-deck .edh-sec > .section-label, html:not(.desk) #cardRecoOverlay .edh-sec > .section-label{order:10;top:auto !important;bottom:calc(var(--stick-b) - 1px);margin:8px calc(50% - 50vw) 0 !important;}
 html:not(.desk) #cardRecoOverlay .edh-sec > .section-label{bottom:0;}
+/* 2.23: Played with + Similar, bottom-up: the bar on the nav, the function
+   focus, the card, its colours, then the results. The head block rides in
+   the foot section, between its cards and its bar. */
+html:not(.desk) #cardRecoOverlay #crBody{padding-bottom:0;}   /* else the foot bar stops 30px above the nav */
+html:not(.desk) #similarOverlay .edh-sec > .section-label{order:10;top:auto !important;bottom:0;margin:8px calc(50% - 50vw) 0 !important;}
+.ov-head{flex:0 0 auto;}
+.edh-sec > .ov-head{order:9;margin-top:14px;}
+.ov-head > .reco-admiral{margin-bottom:10px;}
+.ov-head .deck-ci-note{margin:0 0 10px !important;}
+.ov-head > .tag-focus-row{margin-bottom:12px;}
 html:not(.desk) .app > main .cat-group, html:not(.desk) .app > main .sp-group{flex-direction:column;scroll-margin-top:var(--pcap-h, 44px);}
 html:not(.desk) .app > main .cat-group > .cat-head .t, html:not(.desk) .app > main .sp-group > .sp-shelf .t{font-family:'Cinzel',serif;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;font-size:14px;-webkit-text-fill-color:var(--head-ink);}
 /* the jump burger fits between the label's two lines */
@@ -9220,13 +9230,13 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.22';
+const APP_VERSION = '2.23';
 const CHANGELOG_NOTES = {
   en: [
-    "Sideways cards: zoom in per half"
+    "Played with/Similar: bar at the foot"
   ],
   nl: [
-    "Zijwaartse kaarten: zoom per helft"
+    "Gespeeld met/Vergelijkbaar: balk onder"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9236,6 +9246,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-06';
 const CHANGELOG_HISTORY = [
+  { v: '2.22', d: '2026-12-06',
+    en: ["Sideways cards: zoom in per half"],
+    nl: ["Zijwaartse kaarten: zoom per helft"] },
   { v: '2.21', d: '2026-12-06',
     en: ["Card page: the word Tags is back", "Back with keyboard up closes the bar", "Deck card +: straight into main deck"],
     nl: ["Kaartpagina: het woord Tags is terug", "Terug bij toetsenbord sluit de balk", "Deckkaart +: direct in het main deck"] },
@@ -28924,11 +28937,13 @@ async function openSimilarCards(card, colorScope){
   el.innerHTML = `<div class="overlay-inner">
     ${overlayCapHtml(card.name)}
     <main>
-      <div class="reco-admiral">
-        <img class="${wbClass(card)}" src="${cardImageLarge(card)}" id="simCardImg" alt="${escapeHtml(card.name)}">
+      <div class="ov-head">
+        ${deckColorNoteHtml(scopeDeck)}
+        <div class="reco-admiral">
+          <img class="${wbClass(card)}" src="${cardImageLarge(card)}" id="simCardImg" alt="${escapeHtml(card.name)}">
+        </div>
+        <div class="tag-focus-row" id="simTagRow" hidden></div>
       </div>
-      <div class="tag-focus-row" id="simTagRow" hidden></div>
-      ${deckColorNoteHtml(scopeDeck)}
       <div id="simBody"><div class="status"><div class="spinner"></div></div></div>
     </main>
     ${overlayNavHtml()}
@@ -28940,11 +28955,17 @@ async function openSimilarCards(card, colorScope){
   const simPaint = (ranked, note)=>{
     const box = document.getElementById('simBody');
     if(!box) return;
+    ovHeadOut(box);   // 2.23
     ranked = ranked.slice(0, 40);
     if(!ranked.length){ box.innerHTML = `<div class="empty-note">${trS('No similar cards found.')}</div>`; return; }
     // 1.36: the house tile with its green + (and the red − once it is in)
-    box.innerHTML = (note ? `<p class="hint" style="text-align:center;margin:0 0 8px;">${note}</p>` : '')
+    // 2.23: one section, its bar at the foot under the card -- as on Played with
+    const _ft = simCtx && document.getElementById('simTagSel')?.value;
+    box.innerHTML = '';
+    const slot = ovSecWrap(box, _ft ? otagLabel(_ft) : (appLang() === 'nl' ? 'Vergelijkbare kaarten' : 'Similar cards'));
+    slot.innerHTML = (note ? `<p class="hint" style="text-align:center;margin:0 0 8px;">${note}</p>` : '')
       + `<div class="sr-grid">${ranked.map(c=>searchRowHtml(c, scopeDeck || null)).join('')}</div>`;
+    ovHeadIn(box);
     // 1.8: the house multi-select; a plain tap opens the card
     wireOverlayPick(box.closest('.overlay'), box, ranked, (nm)=>{ const i = ranked.findIndex(x=>x.name === nm); if(i >= 0) openCardInfo(ranked[i], { pool: ranked, poolIdx: i }); });
     wireResultButtons(ranked, scopeDeck || null, ()=>simPaint(ranked, note));
@@ -28955,6 +28976,7 @@ async function openSimilarCards(card, colorScope){
     if(!tag){ simPaint(simCtx.base, simCtx.baseNote); return; }
     const box = document.getElementById('simBody');
     if(!box) return;
+    ovHeadOut(box);   // 2.23
     box.innerHTML = '<div class="status"><div class="spinner"></div></div>';
     const key = 'otag:' + tag;
     if(!simCtx.pools[key]){
@@ -29143,6 +29165,7 @@ async function openSimilarCards(card, colorScope){
   }catch(e){
     _noteCrash('similar FAILED', e && (e.message || e), e && e.stack ? String(e.stack).split('\n')[1] : '');
     const box = document.getElementById('simBody');
+    ovHeadOut(box);
     if(box) box.innerHTML = `<div class="error-note">Couldn't reach Scryfall. Check your connection and try again.</div>`;
   }
 }
@@ -33586,6 +33609,29 @@ function themeMatchesCard(theme, card){
   const types = Array.from(theme.clause.matchAll(/t:(\w+)/g)).map(m=>m[1].toLowerCase());
   return quoted.some(q=>text.includes(q)) || kws.some(k=>kwSet.has(k) || text.includes(k)) || types.some(t=>text.includes(t));
 }
+/* 2.23: the head (colours, card, focus) sits at the page's foot; once the
+   results have sections, it moves into the foot section so that section's
+   bar lies under it, right on the nav. Before a repaint it steps back out. */
+function ovHeadOut(box){
+  if(!box) return;
+  const ov = box.closest('.overlay'), h = ov && ov.querySelector('.ov-head');
+  if(h && box.contains(h)) box.parentElement.insertBefore(h, box);
+}
+function ovHeadIn(box){
+  if(!box || isDesk()) return;
+  const ov = box.closest('.overlay'), h = ov && ov.querySelector('.ov-head');
+  const sec = box.querySelector('.edh-sec[data-csec="0"]');
+  if(h && sec && h.parentElement !== sec) sec.insertBefore(h, sec.querySelector(':scope > .section-label'));
+}
+function ovSecWrap(box, title){
+  const sec = document.createElement('div');
+  sec.className = 'edh-sec'; sec.dataset.csec = '0';
+  sec.innerHTML = `<div class="section-label" style="margin-top:14px;">${escapeHtml(title)}</div>`;
+  box.appendChild(sec);
+  const slot = document.createElement('div');
+  sec.insertBefore(slot, sec.firstChild);
+  return slot;
+}
 function detectCardThemes(card){
   return BROWSE_THEMES.filter(t=>themeMatchesCard(t, card)).slice(0, 4);
 }
@@ -33610,11 +33656,13 @@ function openCardReco(card, forDeck, comboKey){
   el.innerHTML = `<div class="overlay-inner">
     ${overlayCapHtml((appLang() === 'nl' ? 'Gespeeld met ' : 'Played with ') + card.name)}
     <main>
-      <div class="reco-admiral">
-        <img class="${wbClass(card)}" src="${cardImageLarge(card)}" id="crImg" alt="${escapeHtml(card.name)}">
+      <div class="ov-head">
         ${deckColorNoteHtml(forDeck)}
+        <div class="reco-admiral">
+          <img class="${wbClass(card)}" src="${cardImageLarge(card)}" id="crImg" alt="${escapeHtml(card.name)}">
+        </div>
+        <div class="tag-focus-row" id="crTagRow" hidden></div>
       </div>
-      <div class="tag-focus-row" id="crTagRow" hidden></div>
       <div id="crBody"><div class="status"><div class="spinner"></div></div></div>
     </main>
     ${overlayNavHtml()}
@@ -33625,6 +33673,7 @@ function openCardReco(card, forDeck, comboKey){
 }
 async function loadCardReco(card, themes, forDeck, comboKey){ return asUserWork(()=>_loadCardReco(card, themes, forDeck, comboKey)); }
 async function _loadCardReco(card, themes, forDeck, comboKey){
+  ovHeadOut(document.getElementById('crBody'));   // 2.23
   // Synergy from Scryfall: we read the card's OWN function tags (what it does)
   // and find other cards that share those roles/themes, ranked by EDHREC
   // popularity via order:edhrec. The chosen colors set the ceiling — the
@@ -33692,8 +33741,10 @@ async function _loadCardReco(card, themes, forDeck, comboKey){
   const rewire = ()=>{ const t = document.getElementById('crTagSel')?.value; if(t) cardRecoFocus(card, forDeck, comboKey, t); else loadCardReco(card, themes, forDeck, comboKey); };
   const crEl = box.closest('.overlay');
   if(groups.length < 2){
-    pagedGrid(box, pool, (c)=>searchRowHtml(c, forDeck || null),
+    const slot = ovSecWrap(box, (groups[0] && groups[0].title) || (appLang() === 'nl' ? 'Gespeeld met' : 'Played with'));   // 2.23: its bar at the foot too
+    pagedGrid(slot, pool, (c)=>searchRowHtml(c, forDeck || null),
       (chunk)=>{ wireResultButtons(pool, forDeck || null, rewire); wireOverlayPick(crEl, box, pool); loadTilePrices(chunk); });
+    ovHeadIn(box);
     return;
   }
   // Bottom-up: #crBody sits ABOVE the card in a column-reverse main, so its
@@ -33705,6 +33756,7 @@ async function _loadCardReco(card, themes, forDeck, comboKey){
     + `<div class="edh-jump-row insp-jump"><button class="icon-btn edh-jump" id="crJump" title="${trS('Jump to section')}">☰</button></div>`);
   wireResultButtons(pool, forDeck || null, rewire);
   wireOverlayPick(crEl, box, pool);   // 1.8
+  ovHeadIn(box);   // 2.23
   loadTilePrices(groups.flatMap(g=>g.cards.slice(0, CAP)));   // every shown tile (bottom-up: the first section is drawn last)
   box.querySelectorAll('.edh-more[data-csec]').forEach(btn=>btn.addEventListener('click', ()=>{
     const g = groups[+btn.dataset.csec]; const gr = box.querySelector(`.sr-grid[data-csg="${btn.dataset.csec}"]`);
@@ -33728,6 +33780,7 @@ async function cardRecoFocus(card, forDeck, comboKey, tag){
   const box = document.getElementById('crBody');
   if(!ov || !box) return;
   const ctx = ov._crCtx || {};
+  ovHeadOut(box);   // 2.23
   box.innerHTML = '<div class="status"><div class="spinner"></div></div>';
   const first = (ctx.pool || []).filter(c=>{ try{ const l = localTagSetSync(c); return !!(l && l.has(tag)); }catch(e){ return false; } });
   let rest = [];
@@ -33742,11 +33795,14 @@ async function cardRecoFocus(card, forDeck, comboKey, tag){
   first.concat(rest).forEach(c=>{ if(c && !seen.has(c.name)){ seen.add(c.name); pool.push(c); } });
   const nl = appLang() === 'nl';
   if(!pool.length){ b2.innerHTML = `<div class="empty-note">${nl ? 'Geen kaarten gevonden voor deze functie.' : 'No cards found for this function.'}</div>`; return; }
-  b2.innerHTML = `<p class="hint" style="margin:0 0 4px;text-align:center;">${nl ? 'Focus op' : 'Focused on'} <b>${escapeHtml(otagLabel(tag))}</b>${first.length ? (nl ? ' — eerst kaarten die met ' : ' — cards played with ') + escapeHtml(card.name) + (nl ? ' gespeeld worden' : ' first') : ''}.</p>`;
+  b2.innerHTML = '';
+  const fSlot = ovSecWrap(b2, otagLabel(tag));   // 2.23: the focus list gets its bar at the foot too
+  fSlot.innerHTML = `<p class="hint" style="margin:0 0 4px;text-align:center;">${nl ? 'Focus op' : 'Focused on'} <b>${escapeHtml(otagLabel(tag))}</b>${first.length ? (nl ? ' — eerst kaarten die met ' : ' — cards played with ') + escapeHtml(card.name) + (nl ? ' gespeeld worden' : ' first') : ''}.</p>`;
   const crEl = b2.closest('.overlay');
   const rewire = ()=>cardRecoFocus(card, forDeck, comboKey, tag);
-  pagedGrid(b2, pool, (c)=>searchRowHtml(c, forDeck || null),
+  pagedGrid(fSlot, pool, (c)=>searchRowHtml(c, forDeck || null),
     (chunk)=>{ wireResultButtons(pool, forDeck || null, rewire); wireOverlayPick(crEl, b2, pool); loadTilePrices(chunk); });
+  ovHeadIn(b2);
 }
 
 /* ---------------- BUDGET ALTERNATIVES ----------------
