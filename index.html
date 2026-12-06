@@ -4395,6 +4395,10 @@ html:not(.desk) #cardSheetOverlay.cs-deck .cs-info .csi-chip{border-radius:9px !
 .cs-info .csi-chip.csi-ico{width:40px !important;flex:0 0 40px;padding:0 !important;}
 .cs-info .csi-chip.csi-ico .ib{margin:0 !important;display:flex;align-items:center;justify-content:center;}
 .cs-info .csi-chip.csi-ico .ib svg{width:20px;height:20px;}
+.cs-info .csi-chip.csi-tw{display:inline-flex !important;flex-direction:row !important;align-items:center;justify-content:center;}
+.cs-info .csi-chip.csi-tw .ib{margin:0 5px 0 0 !important;display:inline-flex;align-items:center;}
+.cs-info .csi-chip.csi-tw.csi-ico .csi-tl{display:none;}
+.cs-info .csi-chip.csi-tw.csi-ico .ib{margin:0 !important;}
 .cs-info .csi-menu{position:absolute;left:0;bottom:calc(100% + 6px);top:auto;right:auto;min-width:220px;z-index:30;display:flex;flex-direction:column;}
 .cs-info .csi-menu[hidden]{display:none;}
 .cs-info .csi-menu .csi-item{width:100% !important;border:none !important;border-radius:0 !important;background:none !important;text-align:left;justify-content:flex-start;padding:12px 14px !important;font-size:14.5px !important;margin:0 !important;box-shadow:none !important;}
@@ -9183,15 +9187,17 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.20';
+const APP_VERSION = '2.21';
 const CHANGELOG_NOTES = {
   en: [
-    "Card page: Similar and Recs on the bar",
-    "Deck card − and + in gold style too"
+    "Card page: the word Tags is back",
+    "Back with keyboard up closes the bar",
+    "Deck card +: straight into main deck"
   ],
   nl: [
-    "Kaartpagina: Similar en Recs in de balk",
-    "Deckkaart − en + ook in goudstijl"
+    "Kaartpagina: het woord Tags is terug",
+    "Terug bij toetsenbord sluit de balk",
+    "Deckkaart +: direct in het main deck"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9201,6 +9207,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-06';
 const CHANGELOG_HISTORY = [
+  { v: '2.20', d: '2026-12-06',
+    en: ["Card page: Similar and Recs on the bar", "Deck card − and + in gold style too"],
+    nl: ["Kaartpagina: Similar en Recs in de balk", "Deckkaart − en + ook in goudstijl"] },
   { v: '2.19', d: '2026-12-06',
     en: ["+, − and ? buttons: gold square style", "Selection bar: bin and × in same style", "Keyboard search key folds the filter"],
     nl: ["+, − en ?-knoppen: vierkant met goud", "Selectiebalk: prullenbak en × ook zo", "Zoektoets klapt het filter in"] },
@@ -21910,6 +21919,17 @@ function renderCardSheet(d, card, loc, idx){
   // 1.40: Add asks where -- this deck (as many as you set), the collection,
   // or another deck
   document.getElementById('csAddOne')?.addEventListener('click', ()=>{
+    // 2.21: one more copy straight into the main deck -- no question asked
+    const nl = appLang() === 'nl';
+    if(deckIsConstructed(d)){ if(atCopyLimit(d, card)){ dupToast(d, card); return; } }
+    else if(!allowsDuplicates(card)){ toast(nl ? 'Singleton: alleen basislanden (en kaarten die het zeggen) mogen vaker.' : 'Singleton rules: only basic lands (and cards that say otherwise) may repeat.'); return; }
+    d.cards.push(JSON.parse(JSON.stringify(card)));
+    logDeckChange(d, {type:'add', name:card.name, card});
+    scheduleSave(d);
+    toast(nl ? `Nog een ${card.name} toegevoegd.` : `Another ${card.name} added.`);
+    try{ refreshDecklistBox(d); }catch(e){}
+  });
+  document.getElementById('csAddOneAsk')?.addEventListener('click', ()=>{   // (the old question sheet, no longer wired)
     const nl = appLang() === 'nl';
     document.getElementById('csAddSheet')?.remove();
     const m = document.createElement('div');
@@ -22778,7 +22798,9 @@ function csInfoPanel(el, cfg){
   // 2.20: left to right -- combo, tags, recommendations, similar; the last
   // three as square icons (their name rides along as the button's label)
   const iconOnly = (b)=>{ const ib = b.querySelector('.ib'); const lab = b.title || b.textContent.trim(); if(ib){ b.innerHTML = ''; b.appendChild(ib); } if(lab){ b.title = lab; b.setAttribute('aria-label', lab); } b.classList.add('csi-ico'); return b; };
-  [combo, tags, reco, sim].forEach(b=>{ if(!b) return; if(b === combo) named(b); else iconOnly(b); b.classList.add('csi-chip'); b.style.width = ''; chips.appendChild(b); });
+  // 2.21: Tags keeps its word when the bar has the room (measured below)
+  const tagsWord = (b)=>{ const ib = b.querySelector('.ib'); const lab = b.title || b.textContent.trim(); if(!ib || !lab) return iconOnly(b); b.innerHTML = ''; b.appendChild(ib); const sp = document.createElement('span'); sp.className = 'csi-tl'; sp.textContent = lab; b.appendChild(sp); b.title = lab; b.setAttribute('aria-label', lab); b.classList.add('csi-tw'); return b; };
+  [combo, tags, reco, sim].forEach(b=>{ if(!b) return; if(b === combo) named(b); else if(b === tags) tagsWord(b); else iconOnly(b); b.classList.add('csi-chip'); b.style.width = ''; chips.appendChild(b); });
   rest.forEach(named);
   rest.forEach(b=>{ b.style.width = ''; b.classList.add('csi-item'); menu.appendChild(b); });
   // a price alert for every card
@@ -22801,6 +22823,10 @@ function csInfoPanel(el, cfg){
   [plus, minus].concat(minusAsk || []).forEach(b=>{ if(b && !b.closest('.csi-menu')) keep.appendChild(b); });
   panel.appendChild(keep);
   grid.replaceWith(panel);
+  // 2.21: no room for the word "Tags"? then just its icon
+  { const tw = panel.querySelector('.csi-chip.csi-tw'), row0 = panel.querySelector('.csi-row');
+    const fit = ()=>{ if(!tw || !row0 || !tw.isConnected) return; tw.classList.remove('csi-ico'); const ch = tw.parentElement; if(row0.scrollWidth > row0.clientWidth + 1 || (ch && ch.scrollWidth > ch.clientWidth + 1)) tw.classList.add('csi-ico'); };
+    fit(); requestAnimationFrame(fit); setTimeout(fit, 350); }
   const host = panel.parentElement; if(host && host !== main) host.style.maxWidth = 'none';
   panel.querySelector('.csi-more').addEventListener('click', (e)=>{ e.stopPropagation(); menu.hidden = !menu.hidden; });
   if(deckStep) csDeckStep(panel.querySelector('.csi-step'), card, d, cfg.refreshFn);
@@ -40744,6 +40770,25 @@ try{
   vv.addEventListener('scroll', fit);
   document.addEventListener('focusin', ()=>setTimeout(fit, 60));
   document.addEventListener('focusout', ()=>setTimeout(fit, 60));
+})();
+/* 2.21 phone: Back with the keyboard up in the deck's "find in deck" or
+   "add a card" field only folds the keyboard (Android sends the page no
+   back for that) -- the field keeps the cursor. That moment closes the bar
+   too, so the deck's usual tools come back. Enter or a tap elsewhere take
+   the cursor away first, so they leave the bar as it is. */
+(function(){
+  const vv = window.visualViewport; if(!vv) return;
+  let up = false;
+  vv.addEventListener('resize', ()=>{
+    const kb = (window.innerHeight - vv.height - vv.offsetTop) > 80;
+    const was = up; up = kb;
+    if(!was || kb || isDesk()) return;
+    const a = document.activeElement;
+    if(!a || (a.id !== 'dockSearchInput' && a.id !== 'dkAddQ')) return;
+    const btn = document.getElementById(a.id === 'dkAddQ' ? 'dockAddCards' : 'dockSearchBtn');
+    try{ a.blur(); }catch(e){}
+    if(btn && ((a.id === 'dkAddQ' && state.dlAddOpen) || (a.id === 'dockSearchInput' && state.dlSearchOpen))) btn.click();
+  });
 })();
 /* 2.19 phone: the keyboard's search key does what the gold loupe does.
    With an advanced filter open (deck search, Search, Add a card,
