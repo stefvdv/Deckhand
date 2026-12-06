@@ -2649,6 +2649,14 @@ html:not(.desk) #similarOverlay .edh-sec > .section-label{order:10;top:auto !imp
 .ov-head > .ov-head-lbl{display:flex;align-items:center;gap:10px;}
 .ov-head-lbl > .ohl-nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .ov-head-lbl > .ohl-ci{flex:0 0 auto;display:inline-flex;align-items:center;gap:4px;}
+.ov-head > .tag-focus-row{display:none !important;}   /* 2.25: the funnel in the bar takes its place */
+.ov-head-lbl > .ohl-filt{position:absolute;right:6px;top:50%;transform:translateY(-50%);margin:0;pointer-events:auto;color:var(--brass);-webkit-text-fill-color:currentColor;}
+.ov-head-lbl > .ohl-filt[hidden]{display:none;}
+.ov-head-lbl > .ohl-filt svg{width:15px;height:15px;}
+.ov-head-lbl > .ohl-filt.act{color:var(--mark);}
+.ov-head-lbl:has(> .lbl-jump) > .ohl-filt{right:46px;}
+.edh-sec > .ov-head-lbl:has(> .ohl-filt:not([hidden])){padding-right:52px !important;}
+.edh-sec > .ov-head-lbl:has(> .ohl-filt:not([hidden])):has(> .lbl-jump){padding-right:92px !important;}
 html:not(.desk) .app > main .cat-group, html:not(.desk) .app > main .sp-group{flex-direction:column;scroll-margin-top:var(--pcap-h, 44px);}
 html:not(.desk) .app > main .cat-group > .cat-head .t, html:not(.desk) .app > main .sp-group > .sp-shelf .t{font-family:'Cinzel',serif;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;font-size:14px;-webkit-text-fill-color:var(--head-ink);}
 /* the jump burger fits between the label's two lines */
@@ -9232,13 +9240,13 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.24';
+const APP_VERSION = '2.25';
 const CHANGELOG_NOTES = {
   en: [
-    "Bottom bar: card name and colours"
+    "Focus is now a filter icon in the bar"
   ],
   nl: [
-    "Onderste balk: kaartnaam en kleuren"
+    "Focus is nu een filtericoon in de balk"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9248,6 +9256,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-06';
 const CHANGELOG_HISTORY = [
+  { v: '2.24', d: '2026-12-06',
+    en: ["Bottom bar: card name and colours"],
+    nl: ["Onderste balk: kaartnaam en kleuren"] },
   { v: '2.23', d: '2026-12-06',
     en: ["Played with/Similar: bar at the foot"],
     nl: ["Gespeeld met/Vergelijkbaar: balk onder"] },
@@ -33615,7 +33626,7 @@ function ovHeadHtml(card, deck, imgId, rowId){
           <img class="${wbClass(card)}" src="${cardImageLarge(card)}" id="${imgId}" alt="${escapeHtml(card.name)}">
         </div>
         <div class="tag-focus-row" id="${rowId}" hidden></div>
-        <div class="section-label ov-head-lbl"><span class="ohl-nm">${escapeHtml(card.name)}</span>${ci ? `<span class="ohl-ci" title="${NL ? 'binnen de kleuren van' : 'within the colours of'} ${escapeHtml(deck.name || '')}">${manaRowSvg(ci.length ? ci.join('').toLowerCase() : 'c', 16)}</span>` : ''}</div>
+        <div class="section-label ov-head-lbl"><span class="ohl-nm">${escapeHtml(card.name)}</span>${ci ? `<span class="ohl-ci" title="${NL ? 'binnen de kleuren van' : 'within the colours of'} ${escapeHtml(deck.name || '')}">${manaRowSvg(ci.length ? ci.join('').toLowerCase() : 'c', 16)}</span>` : ''}<button type="button" class="icon-btn edh-jump ohl-filt" data-row="${rowId}" title="${NL ? 'Focus op een functie' : 'Focus on a function'}" aria-label="${NL ? 'Focus op een functie' : 'Focus on a function'}" hidden>${funnelSvg()}</button></div>
       </div>`;
 }
 function ovSecWrap(box, title){
@@ -33904,14 +33915,39 @@ function otagLabel(t){ return BUDGET_TAG_LABELS[t] || String(t).replace(/-/g, ' 
 function tagFocusRowFill(rowId, selId, tags, onPick){
   const row = document.getElementById(rowId);
   if(!row) return;
-  if(!tags || !tags.length){ row.hidden = true; row.innerHTML = ''; return; }
+  if(!tags || !tags.length){ row.hidden = true; row.innerHTML = ''; ovFiltSync(row); return; }
   const nl = appLang() === 'nl';
   const cur = document.getElementById(selId)?.value || '';
   row.innerHTML = `<span class="tf-lbl">${nl ? 'Focus' : 'Focus'}</span><select id="${selId}"><option value="">${nl ? 'Alle functies' : 'All functions'}</option>${
     tags.map(t=>`<option value="${escapeHtml(t)}"${t === cur ? ' selected' : ''}>${escapeHtml(otagLabel(t))}</option>`).join('')}</select>`;
   row.hidden = false;
   row.querySelector('select').addEventListener('change', (e)=>onPick(e.target.value || ''));
+  ovFiltSync(row);
 }
+/* 2.25: on Played with and Similar the function focus is a funnel in the
+   card's own bar (left of the burger), opening a drop-up of the functions;
+   the hidden select stays the one that holds the choice. */
+function ovFiltSync(row){
+  const b = row && row.closest('.ov-head') && row.closest('.ov-head').querySelector('.ohl-filt');
+  if(!b) return;
+  const sel = row.querySelector('select');
+  b.hidden = row.hidden || !sel;
+  b.classList.toggle('act', !!(sel && sel.value));
+}
+document.addEventListener('click', (e)=>{
+  const b = e.target.closest && e.target.closest('.ohl-filt');
+  if(!b) return;
+  e.stopPropagation(); e.preventDefault();
+  const row = document.getElementById(b.dataset.row), sel = row && row.querySelector('select');
+  if(!sel) return;
+  const opts = Array.from(sel.options);
+  // bottom-up: "all functions" sits nearest the button, at the menu's foot
+  const items = opts.slice(1).concat(opts.slice(0, 1)).map(o=>({
+    label: `<span class="ib ib-t">${o.value === sel.value ? '\u2713' : ''}</span>${escapeHtml(o.textContent)}`,
+    fn: ()=>{ if(sel.value === o.value) return; sel.value = o.value; sel.dispatchEvent(new Event('change', { bubbles: true })); ovFiltSync(row); }
+  }));
+  openTileMenu(b, items);
+}, true);
 const BUDGET_TAG_LABELS = { removal:'Removal', boardwipe:'Board Wipe', counterspell:'Counterspell', ramp:'Ramp', tutor:'Tutor', burn:'Burn', lifegain:'Lifegain', mill:'Mill', discard:'Discard', draw:'Card Draw', reanimate:'Reanimation', protection:'Protection', 'token-generator':'Tokens', 'sacrifice-outlet':'Sac Outlet', 'graveyard-hate':'Grave Hate', redirect:'Redirect', peek:'Peek' };
 /* Oracle tags are near-static (Tagger curates functions, not prices), so the
    per-card tag map persists for a week. It's a few kilobytes of names and
