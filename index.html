@@ -1784,7 +1784,9 @@ html:not(.desk) .deck-grid[style*="grid-template-columns:1fr"] > *{flex-basis:10
 /* 1.21: the pairings button: a round chip on the picture's right edge, the
    double-faced flip's sibling (that one sits higher, at 28%) */
 .pair-pop-wrap{position:absolute;top:0;left:0;width:100%;aspect-ratio:63/88;pointer-events:none;z-index:4;}
-.pair-pop-btn{position:absolute;right:6%;top:50%;width:36px;height:36px;padding:0;border-radius:50%;border:2px solid var(--brass-dim);background:var(--acc-fill);color:var(--on-acc);display:flex;align-items:center;justify-content:center;pointer-events:auto;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,0.55);}
+/* 2.17: in the art box, at the flip's height; a tile with both keeps the flip on top and this one just under it */
+.sr-tile:has(.dfc-flip-box) .pair-pop-btn{top:calc(28% + 46px);}
+.pair-pop-btn{position:absolute;right:6%;top:28%;width:36px;height:36px;padding:0;border-radius:50%;border:2px solid var(--brass-dim);background:var(--acc-fill);color:var(--on-acc);display:flex;align-items:center;justify-content:center;pointer-events:auto;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,0.55);}
 /* 1.5: the + on a result tile was a thin glyph in the accent's dim shade --
    lost on the cream and red schemes. It takes the tile's own text colour now,
    bold and bigger, on a faint plate of that colour. */
@@ -2630,6 +2632,11 @@ html:not(.desk) .app > main .edh-sec > .section-label, html:not(.desk) .app > ma
    main's 16px top padding, so the bar sits 16px higher to touch the bar) */
 html:not(.desk) .overlay main .edh-sec > .section-label, html:not(.desk) #recoOverlay .edh-sec > .section-label{top:-16px !important;z-index:6;padding:7px calc(50vw - 50% + 6px);}
 html:not(.desk) .edh-sec{margin-top:14px;}
+/* 2.17 phone: a deck's Inspiration and a card's Recommendations keep their
+   section bars at the FOOT again (Stef) -- same straight, full-width look,
+   the bar closes its section and rides just above the bars at the foot. */
+html:not(.desk) .app > main.insp-deck .edh-sec > .section-label, html:not(.desk) #cardRecoOverlay .edh-sec > .section-label{order:10;top:auto !important;bottom:calc(var(--stick-b) - 1px);margin:8px calc(50% - 50vw) 0 !important;}
+html:not(.desk) #cardRecoOverlay .edh-sec > .section-label{bottom:0;}
 html:not(.desk) .app > main .cat-group, html:not(.desk) .app > main .sp-group{flex-direction:column;scroll-margin-top:var(--pcap-h, 44px);}
 html:not(.desk) .app > main .cat-group > .cat-head .t, html:not(.desk) .app > main .sp-group > .sp-shelf .t{font-family:'Cinzel',serif;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;font-size:14px;-webkit-text-fill-color:var(--head-ink);}
 /* the jump burger fits between the label's two lines */
@@ -9154,19 +9161,19 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.16';
+const APP_VERSION = '2.17';
 const CHANGELOG_NOTES = {
   en: [
-    "Inspiration loads calmly, bar on top",
-    "Gold, bold × in every search bar",
-    "Search text stops before the ×",
-    "No stripe above the section bars"
+    "Deck Inspiration: bars at the bottom",
+    "Card recommendations: bars at bottom",
+    "Card page: + and − follow the deck",
+    "Partner button sits in the art"
   ],
   nl: [
-    "Inspiratie laadt rustig, balk bovenaan",
-    "Goud, dik × in elke zoekbalk",
-    "Zoektekst stopt vóór het ×",
-    "Geen streepje boven de balken"
+    "Deck-inspiratie: balken onderaan",
+    "Kaartaanbevelingen: balken onderaan",
+    "Kaartpagina: + en − volgen je deck",
+    "Partnerknop zit in de afbeelding"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9174,8 +9181,11 @@ const CHANGELOG_NOTES = {
    above and set APP_DATE. The start-up note shows every release since the
    player's last visit; Extras -> What's new shows the past month (the
    button appears once there is a history: 1.0 is the starting point). */
-const APP_DATE = '2026-12-05';
+const APP_DATE = '2026-12-06';
 const CHANGELOG_HISTORY = [
+  { v: '2.16', d: '2026-12-05',
+    en: ["Inspiration loads calmly, bar on top", "Gold, bold × in every search bar", "Search text stops before the ×", "No stripe above the section bars"],
+    nl: ["Inspiratie laadt rustig, balk bovenaan", "Goud, dik × in elke zoekbalk", "Zoektekst stopt vóór het ×", "Geen streepje boven de balken"] },
   { v: '2.15', d: '2026-12-05',
     en: ["Inspiration opens at the foot again", "Shorter search text on Inspiration"],
     nl: ["Inspiratie opent weer onderaan", "Kortere zoektekst bij Inspiratie"] },
@@ -22606,6 +22616,84 @@ function csTagPinSet(el, d, card, on){
   const main = el && el.querySelector('main.card-detail');
   if(main) requestAnimationFrame(()=>{ main.scrollTop = main.scrollHeight; });
 }
+/* 2.17 phone: the card page opened from a deck's search. Not in the deck:
+   + asks Main deck or Maybeboard. In the deck: - asks Maybeboard or out.
+   In the Maybeboard: - takes it out, + moves it to the main deck. */
+function csDeckStep(step, card, d, refreshFn){
+  if(!step || !d) return;
+  const nl = appLang() === 'nl', nm = card.name;
+  const where = ()=>({ main: deckLeaders(d).some(L=>L.name === nm) ? 0 : copiesIn(d.cards || [], nm), maybe: copiesIn(ensureMaybeboard(d), nm) });
+  const after = ()=>{ paint(); if(typeof refreshFn === 'function'){ try{ refreshFn(card); }catch(e){} } };
+  const lastIdx = (arr)=>{ for(let k = arr.length - 1; k >= 0; k--){ if(arr[k] && arr[k].name === nm) return k; } return -1; };
+  const ask = (btn, items)=>{
+    document.getElementById('csiMinusPop')?.remove();
+    const pop = document.createElement('div');
+    pop.id = 'csiMinusPop'; pop.className = 'menu-pop csi-minus-pop';
+    pop.innerHTML = items.map((it, k)=>`<button type="button" data-k="${k}"${it.danger ? ' class="danger"' : ''}>${escapeHtml(it.l)}</button>`).join('');
+    document.body.appendChild(pop);
+    const r = btn.getBoundingClientRect(), rs = step.getBoundingClientRect();
+    pop.style.left = Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, rs.right - pop.offsetWidth)) + 'px';
+    pop.style.top = Math.max(8, r.top - pop.offsetHeight - 8) + 'px';
+    pop.querySelectorAll('button').forEach(b=>b.addEventListener('click', ()=>{ pop.remove(); items[+b.dataset.k].fn(); }));
+    setTimeout(()=>document.addEventListener('pointerdown', function off(ev){ if(!pop.contains(ev.target)){ pop.remove(); document.removeEventListener('pointerdown', off, true); } }, true), 0);
+  };
+  const addMain = ()=>{ if(addCardToDeckValidated(d, card)) after(); };
+  const addMaybe = ()=>{ if(addToMaybeValidated(d, card)) after(); };
+  const rmMain = ()=>{
+    const i = lastIdx(d.cards || []); if(i < 0) return;
+    const rm = d.cards.splice(i, 1)[0];
+    logDeckChange(d, {type:'remove', name:rm.name, card:rm});
+    toast(nl ? `${rm.name} uit ${d.name} gehaald.` : `${rm.name} removed from ${d.name}.`);
+    scheduleSave(d); after();
+  };
+  const toMaybe = ()=>{
+    if(!deckIsConstructed(d) && !allowsDuplicates(card) && copiesIn(ensureMaybeboard(d), nm)){ dupToast(d, card); return; }
+    const i = lastIdx(d.cards || []); if(i < 0) return;
+    const mc = d.cards.splice(i, 1)[0];
+    ensureMaybeboard(d).push(mc);
+    logDeckChange(d, {type:'toMaybe', name:mc.name, card:mc});
+    toast(nl ? `${mc.name} naar de Maybeboard.` : `${mc.name} moved to Maybeboard.`);
+    scheduleSave(d); after();
+  };
+  const rmMaybe = ()=>{
+    const mb = ensureMaybeboard(d), i = lastIdx(mb); if(i < 0) return;
+    const rm = mb.splice(i, 1)[0];
+    logDeckChange(d, {type:'removeMaybe', name:rm.name, card:rm});
+    toast(nl ? `${rm.name} uit de Maybeboard gehaald.` : `${rm.name} removed from Maybeboard.`);
+    scheduleSave(d); after();
+  };
+  const toMain = ()=>{
+    const why = deckBlockReason(card, d); if(why){ toast(why + '.'); return; }
+    if(d.admiral && !colorIdentityOkDeck(card, d)){ toast(nl ? 'Buiten de kleuren van je leiders.' : 'Off-color for your leaders.'); return; }
+    if(!deckIsConstructed(d) && !allowsDuplicates(card) && copiesIn(d.cards || [], nm)){ dupToast(d, card); return; }
+    const mb = ensureMaybeboard(d), i = lastIdx(mb); if(i < 0) return;
+    const mc = mb.splice(i, 1)[0];
+    d.cards.push(mc);
+    logDeckChange(d, {type:'toMain', name:mc.name, card:mc});
+    toast(nl ? `${mc.name} naar het main deck.` : `${mc.name} moved to Main Deck.`);
+    scheduleSave(d); after();
+  };
+  const L = { main: nl ? 'Main deck' : 'Main deck', maybe: 'Maybeboard', toMaybe: nl ? 'Naar Maybeboard' : 'To Maybeboard', out: nl ? 'Uit deck halen' : 'Remove from deck' };
+  const btn = (cls, txt, label)=>`<button type="button" class="${cls}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">${txt}</button>`;
+  function paint(){
+    const w = where();
+    let minusFn = null, plusFn = null;
+    if(w.main){
+      minusFn = (b)=>ask(b, [{ l: L.toMaybe, fn: toMaybe }, { l: L.out, fn: rmMain, danger: true }]);
+      if(!atCopyLimit(d, card)) plusFn = (b)=>ask(b, [{ l: L.main, fn: addMain }, { l: L.maybe, fn: addMaybe }]);
+    } else if(w.maybe){
+      minusFn = ()=>rmMaybe();
+      plusFn = ()=>toMain();
+    } else if(!ciBlockWhy(card, d)){
+      plusFn = (b)=>ask(b, [{ l: L.main, fn: addMain }, { l: L.maybe, fn: addMaybe }]);
+    }
+    step.innerHTML = (minusFn ? btn('csi-minus', '\u2212', nl ? 'Minder' : 'Fewer') : '') + (plusFn ? btn('csi-plus', '+', nl ? 'Toevoegen' : 'Add') : '');
+    step.hidden = !minusFn && !plusFn;
+    step.querySelector('.csi-minus')?.addEventListener('click', (e)=>{ e.stopPropagation(); minusFn(e.currentTarget); });
+    step.querySelector('.csi-plus')?.addEventListener('click', (e)=>{ e.stopPropagation(); plusFn(e.currentTarget); });
+  }
+  paint();
+}
 function csInfoPanel(el, cfg){
   if(isDesk() || !el || !el.isConnected || el.classList.contains('cs-pop')) return;
   const main = el.querySelector('main.card-detail'); if(!main) return;
@@ -22616,7 +22704,7 @@ function csInfoPanel(el, cfg){
   const byId = (id)=>all.find(b=>b.id === id);
   const take = (b)=>{ if(b){ all.splice(all.indexOf(b), 1); } return b; };
   // what + and − do here
-  let plus = null, minus = null, count = null, minusAsk = null;
+  let plus = null, minus = null, count = null, minusAsk = null, deckStep = false;
   if(cfg.colIdx != null){
     plus = take(byId('ciAddOne')); minus = take(byId('ciRemOne'));
     const it = state.collection.items[cfg.colIdx];
@@ -22632,6 +22720,11 @@ function csInfoPanel(el, cfg){
     const rem = take(byId('csRemove')), mv = take(byId('csToMaybe'));
     if(rem){ minus = rem; minusAsk = [mv, rem].filter(Boolean); }
     count = ()=>copiesIn(loc === 'maybe' ? ensureMaybeboard(d) : d.cards, card.name);
+  } else if(d && !cfg.want){
+    // 2.17: a card from a deck's search (Add a card) -- the steps follow
+    // where the card sits in that deck, like the tile's own buttons
+    take(byId('ciAdd'));
+    deckStep = true;
   } else {
     const add = byId('ciAdd');
     if(add && !add.disabled){ plus = take(add); }
@@ -22646,7 +22739,7 @@ function csInfoPanel(el, cfg){
   panel.innerHTML = `<div class="csi-row">
       <button type="button" class="csi-more" aria-label="${nl ? 'Meer' : 'More'}" title="${nl ? 'Meer' : 'More'}"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
       <div class="csi-row csi-chips"></div>
-      ${(plus || minus) ? `<div class="csi-step">${minus ? `<button type="button" class="csi-minus" aria-label="${nl ? 'Minder' : 'Fewer'}">\u2212</button>` : ''}${count ? `<b class="csi-n">${count()}</b>` : ''}${plus ? `<button type="button" class="csi-plus" aria-label="${nl ? 'Meer toevoegen' : 'Add'}">+</button>` : ''}</div>` : ''}
+      ${deckStep ? `<div class="csi-step"></div>` : ''}${(plus || minus) ? `<div class="csi-step">${minus ? `<button type="button" class="csi-minus" aria-label="${nl ? 'Minder' : 'Fewer'}">\u2212</button>` : ''}${count ? `<b class="csi-n">${count()}</b>` : ''}${plus ? `<button type="button" class="csi-plus" aria-label="${nl ? 'Meer toevoegen' : 'Add'}">+</button>` : ''}</div>` : ''}
     </div>
     <div class="csi-menu menu-pop" hidden></div>`;
   const chips = panel.querySelector('.csi-chips'), menu = panel.querySelector('.csi-menu');
@@ -22677,11 +22770,12 @@ function csInfoPanel(el, cfg){
   grid.replaceWith(panel);
   const host = panel.parentElement; if(host && host !== main) host.style.maxWidth = 'none';
   panel.querySelector('.csi-more').addEventListener('click', (e)=>{ e.stopPropagation(); menu.hidden = !menu.hidden; });
+  if(deckStep) csDeckStep(panel.querySelector('.csi-step'), card, d, cfg.refreshFn);
   document.addEventListener('pointerdown', function off(ev){ if(!panel.isConnected){ document.removeEventListener('pointerdown', off, true); return; } if(!menu.hidden && !menu.contains(ev.target) && !ev.target.closest('.csi-more')) menu.hidden = true; }, true);
   const n = panel.querySelector('.csi-n');
   const recount = ()=>{ if(n && count) n.textContent = count(); };
-  panel.querySelector('.csi-plus')?.addEventListener('click', ()=>{ plus.click(); setTimeout(recount, 60); });
-  panel.querySelector('.csi-minus')?.addEventListener('click', (e)=>{
+  (plus ? panel.querySelector('.csi-plus') : null)?.addEventListener('click', ()=>{ plus.click(); setTimeout(recount, 60); });
+  (minus ? panel.querySelector('.csi-minus') : null)?.addEventListener('click', (e)=>{
     if(!minusAsk || minusAsk.length < 2){ minus.click(); setTimeout(recount, 60); return; }
     // in a deck: to the maybeboard, or out
     document.getElementById('csiMinusPop')?.remove();
@@ -25868,7 +25962,7 @@ function openCardInfo(card, opts){
   try{ paintPendingArt(); }catch(e){}
   // 1.9: outside a deck, recommendations are about the card itself -- no
   // "which deck?" question first
-  try{ csInfoPanel(el, { card, d: pinned, colIdx, want: !!opts.wantName }); }catch(e){}   // 1.117 phone: the info panel (1.119: at once)
+  try{ csInfoPanel(el, { card, d: pinned, colIdx, want: !!opts.wantName, refreshFn: opts.refreshFn }); }catch(e){}   // 1.117 phone: the info panel (1.119: at once)
   document.getElementById('ciReco')?.addEventListener('click', ()=>openCardReco(card, null));
   document.getElementById('ciAddOne')?.addEventListener('click', ()=>{
     const it = state.collection.items[colIdx]; if(!it) return;
@@ -29405,6 +29499,7 @@ function labelJumps(){
     // the highest heading in view -- the one riding under the top bar; the
     // next heading takes it over when this one leaves.
     let best = null, bestT = Infinity;
+    const atFoot = !!(labs.length && getComputedStyle(labs[0]).top === 'auto');   // 2.17: bars at the foot -- the lowest heading
     if(labs.length){
       const ov = row.closest('.overlay');
       const sc = ov ? ov.querySelector('main') : null;
@@ -29412,7 +29507,8 @@ function labelJumps(){
       labs.forEach(L=>{
         const r = L.getBoundingClientRect();
         if(!r.height || r.bottom > lineY + 1.5 || r.top < 0) return;
-        if(r.top < bestT){ bestT = r.top; best = L; }
+        const k = atFoot ? -r.bottom : r.top;
+        if(k < bestT){ bestT = k; best = L; }
       });
     }
     labs.forEach(L=>{ const b = L.querySelector(':scope > .lbl-jump'); if(b) b.classList.toggle('on', L === best); const f = L.querySelector(':scope > .lbl-filt'); if(f) f.classList.toggle('on', L === best); });
