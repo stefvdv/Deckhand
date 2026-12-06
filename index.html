@@ -5207,7 +5207,39 @@ document.addEventListener('click', async (e)=>{
 }, true);
 /* 1.66: a quarter turn shrinks the card so its long side fits the width it
    had standing; in the full view it grows as wide as the screen allows. */
+/* 2.22: a card of two halves (rooms, split, aftermath): the button turns it
+   and zooms in on the first half at full card size; again, the card glides
+   on to the second half; again, back to the whole card. Only the picture's
+   own frame shows -- the other half is clipped away. */
+function cardHalvesStep(btn, img){
+  const deg = +btn.dataset.rot || 90;
+  const st = ((+btn.dataset.half || 0) + 1) % 3;
+  btn.dataset.half = String(st);
+  const w = img.offsetWidth || 1, h = img.offsetHeight || w * 88 / 63;
+  const sc = h / w;                                  // the half's height fills the frame
+  const tx = (h * h) / (4 * w * w) * 100;            // a half's centre, in % of the frame's width
+  const r0 = parseFloat(getComputedStyle(img).borderTopLeftRadius) || w * 0.045;
+  const rr = (r0 / sc).toFixed(1) + 'px';
+  // which end of the picture lands on the left: a quarter right puts its foot there
+  const firstBottom = deg > 0;
+  const clipOf = (bottomHalf)=> bottomHalf ? `inset(50% 0% 0% 0% round ${rr})` : `inset(0% 0% 50% 0% round ${rr})`;
+  if(!img.style.clipPath){ img.style.clipPath = `inset(0% 0% 0% 0% round ${rr})`; void img.offsetWidth; }
+  img.style.transition = 'transform .35s ease, clip-path .35s ease';
+  if(st === 0){
+    img.style.transform = '';
+    img.style.clipPath = `inset(0% 0% 0% 0% round ${rr})`;
+    const done = ()=>{ if(btn.dataset.half === '0'){ img.style.clipPath = ''; } img.removeEventListener('transitionend', done); };
+    img.addEventListener('transitionend', done);
+    setTimeout(done, 450);
+  } else {
+    const left = st === 1;
+    img.style.transform = `translateX(${(left ? tx : -tx).toFixed(2)}%) rotate(${deg}deg) scale(${sc.toFixed(3)})`;
+    img.style.clipPath = clipOf(left ? firstBottom : !firstBottom);
+  }
+  btn.classList.toggle('flipped', st !== 0);
+}
 function cardRotToggle(btn, img){
+  if(btn.dataset.split === '1'){ cardHalvesStep(btn, img); return; }
   const on = !btn.classList.contains('flipped');
   const deg = +btn.dataset.rot || 90;
   let sc = 1;
@@ -7927,7 +7959,8 @@ function cardSideRot(c){
 const CARD_ROT_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>';
 function cardRotHtml(c){
   const r = cardSideRot(c);
-  return r ? `<span class="dfc-flip-box"><button class="dfc-flip card-rot" title="${appLang() === 'nl' ? 'Draai de kaart' : 'Turn the card'}" data-rot="${r}">${CARD_ROT_SVG}</button></span>` : '';
+  const sp = String(c.layout || '') === 'split' && Math.abs(r) === 90;   // 2.22: two halves -- one at a time, card-sized
+  return r ? `<span class="dfc-flip-box"><button class="dfc-flip card-rot" title="${appLang() === 'nl' ? 'Draai de kaart' : 'Turn the card'}" data-rot="${r}"${sp ? ' data-split="1"' : ''}>${CARD_ROT_SVG}</button></span>` : '';
 }
 function dfcFlipHtml(c){
   const d = dfcBackFace(c);
@@ -9187,17 +9220,13 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.21';
+const APP_VERSION = '2.22';
 const CHANGELOG_NOTES = {
   en: [
-    "Card page: the word Tags is back",
-    "Back with keyboard up closes the bar",
-    "Deck card +: straight into main deck"
+    "Sideways cards: zoom in per half"
   ],
   nl: [
-    "Kaartpagina: het woord Tags is terug",
-    "Terug bij toetsenbord sluit de balk",
-    "Deckkaart +: direct in het main deck"
+    "Zijwaartse kaarten: zoom per helft"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9207,6 +9236,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-06';
 const CHANGELOG_HISTORY = [
+  { v: '2.21', d: '2026-12-06',
+    en: ["Card page: the word Tags is back", "Back with keyboard up closes the bar", "Deck card +: straight into main deck"],
+    nl: ["Kaartpagina: het woord Tags is terug", "Terug bij toetsenbord sluit de balk", "Deckkaart +: direct in het main deck"] },
   { v: '2.20', d: '2026-12-06',
     en: ["Card page: Similar and Recs on the bar", "Deck card − and + in gold style too"],
     nl: ["Kaartpagina: Similar en Recs in de balk", "Deckkaart − en + ook in goudstijl"] },

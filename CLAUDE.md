@@ -10,24 +10,20 @@ Deckhand is Stefs MTG-deckbuilder. Het is een PWA die vooral bestaat uit `index.
 
 ## 1. PUSHEN — de belangrijkste regel
 
-**Push nooit iets naar GitHub zonder een duidelijk "ja" van Stef in de chat, voor precies die versie.**
+**Wat Stef vraagt, bouw je en push je meteen naar `main`. Je vraagt niet eerst om goedkeuring.**
 
 Zo gaat elke update:
 
 1. Stef vraagt iets: een bug, een wens of een screenshot.
-2. Je bouwt het. Daarbij hoort ook de versieverhoging (zie §3) en `node deckhand-check.js`, met als uitslag **"Alles GOED"**.
-3. Je legt het voor **zonder te pushen**. Je bericht bevat:
+2. Je bouwt het. Daarbij hoort ook de versieverhoging (zie §3) en `node deckhand-check.js`, met als uitslag **"Alles GOED"**. Bij een "FOUT" push je niet: eerst repareren.
+3. Pushen:
+   - `git fetch`, en controleer dat `origin/main` niet veranderd is sinds je begon. Is hij wel veranderd, stop dan en vertel het Stef. Overschrijf nooit zijn werk.
+   - Daarna één commit met de bestanden (normaal: `index.html`, `sw.js`, `version.json`) en een gewone `git push` naar `main`. Commitbericht bijvoorbeeld `Deckhand 1.74 — <korte samenvatting>`.
+4. Je bericht aan Stef zegt kort dat het gepusht is, met de commit-link, en bevat:
    - wat er veranderd is, in gewone taal;
    - de bottom-up check (§5);
-   - de changelog-bullets in EN en NL;
-   - welke bestanden je pusht (normaal: `index.html`, `sw.js`, `version.json`);
-   - het commitbericht, bijvoorbeeld `Deckhand 1.74 — <korte samenvatting>`;
-   - de vraag: **"Zal ik 1.74 naar GitHub zetten?"**
-4. Alleen een duidelijk "ja" of "push maar" telt. Vraagt Stef eerst nog iets anders, dan begin je opnieuw bij stap 2 en vraag je opnieuw.
-5. Na het "ja":
-   - `git fetch`, en controleer dat `origin/main` niet veranderd is sinds je begon. Is hij wel veranderd, stop dan en vertel het Stef. Overschrijf nooit zijn werk.
-   - Daarna één commit met de bestanden en een gewone `git push` naar `main`.
-6. Bevestig met de commit-link. Netlify zet het daarna binnen een paar minuten live.
+   - de changelog-bullets in EN en NL.
+   Geen uitleg over de pushregels en geen vraag om goedkeuring. Netlify zet het daarna binnen een paar minuten live.
 
 Dit doe je nooit:
 - force-pushen of de geschiedenis herschrijven;
@@ -102,7 +98,7 @@ Controleer alle vier, en **schrijf de controle in je bericht aan Stef**:
 
 ---
 
-## 6. Controleren vóór je iets voorlegt
+## 6. Controleren vóór je pusht
 
 ```
 node deckhand-check.js
@@ -115,7 +111,7 @@ Dit script controleert:
 - de changelog: max 40 tekens per bullet, EN en NL, version.json gelijk aan `CHANGELOG_NOTES`, de historie bijgewerkt;
 - de browsertests (Playwright, telefoonformaat, offline), elk met de uitslag n/n.
 
-Bij **elke "FOUT": niet voorleggen en niet pushen.** Eerst repareren.
+Bij **elke "FOUT": niet pushen.** Eerst repareren.
 
 Kunnen de browsertests niet draaien omdat Playwright of Chromium ontbreekt? Probeer dan:
 ```
