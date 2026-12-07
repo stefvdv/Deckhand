@@ -3822,6 +3822,11 @@ body{background:linear-gradient(180deg, color-mix(in srgb, var(--ink) 92%, #FFFF
 :where(.icon-btn, .dk-tool, .dk-arr, .in-chev, .edh-jump){background:transparent !important;background-image:none !important;border:1px solid var(--hair) !important;border-radius:10px !important;box-shadow:none !important;}
 :is(.icon-btn, .dk-tool, .dk-arr) svg{color:var(--mark) !important;stroke-width:1.6;}
 :is(.dk-tool, .icon-btn).active{border-color:var(--mark) !important;box-shadow:none !important;background:var(--hl) !important;}
+/* 2.32: the tags button on -- a filled tag and a heavier ring */
+#dockTags.active{border-width:2px !important;}
+#dockTags.active svg{stroke-width:2.2;}
+#dockTags.active svg path{fill:currentColor;fill-opacity:0.45;}
+#dockTags.active svg circle{fill:currentColor;}
 /* the secondary colour lives on the tiles */
 :is(.folder-tile, .deck-tile, .binder-tile){
   --panel:var(--sub-fill); --panel-2:var(--sub-fill-2); --plate-ink:var(--sub-ink); --panel-text:var(--sub-ink); --ink-text:var(--sub-ink);
@@ -9266,13 +9271,13 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.31';
+const APP_VERSION = '2.32';
 const CHANGELOG_NOTES = {
   en: [
-    "Add a card: 1–2 matches show as cards"
+    "Tags button: tap shows tags, lit clearer"
   ],
   nl: [
-    "Add a card: 1–2 treffers als kaart"
+    "Tags-knop: tik toont tags, valt meer op"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9282,6 +9287,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-07';
 const CHANGELOG_HISTORY = [
+  { v: '2.31', d: '2026-12-07',
+    en: ["Add a card: 1–2 matches show as cards"],
+    nl: ["Add a card: 1–2 treffers als kaart"] },
   { v: '2.30', d: '2026-12-07',
     en: ["Add a card: sort button in the bar"],
     nl: ["Add a card: sorteerknop in de balk"] },
@@ -14325,7 +14333,7 @@ async function healDeckCardFlags(d){
 function openDeck(id){
   // 2.8: the tags button's grouping lasts while you work in the deck
   // (stats, log ...), not past closing and opening it again
-  if(state._tagBtn && state.sortMode === 'tags') state.sortMode = (state._sortPrev && state._sortPrev !== 'tags') ? state._sortPrev : 'type-cmc-name';
+  if(state._tagBtn && state.sortMode === 'tags') state.sortMode = state._sortPrev || 'type-cmc-name';
   state._tagBtn = false;
   if(state.collapsed) delete state.collapsed['tag:Untagged'];   // 2.9: Untagged starts folded again
   state.activeDeckId = id;
@@ -16683,7 +16691,7 @@ function deckMeterHtml(d){
         <button class="dk-tool active" id="dockSearchBtn" title="${trS('Search deck')}">${ICONS.search}</button>`
       : `<button class="dk-tool" id="dockInspire" title="Inspiration">${ICONS.spark}</button>
         <button class="dk-tool ${state.dlPanel==='bulk'?'active':''}" data-panel="bulk" title="Bulk Edit">${ICONS.bulk}</button>
-        <button class="dk-tool${state.sortMode==='tags'?' active':''}" id="dockTags" title="${appLang() === 'nl' ? 'Groeperen op tags' : 'Group by tags'}">${ICONS.tag}</button>
+        <button class="dk-tool${state._tagBtn && state.sortMode==='tags'?' active':''}" id="dockTags" title="${appLang() === 'nl' ? 'Groeperen op tags' : 'Group by tags'}">${ICONS.tag}</button>
         <button class="dk-tool" id="dockAddCards" title="Add Cards">${ICONS.plus}</button>
         <button class="dk-tool" id="dockSearchBtn" title="${trS('Search deck')}">${ICONS.search}</button>
         <button class="dk-tool" id="dlCatJump" title="${trS('Jump to section')}">${ICONS.burger}</button>`;
@@ -16695,7 +16703,7 @@ function deckMeterHtml(d){
     const NL = appLang() === 'nl';
     // 1.127: the loupe turns the add field INTO the find field (full width,
     // its filter button inside) -- tapped again, the add field returns
-    const tools = `<button class="dk-tool${state.sortMode==='tags'?' active':''}" id="dockTags" title="${NL ? 'Groeperen op tags' : 'Group by tags'}">${ICONS.tag}</button>
+    const tools = `<button class="dk-tool${state._tagBtn && state.sortMode==='tags'?' active':''}" id="dockTags" title="${NL ? 'Groeperen op tags' : 'Group by tags'}">${ICONS.tag}</button>
       <button class="dk-tool${state.dlSearchOpen ? ' active' : ''}" id="dockSearchBtn" title="${trS('Search deck')}">${ICONS.search}</button>
       <button class="dk-tool" id="dockInspire" title="Inspiration">${ICONS.spark}</button>
       <button class="dk-tool ${state.dlPanel==='bulk'?'active':''}" data-panel="bulk" title="Bulk Edit">${ICONS.bulk}</button>`;
@@ -18782,7 +18790,7 @@ function openMenuFly(d, kind, item){
   fly.addEventListener('click', (e)=>{ e.stopPropagation(); });
   const done = ()=>{ popDeckMenu(); updateDeckMeter(d); };
   fly.querySelectorAll('[data-mfsort]').forEach(b=>b.addEventListener('click', ()=>{
-    state.sortMode = b.dataset.mfsort; done(); refreshDecklistBox(d);
+    state.sortMode = b.dataset.mfsort; state._tagBtn = false; try{ closeDlTagPanel(); }catch(e){} done(); refreshDecklistBox(d);
   }));
   fly.querySelectorAll('[data-mffmt]').forEach(b=>b.addEventListener('click', ()=>{
     const f = b.dataset.mffmt; done(); if(f !== deckFormat(d)) setDeckFormat(d, f);
@@ -20968,7 +20976,7 @@ function wireDecklistInteractions(d){
       }
       const card = loc==='admiral' ? d.admiral : (loc==='partner' ? d.partner : (loc==='maybe' ? d.maybeboard[idx] : d.cards[idx]));
       // 2.7: grouped by tags -- a tap shows the card's tags, not its page
-      if(state.sortMode === 'tags' && selectable && card){ openDlTagPanel(d, card, loc, idx, parent); return; }
+      if(state._tagBtn && state.sortMode === 'tags' && selectable && card){ openDlTagPanel(d, card, loc, idx, parent); return; }
       openCardActionSheet(d, card, loc, idx);
     });
     if(state._dlSel && state._dlSel.has(key)) parent.classList.add('dl-msel');
@@ -20986,8 +20994,9 @@ function wireDecklistInteractions(d){
 function dlTagModeToggle(d){
   closeDlTagPanel();
   const nl = appLang() === 'nl';
-  if(state.sortMode === 'tags'){
-    state.sortMode = (state._sortPrev && state._sortPrev !== 'tags') ? state._sortPrev : 'type-cmc-name';
+  if(state._tagBtn && state.sortMode === 'tags'){
+    // 2.32: back to the sort from before -- tags too, when the menu chose it
+    state.sortMode = state._sortPrev || 'type-cmc-name';
     state._tagBtn = false;
     toast(nl ? 'Weer gegroepeerd op type.' : 'Grouped by card type again.');
   } else {
@@ -39787,6 +39796,7 @@ function renderModal(){
     document.querySelectorAll('[data-sortpick]').forEach(b=>{
       b.addEventListener('click', ()=>{
         state.sortMode = b.dataset.sortpick;
+        state._tagBtn = false; try{ closeDlTagPanel(); }catch(e){}
         closeModal();
         const d = getDeck(state.activeDeckId);
         if(d) refreshDecklistBox(d);
