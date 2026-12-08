@@ -2558,6 +2558,12 @@ html:has(#crOverlay){overflow:hidden;}
    grid's foot. The filter field sinks to the panel foot in both. */
 #logGameOverlay .cselect-panel{top:auto;bottom:calc(100% + 4px);}
 #logGameOverlay .cselect:not(.cs-cardgrid) .cselect-panel{display:flex;flex-direction:column-reverse;justify-content:flex-start;}
+/* 2.55: Ended by drops DOWN, read top to bottom, with its "+" field last */
+#logGameOverlay .cselect.cs-down > .cselect-panel{top:calc(100% + 4px) !important;bottom:auto !important;flex-direction:column !important;}
+.lg-addend{display:flex;gap:6px;align-items:center;padding:6px;flex:none;border-top:1.5px solid var(--line);position:sticky;bottom:0;z-index:1;background:var(--pop-bg);}
+.lg-addend input{flex:1;min-width:0;height:38px;box-sizing:border-box;background:var(--field);border:1.5px solid var(--field-line);border-radius:8px;padding:0 10px;color:var(--ink-text);font-size:15px;font-family:inherit;}
+.lg-addend input:focus{outline:none;border-color:var(--brass);}
+.lg-addend button{flex:none;width:38px;height:38px;border-radius:8px;border:none;background:var(--acc-fill);color:var(--on-acc);font-size:22px;font-weight:700;line-height:1;cursor:pointer;padding:0;}
 #logGameOverlay .cs-cardgrid .cselect-panel .cselect-search{order:999;grid-column:1 / -1;}
 .cselect:has(> .cselect-panel.inline){display:flex;flex-direction:column-reverse;}
 .cselect-panel.inline{position:static;max-height:44vh;overflow-y:auto;margin:0 0 6px;box-shadow:none;display:flex;flex-direction:column-reverse;}
@@ -9497,13 +9503,15 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.54';
+const APP_VERSION = '2.55';
 const CHANGELOG_NOTES = {
   en: [
-    "Deck Log: list of weakest cards"
+    "Ended by: add your own options",
+    "Ended by list now drops down"
   ],
   nl: [
-    "Decklog: lijst met zwakste kaarten"
+    "Beslist door: eigen opties toevoegen",
+    "Beslist door klapt nu naar beneden"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9513,6 +9521,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-08';
 const CHANGELOG_HISTORY = [
+  { v: '2.54', d: '2026-12-08',
+    en: ["Deck Log: list of weakest cards"],
+    nl: ["Decklog: lijst met zwakste kaarten"] },
   { v: '2.53', d: '2026-12-08',
     en: ["Proxies: thin cut lines between cards"],
     nl: ["Proxies: snijlijnen tussen de kaarten"] },
@@ -20643,6 +20654,21 @@ function logStatsFor(d){
     topMvp: tally('mvp'), topWeak: tally('weak') };
 }
 const LOG_ENDINGS = ['Combat','Commander damage','Combo','Poison','Mill','Attrition','Concession','Other'];
+/* 2.55: endings you typed yourself ("+" in the Ended by list) -- one list
+   for every deck's log, kept (and synced) app-wide */
+const LOG_END_KEY = LS_PREFIX + 'logEndings';
+function logEndingsCustom(){
+  try{ const a = JSON.parse(localStorage.getItem(LOG_END_KEY) || '[]'); return Array.isArray(a) ? a.filter(x=>typeof x === 'string' && x.trim()) : []; }catch(e){ return []; }
+}
+function logEndingsAdd(t){
+  const a = logEndingsCustom();
+  if(!a.concat(LOG_ENDINGS).some(x=>x.toLowerCase() === t.toLowerCase())){ a.push(t); try{ localStorage.setItem(LOG_END_KEY, JSON.stringify(a)); }catch(e){} }
+}
+function logEndings(isC){
+  const base = LOG_ENDINGS.filter(x=>!(isC && x === 'Commander damage') && x !== 'Other');
+  const own = logEndingsCustom().filter(x=>!LOG_ENDINGS.some(b=>b.toLowerCase() === x.toLowerCase()));
+  return base.concat(own, ['Other']);
+}
 /* 2.54: the cards picked as "weakest card" when logging games, most often
    first (once at least) -- cards that may have to leave the deck. Only the
    ones still in the deck. */
@@ -20765,7 +20791,7 @@ function openLogGameOverlay(d){
   // The 60s are one-on-one: no pod size, no commander damage -- but the
   // opposing deck and who started are worth keeping.
   const isC = deckIsConstructed(d);
-  const byOpts = LOG_ENDINGS.filter(x=>!(isC && x === 'Commander damage')).map(x=>({ v:x, l:x }));
+  let byOpts = logEndings(isC).map(x=>({ v:x, l:escapeHtml(x) }));
   // The sheet renders from LOCAL state (the page-level cselect machinery
   // can't reach an overlay outside #root), using the exact same markup and
   // classes so it looks identical to every other dropdown in the app.
@@ -20794,7 +20820,7 @@ function openLogGameOverlay(d){
         ${isC ? `<div class="opp-chips" id="lgOppChips">${oppChipsHtml(oppSuggestions(d, local.opp, 6))}</div>
         <div class="glog-frow"><span class="glog-lbl">${trS('Opponent')}</span><input id="lgOpp" type="text" enterkeyhint="done" autocomplete="off" class="glog-num" maxlength="60" placeholder="${escapeHtml(trS('Their deck'))}" value="${escapeHtml(local.opp)}"></div>
         <div class="glog-frow"><span class="glog-lbl">${trS('Start')}</span>${segHtml('play','play',[['play','On the play'],['draw','On the draw']])}</div>` : ''}
-        <div class="glog-frow"><span class="glog-lbl">Ended by</span><div class="glog-csbox">${csLocal('lgBy', byOpts, local.by, 'Ended by…')}</div></div>
+        <div class="glog-frow"><span class="glog-lbl">Ended by</span><div class="glog-csbox">${csLocal('lgBy', byOpts, local.by, 'Ended by…', 'cs-down')}</div></div>
         ${local.by==='Other' ? `<div class="glog-frow"><span class="glog-lbl"></span><input id="lgByTxt" type="text" enterkeyhint="done" class="glog-num" maxlength="60" placeholder="${escapeHtml(trS('How did it end?'))}" value="${escapeHtml(local.byTxt)}"></div>` : ''}
         ${isC ? '' : `<div class="glog-frow"><span class="glog-lbl">Pod size</span>${segHtml('pod','pod',[['2','2'],['3','3'],['4','4'],['5','5']])}</div>`}
         <div class="glog-frow"><span class="glog-lbl">Turns</span><input id="lgTurns" type="number" min="1" max="99" inputmode="numeric" class="glog-num" value="${escapeHtml(local.turns)}"></div>
@@ -20846,6 +20872,27 @@ function openLogGameOverlay(d){
       e.stopPropagation();
       syncInputs(); local[fieldOf(opt.dataset.csopt)] = opt.dataset.val; local.open = null; state._localCsClose = null; renderSheet();
     }));
+    // 2.55: the Ended by list ends in a field with a "+": type your own
+    // ending, and it is there for every deck from then on
+    const byPanel = el.querySelector('.cselect.cs-down > .cselect-panel');
+    if(byPanel){
+      const nl = appLang() === 'nl';
+      byPanel.insertAdjacentHTML('beforeend', `<div class="lg-addend"><input type="text" id="lgNewEnd" maxlength="40" enterkeyhint="done" autocomplete="off" placeholder="${escapeHtml(nl ? 'Nieuwe optie\u2026' : 'New option\u2026')}"><button type="button" id="lgAddEnd" aria-label="${nl ? 'Toevoegen' : 'Add'}" title="${nl ? 'Toevoegen' : 'Add'}">+</button></div>`);
+      const ni = byPanel.querySelector('#lgNewEnd');
+      const add = ()=>{
+        const t = String(ni.value || '').replace(/\s+/g, ' ').trim();
+        if(!t){ ni.focus(); return; }
+        syncInputs();
+        logEndingsAdd(t);
+        const hit = logEndings(isC).find(x=>x.toLowerCase() === t.toLowerCase()) || t;
+        byOpts = logEndings(isC).map(x=>({ v:x, l:escapeHtml(x) }));
+        local.by = hit; local.open = null; state._localCsClose = null;
+        renderSheet();
+      };
+      byPanel.querySelector('.lg-addend').addEventListener('click', (e)=>e.stopPropagation());
+      byPanel.querySelector('#lgAddEnd').addEventListener('click', add);
+      ni.addEventListener('keydown', (e)=>{ if(e.key === 'Enter'){ e.preventDefault(); add(); } });
+    }
     const si = el.querySelector('.cselect-search input');
     if(si){
       si.focus();
@@ -37252,7 +37299,7 @@ function banPillarsHtml(){
    device last changed it; the newest change wins, piece by piece.
    A probe every few minutes costs a few bytes; data only moves when
    something changed. Caches, prices and device-only switches never sync. */
-const SYNC_KEYS = new Set(['packages', 'collection', 'folders', 'globalTags', 'printPrefs', 'printPrefsPlaced', 'trade', 'priceWatch', 'draftNames', 'authorName', 'lang', 'settings:app', 'budgetFloor', 'lifeFmt']);
+const SYNC_KEYS = new Set(['packages', 'collection', 'folders', 'globalTags', 'printPrefs', 'printPrefsPlaced', 'trade', 'priceWatch', 'draftNames', 'authorName', 'lang', 'settings:app', 'budgetFloor', 'lifeFmt', 'logEndings']);
 const SYNC_URL = '/.netlify/functions/sync';
 let _syncQuiet = 0, _syncTimer = null, _syncBusy = false, _syncMetaT = null;
 const _lsSetRaw = Storage.prototype.setItem, _lsDelRaw = Storage.prototype.removeItem;
