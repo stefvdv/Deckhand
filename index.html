@@ -2760,6 +2760,9 @@ body.col-selecting #binderFab, body.col-selecting #colFab{display:none !importan
 .glog-chip{background:var(--field);border:1.5px solid var(--field-line);border-radius:10px;padding:7px 11px;font-size:12px;color:var(--sub-text);display:flex;flex-direction:column;align-items:center;gap:1px;}
 .glog-chip b{font-size:16px;color:var(--ink-text);}
 .glog-tally{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px;}
+.glog-weak{margin-top:10px;}   /* 2.54 */
+.glog-weak > .glog-tally-h{display:block;margin:0 0 6px;}
+.glog-weak > .visual-grid{overflow-y:auto;overscroll-behavior:contain;}
 .glog-tally-h{font-size:12px;color:var(--sub-text);text-transform:uppercase;letter-spacing:.03em;margin-right:2px;}
 .glog-tag{background:color-mix(in srgb, var(--brass) 12%, transparent);border:1px solid color-mix(in srgb, var(--brass) 40%, transparent);color:var(--brass);border-radius:8px;padding:3px 8px;font-size:13px;}
 .glog-tag.weak{background:rgba(200,90,90,0.10);border-color:rgba(200,90,90,0.45);color:#d98c8c;}
@@ -9494,13 +9497,13 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.53';
+const APP_VERSION = '2.54';
 const CHANGELOG_NOTES = {
   en: [
-    "Proxies: thin cut lines between cards"
+    "Deck Log: list of weakest cards"
   ],
   nl: [
-    "Proxies: snijlijnen tussen de kaarten"
+    "Decklog: lijst met zwakste kaarten"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9510,6 +9513,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-08';
 const CHANGELOG_HISTORY = [
+  { v: '2.53', d: '2026-12-08',
+    en: ["Proxies: thin cut lines between cards"],
+    nl: ["Proxies: snijlijnen tussen de kaarten"] },
   { v: '2.52', d: '2026-12-08',
     en: ["PC print: totals beside each heading", "PC print: price on each card"],
     nl: ["Pc printen: totaal bij elk kopje", "Pc printen: prijs per kaart"] },
@@ -20637,8 +20643,33 @@ function logStatsFor(d){
     topMvp: tally('mvp'), topWeak: tally('weak') };
 }
 const LOG_ENDINGS = ['Combat','Commander damage','Combo','Poison','Mill','Attrition','Concession','Other'];
+/* 2.54: the cards picked as "weakest card" when logging games, most often
+   first (once at least) -- cards that may have to leave the deck. Only the
+   ones still in the deck. */
+function weakCardsOf(d){
+  const m = new Map();
+  (d.playLog || []).forEach(g=>{ const v = String((g && g.weak) || '').trim(); if(v) m.set(v, (m.get(v) || 0) + 1); });
+  const pool = deckLeaders(d).concat(d.cards || []);
+  return Array.from(m.entries()).map(([n, c])=>({ c, card: pool.find(x=>x && x.name === n) }))
+    .filter(o=>o.card)
+    .sort((a, b)=>(b.c - a.c) || String(a.card.name).localeCompare(String(b.card.name)));
+}
+/* 2.54: the weakest-card list shows one and a half rows and scrolls inside
+   itself; the most-marked card sits where the list starts (the foot on the
+   phone, the top on the PC) */
+function glogWeakClip(tries){
+  const g = document.querySelector('.glog-weak > .visual-grid'); if(!g) return;
+  const first = g.querySelector('.vg-card');
+  const w = first ? first.getBoundingClientRect().width : 0;
+  if(!w){ if((tries || 0) < 10) requestAnimationFrame(()=>glogWeakClip((tries || 0) + 1)); return; }
+  const gap = parseFloat(getComputedStyle(g).rowGap) || 0;
+  g.style.maxHeight = Math.round(w * 88 / 63 * 1.5 + gap) + 'px';
+  g.scrollTop = isDesk() ? 0 : g.scrollHeight;
+}
 function primerTabHtml(d){
   const st = logStatsFor(d);
+  const weak = weakCardsOf(d);
+  const weakHtml = weak.length ? `<div class="glog-weak"><div class="glog-tally-h">${appLang() === 'nl' ? 'Snijkandidaten \u00b7 keer als zwakste gekozen' : 'Cut candidates \u00b7 times picked as weakest'}</div><div class="visual-grid">${weak.map(o=>`<div class="vg-card" data-name="${encodeURIComponent(o.card.name)}"><img src="${cardImageMed(o.card)}" alt="${escapeHtml(o.card.name)}"><span class="vg-qty">\u00d7${o.c}</span></div>`).join('')}</div></div>` : '';
   const log = (d.playLog || []).slice().reverse();
   const statHtml = st ? `<div class="glog-stats">
       <div class="glog-chip"><b>${st.games}</b>Games</div>
@@ -20651,7 +20682,7 @@ function primerTabHtml(d){
         return ['play', 'draw'].map(k=>pd(k) ? `<div class="glog-chip"><b>${pd(k)}</b>${k === 'play' ? 'On the play' : 'On the draw'}</div>` : '').join(''); })()}
     </div>
     ${st.topMvp.length?`<div class="glog-tally"><span class="glog-tally-h">Top performers</span>${st.topMvp.map(([n,c])=>`<span class="glog-tag">${escapeHtml(n)} ×${c}</span>`).join('')}</div>`:''}
-    ${st.topWeak.length?`<div class="glog-tally"><span class="glog-tally-h">Cut candidates</span>${st.topWeak.map(([n,c])=>`<span class="glog-tag weak">${escapeHtml(n)} ×${c}</span>`).join('')}</div>`:''}`
+    ${weakHtml}`
     : `<p class="empty-note" style="padding:8px 0 4px;">No games logged yet — every logged game sharpens the picture: winrate, dead turns, which cards earn their slot and which don't.</p>`;
   const rows = log.map((g,i)=>{
     const idx = (d.playLog.length-1) - i;
@@ -21022,6 +21053,20 @@ function wireBuilderBody(d){
       paint();
     }
     document.getElementById('logGameBtn')?.addEventListener('click', ()=>openLogGameOverlay(d));
+    // 2.54: the weakest-card list works as any card list: a card opens its
+    // page (the popup on the PC), swiping through just this list
+    {
+      const wg = document.querySelector('.glog-weak > .visual-grid');
+      if(wg){
+        const wl = weakCardsOf(d).map(o=>o.card);
+        wg.querySelectorAll('.vg-card img').forEach(img=>img.addEventListener('click', ()=>{
+          const nm = decodeURIComponent(img.closest('[data-name]').dataset.name);
+          const card = wl.find(x=>x.name === nm);
+          if(card) stOpenCard(d, card, wl);
+        }));
+        glogWeakClip();
+      }
+    }
     if(deckIsConstructed(d)) wireMatchupPanel(d);
     const dta = document.getElementById('deckDescText');
     dta?.addEventListener('input', ()=>{ d.description = dta.value; scheduleSave(d); });
