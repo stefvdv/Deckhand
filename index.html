@@ -1192,6 +1192,10 @@ button.px-sec-h{display:block;width:100%;box-sizing:border-box;margin:6px 0 0;te
 .px-found.px-shut > .px-sec-body, .px-sec.px-shut > .px-found{display:none !important;}
 .px-found-h{display:block;width:100%;box-sizing:border-box;text-align:left;background:none;border:none;padding:6px 2px;cursor:pointer;font-family:inherit;font-size:13px;font-weight:600;color:var(--sub-text);}
 html.desk .px-grid .px-found-h{font-size:14px;}
+/* 2.52 PC: each heading's total in gold on its right; a card shows its price */
+html.desk .px-grid :is(button.px-sec-h, .px-found-h){display:flex;align-items:baseline;justify-content:space-between;gap:12px;}
+html.desk .px-grid .px-sum{flex:none;color:var(--gold);font-weight:700;}
+html.desk .px-grid .px-eur{font-weight:700;font-size:15px;}
 @media (hover:hover){ .px-found-h:hover{color:var(--brass);} }
 /* 2.50: find a card of the deck or maybeboard to print */
 .px-find{display:flex;flex-direction:column;gap:4px;margin:2px 0 4px;}
@@ -9490,13 +9494,15 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.51';
+const APP_VERSION = '2.52';
 const CHANGELOG_NOTES = {
   en: [
-    "PC: right-click the sides to go back"
+    "PC print: totals beside each heading",
+    "PC print: price on each card"
   ],
   nl: [
-    "PC: rechtsklik naast de app = terug"
+    "Pc printen: totaal bij elk kopje",
+    "Pc printen: prijs per kaart"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9506,6 +9512,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-08';
 const CHANGELOG_HISTORY = [
+  { v: '2.51', d: '2026-12-08',
+    en: ["PC: right-click the sides to go back"],
+    nl: ["PC: rechtsklik naast de app = terug"] },
   { v: '2.50', d: '2026-12-08',
     en: ["Print: click found collection cards", "Print: found cards fold away", "Print: search to add a card back"],
     nl: ["Printen: gevonden kaarten aanklikken", "Printen: gevonden kaarten klappen in", "Printen: kaart terugzetten via zoeken"] },
@@ -28210,7 +28219,7 @@ function openProxySheet(d){
   // (a gold ring and tick, no tick boxes); one button selects or clears all;
   // the right mouse button changes a card's printing
   const desk = isDesk();
-  const rowHtml = (g, i)=>`<label class="px-row${g.on ? ' on' : ''}" data-pxi="${i}"${desk ? ` title="${T('Rechtermuisknop: andere printing', 'Right click: change printing')}"` : ''}><input type="checkbox" data-px="${i}" ${g.on ? 'checked' : ''}><img src="${cardImageMed(g.card)}" alt="" loading="lazy">${desk ? '<span class="sel-check">\u2713</span>' : ''}<span class="px-nm">${escapeHtml(g.card.name)}<b class="px-q"></b></span>${g.isNew && g.pnd > 0 ? `<small class="px-new">${T('Nieuw', 'New')}</small>` : g.mb ? `<small>Maybeboard</small>` : g.coll > 0 ? `<small>${T('Uit je collectie', 'From your collection')}</small>` : (hist && g.before ? `<small>${T('Al geprint', 'Printed')}</small>` : g.owned ? `<small>${T('In je collectie', 'In your collection')}</small>` : g.tok ? `<small>Token</small>` : '')}</label>`;
+  const rowHtml = (g, i)=>`<label class="px-row${g.on ? ' on' : ''}" data-pxi="${i}"${desk ? ` title="${T('Rechtermuisknop: andere printing', 'Right click: change printing')}"` : ''}><input type="checkbox" data-px="${i}" ${g.on ? 'checked' : ''}><img src="${cardImageMed(g.card)}" alt="" loading="lazy">${desk ? '<span class="sel-check">\u2713</span>' : ''}<span class="px-nm">${desk ? '<span class="px-eur"></span>' : escapeHtml(g.card.name)}<b class="px-q"></b></span>${g.isNew && g.pnd > 0 ? `<small class="px-new">${T('Nieuw', 'New')}</small>` : g.mb ? `<small>Maybeboard</small>` : g.coll > 0 ? `<small>${T('Uit je collectie', 'From your collection')}</small>` : (hist && g.before ? `<small>${T('Al geprint', 'Printed')}</small>` : g.owned ? `<small>${T('In je collectie', 'In your collection')}</small>` : g.tok ? `<small>Token</small>` : '')}</label>`;
   // 2.50: the collection cards you already took (clicked) -- kept per deck
   // until you print, so you can close the sheet while you look for them
   const FOUND_KEY = LS_PREFIX + 'proxyFound';
@@ -28242,6 +28251,16 @@ function openProxySheet(d){
   const rows = Array.from(el.querySelectorAll('.px-rows > .px-row'));
   const secOn = el.querySelector('.px-sec[data-sec="on"]'), secOff = el.querySelector('.px-sec[data-sec="off"]'), secColl = el.querySelector('.px-sec[data-sec="coll"]');
   const bodyOf = (sec)=>sec.querySelector(':scope > .px-sec-body');
+  // 2.52 PC: a card's price -- the deck's own (its cheapest printing), or
+  // the chosen printing's -- as the deck list counts it
+  const pxEur = (g)=>{
+    const c = g.card; if(!c) return null;
+    const h = (!c.pin && state.priceCache) ? state.priceCache[c.name] : null;
+    if(h && typeof h.v === 'number' && !isNaN(h.v)) return h.v;
+    const v = printEur(c);
+    return (v != null && !isNaN(v)) ? +v : null;
+  };
+  const head = (btn, label, sum)=>{ btn.innerHTML = `<span>${escapeHtml(label)}</span>` + (desk ? `<b class="px-sum">${fmtEur(sum)}</b>` : ''); };
   const foundBox = secColl.querySelector('.px-found'), foundBody = foundBox.querySelector('.px-sec-body');
   // the found ones fold away by themselves; a click on their heading opens them
   foundBox.querySelector('.px-found-h').addEventListener('click', (e)=>{ e.preventDefault(); state._pxFoundOpen = !state._pxFoundOpen; place(); });
@@ -28260,7 +28279,7 @@ function openProxySheet(d){
     });
   });
   const place = ()=>{
-    let nOn = 0, nOff = 0, nColl = 0, nFound = 0;
+    let nOn = 0, nOff = 0, nColl = 0, nFound = 0, sOn = 0, sOff = 0, sColl = 0, sFound = 0;
     secColl.querySelectorAll('.px-clone').forEach(x=>x.remove());
     list.forEach((g, i)=>{
       const row = rows[i]; if(!row) return;
@@ -28269,6 +28288,9 @@ function openProxySheet(d){
       const q = g.on ? printQty(g) : fromColl ? g.coll : g.qty;
       row.querySelector('.px-q').textContent = q > 1 ? ` \u00d7${q}` : '';
       if(g.on) nOn += printQty(g); else if(fromColl){ if(isFound) nFound += g.coll; else nColl += g.coll; } else nOff += g.qty;
+      const u = pxEur(g);
+      if(u != null){ if(g.on) sOn += u * printQty(g); else if(fromColl){ if(isFound) sFound += u * g.coll; else sColl += u * g.coll; } else sOff += u * g.qty; }
+      const pe = row.querySelector('.px-eur'); if(pe) pe.textContent = fmtEur(u);
       // printed in part: the copies your collection gives show there as well
       if(g.on && g.coll > 0 && g.pnd > 0){
         const cl = row.cloneNode(true);
@@ -28279,16 +28301,17 @@ function openProxySheet(d){
         cl.addEventListener('click', (e)=>{ e.preventDefault(); toggleFound(g.key); });
         (isFound ? foundBody : bodyOf(secColl)).appendChild(cl);
         if(isFound) nFound += g.coll; else nColl += g.coll;
+        if(u != null){ if(isFound) sFound += u * g.coll; else sColl += u * g.coll; }
       }
     });
     secOn.hidden = false; secOff.hidden = !nOff; secColl.hidden = !(nColl + nFound);
     foundBox.hidden = !nFound;
     foundBox.classList.toggle('px-shut', !state._pxFoundOpen);
-    foundBox.querySelector('.px-found-h').textContent = (state._pxFoundOpen ? '\u25BE ' : '\u25B8 ') + T(`Gevonden (${nFound})`, `Found (${nFound})`);
+    head(foundBox.querySelector('.px-found-h'), (state._pxFoundOpen ? '\u25BE ' : '\u25B8 ') + T(`Gevonden (${nFound})`, `Found (${nFound})`), sFound);
     const arrow = (sec)=>shut.has(sec.dataset.sec) ? '\u25B8 ' : '\u25BE ';
-    secColl.querySelector('.px-sec-h').textContent = arrow(secColl) + T(`Pak uit je collectie (${nColl})`, `Take from your collection (${nColl})`);
-    secOn.querySelector('.px-sec-h').textContent = arrow(secOn) + T(`Te printen (${nOn})`, `To print (${nOn})`);
-    secOff.querySelector('.px-sec-h').textContent = arrow(secOff) + T(`Rest van het deck (${nOff})`, `Rest of the deck (${nOff})`);
+    head(secColl.querySelector('.px-sec-h'), arrow(secColl) + T(`Pak uit je collectie (${nColl})`, `Take from your collection (${nColl})`), sColl);
+    head(secOn.querySelector('.px-sec-h'), arrow(secOn) + T(`Te printen (${nOn})`, `To print (${nOn})`), sOn);
+    head(secOff.querySelector('.px-sec-h'), arrow(secOff) + T(`Rest van het deck (${nOff})`, `Rest of the deck (${nOff})`), sOff);
   };
   const paint = ()=>{
     place();
@@ -28332,6 +28355,7 @@ function openProxySheet(d){
       }
       g.card = g.tok ? Object.assign({}, picked, { id: g.card.id }) : chosen;
       const im = row.querySelector('img'); if(im) im.src = cardImageMed(g.card);
+      paint();   // 2.52: its price follows
       toast(T(`Nu de ${chosen.set_name || ''} printing.`, `Now the ${chosen.set_name || ''} printing.`));
     });
   }
