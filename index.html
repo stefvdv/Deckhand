@@ -9290,15 +9290,13 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.42';
+const APP_VERSION = '2.43';
 const CHANGELOG_NOTES = {
   en: [
-    "Find in deck opens its filter at once",
-    "× closes the add and find bars"
+    "Removing a tag keeps your place"
   ],
   nl: [
-    "Zoek in deck opent meteen het filter",
-    "× sluit de toevoeg- en zoekbalk"
+    "Tag weghalen houdt je plek vast"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9308,6 +9306,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-08';
 const CHANGELOG_HISTORY = [
+  { v: '2.42', d: '2026-12-08',
+    en: ["Find in deck opens its filter at once", "× closes the add and find bars"],
+    nl: ["Zoek in deck opent meteen het filter", "× sluit de toevoeg- en zoekbalk"] },
   { v: '2.41', d: '2026-12-08',
     en: ["Deck add: Enter searches, tap adds"],
     nl: ["Toevoegen: Enter zoekt, tik voegt toe"] },
@@ -21506,12 +21507,42 @@ function openDlTagPanel(d, card, loc, idx, tile){
     document.querySelectorAll('.vg-card.dl-tagsel').forEach(t=>t.classList.remove('dl-tagsel'));
     el.classList.remove('in');
     setTimeout(()=>{ if(!state._dtp) el.remove(); }, 240);
-    // the list catches up with the tag changes; the card keeps its place
+    // the list catches up with the tag changes; the page stays where it was.
+    // 2.43: the card itself holds the place only while it is still in this
+    // section -- a removed tag takes it out, and then its neighbours here
+    // (or the section's bar, or the next section's) hold it. Never the same
+    // card in another section: that jumped the page away.
     if(st.dirty && state.screen === 'decklist'){
-      const t0 = st.tile && st.tile.isConnected ? st.tile.getBoundingClientRect().top : null;
+      const marks = [];
+      const t0 = st.tile && st.tile.isConnected ? st.tile : null;
+      const g0 = t0 && t0.closest('.cat-group');
+      if(t0){
+        const y0 = t0.getBoundingClientRect().top;
+        marks.push({ k: st.key, top: y0 });
+        if(g0){
+          Array.from(g0.querySelectorAll('.vg-card[data-idx][data-loc]')).filter(t=>t !== t0 && t.offsetWidth > 0)
+            .map(t=>({ t, top: t.getBoundingClientRect().top }))
+            .sort((a, b)=>Math.abs(a.top - y0) - Math.abs(b.top - y0)).slice(0, 4)
+            .forEach(x=>marks.push({ k: dtpTileKey(x.t), top: x.top }));
+          const near = [g0, g0.nextElementSibling, g0.previousElementSibling];
+          near.forEach(g=>{
+            const h = g && g.classList && g.classList.contains('cat-group') && g.querySelector(':scope > .cat-head');
+            if(h && h.dataset.cat) marks.push({ head: h.dataset.cat, top: natTop(h) });
+          });
+        }
+      }
       try{ refreshDecklistBox(d); }catch(e){}
-      const nt = dtpFindTile(st.key);
-      if(nt && t0 != null){ const dy2 = nt.getBoundingClientRect().top - t0; if(Math.abs(dy2) > 1) window.scrollBy(0, dy2); }
+      for(const m of marks){
+        let nt = null;
+        try{
+          if(m.head) nt = document.querySelector('#decklistBox .cat-head[data-cat="' + CSS.escape(m.head) + '"]');
+          else nt = Array.from(document.querySelectorAll(`#decklistBox .vg-card[data-idx="${m.k.idx}"][data-loc="${m.k.loc}"]`)).find(t=>dtpTileKey(t).cat === m.k.cat && t.offsetWidth > 0) || null;
+        }catch(e){ nt = null; }
+        if(!nt) continue;
+        const dy2 = (m.head ? natTop(nt) : nt.getBoundingClientRect().top) - m.top;
+        if(Math.abs(dy2) > 1) window.scrollBy(0, dy2);
+        break;
+      }
     }
     if(st.pad){
       const main = document.querySelector('.app > main');
