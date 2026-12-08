@@ -9284,15 +9284,13 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.40';
+const APP_VERSION = '2.41';
 const CHANGELOG_NOTES = {
   en: [
-    "Tags: Untagged opens if it has spells",
-    "App link always gets the newest app"
+    "Deck add: Enter searches, tap adds"
   ],
   nl: [
-    "Tags: Untagged open bij spreuken erin",
-    "App-link geeft altijd de nieuwste app"
+    "Toevoegen: Enter zoekt, tik voegt toe"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9302,6 +9300,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-08';
 const CHANGELOG_HISTORY = [
+  { v: '2.40', d: '2026-12-08',
+    en: ["Tags: Untagged opens if it has spells", "App link always gets the newest app"],
+    nl: ["Tags: Untagged open bij spreuken erin", "App-link geeft altijd de nieuwste app"] },
   { v: '2.39', d: '2026-12-08',
     en: ["App: card pictures share as photos", "App: share links via WhatsApp & co", "New Android app 1.2"],
     nl: ["App: kaartfoto's gaan als foto mee", "App: links delen via WhatsApp e.d.", "Nieuwe Android-app 1.2"] },
@@ -21672,16 +21673,21 @@ function wireDeskAddField(d){
       [60, 200].forEach(ms=>setTimeout(()=>{ const f = document.getElementById('dkAddQ'); if(f && document.activeElement !== f) try{ f.focus(); }catch(e){} }, ms));
     }
   };
-  inp.addEventListener('input', ()=>{ clearTimeout(t); t = setTimeout(run, 110); });
+  // 2.41: Enter (the keyboard's search key) SEARCHES -- a card only goes into
+  // the deck when you tap it. On the PC a row chosen with the arrow keys is a
+  // choice too, and Enter adds that one.
+  let arrowed = false;
+  inp.addEventListener('input', ()=>{ arrowed = false; clearTimeout(t); t = setTimeout(run, 110); });
   inp.addEventListener('keydown', (e)=>{
     if(e.key === 'ArrowDown' || e.key === 'ArrowUp'){
       if(!names.length) return;
       e.preventDefault();
+      arrowed = true;
       on = (on + (e.key === 'ArrowDown' ? 1 : names.length - 1)) % names.length; paint();
     } else if(e.key === 'Enter'){
       e.preventDefault(); e.stopPropagation();
       // 1.132 phone: with a filter set (or results showing) Enter searches
-      if((dkAdvActive() || state.searchRan || !names.length) && inp.value.trim() + (dkAdvActive() ? 'x' : '')){
+      if(!(arrowed && names.length) && (inp.value.trim() + (dkAdvActive() ? 'x' : ''))){
         close(); clearTimeout(t); clearTimeout(state._dkReT);
         state._dkAddQ = inp.value; state.searchName = inp.value;
         const dd = getDeck(state.activeDeckId) || d; dkAddOwn(dd);
