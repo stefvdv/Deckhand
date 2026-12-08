@@ -9271,13 +9271,15 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.33';
+const APP_VERSION = '2.34';
 const CHANGELOG_NOTES = {
   en: [
-    "Mana curve: a bar per mana value"
+    "Stats: tap a card for its page",
+    "Stats: picked list fits the screen"
   ],
   nl: [
-    "Mana curve: balk per mana value"
+    "Stats: tik kaart voor kaartpagina",
+    "Stats: gekozen lijst past in beeld"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9287,6 +9289,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-08';
 const CHANGELOG_HISTORY = [
+  { v: '2.33', d: '2026-12-08',
+    en: ["Mana curve: a bar per mana value"],
+    nl: ["Mana curve: balk per mana value"] },
   { v: '2.32', d: '2026-12-07',
     en: ["Tags button: tap shows tags, lit clearer"],
     nl: ["Tags-knop: tik toont tags, valt meer op"] },
@@ -19691,6 +19696,47 @@ function stDetailClip(){
     g.scrollTop = g.scrollHeight;   // wrap-reverse: the foot is where the list starts
   });
 }
+/* 2.34: a stats card opens its card page, swiping through just that list */
+function stOpenCard(d, card, list){
+  if(!d || !card) return;
+  const loc = card === d.admiral ? 'admiral' : (card === d.partner ? 'partner' : 'main');
+  const idx = loc === 'main' ? d.cards.indexOf(card) : -1;
+  if(loc === 'main' && idx < 0){ showCardPreview(card, cardImageLarge(card)); return; }
+  openCardActionSheet(d, card, loc, idx, list);
+}
+/* 2.34 phone: the free band between the page bar on top and the tools bar */
+function stViewBand(){
+  const vh = window.innerHeight;
+  let top = 0, foot = vh;
+  document.querySelectorAll('.page-cap, #deckMeterRow, .builder-tabs, .brand-banner').forEach(e=>{
+    const cs = getComputedStyle(e);
+    if(cs.position !== 'fixed' && cs.position !== 'sticky') return;
+    if(cs.display === 'none' || cs.visibility === 'hidden') return;
+    const r = e.getBoundingClientRect(); if(!r.height) return;
+    if(r.top < vh / 2) top = Math.max(top, r.bottom); else foot = Math.min(foot, r.top);
+  });
+  return { top, foot };
+}
+/* 2.34 phone: a picked stats list fits the screen -- the box (from topEl
+   down to the lowest of footEls) ends right above the tools bar, and the
+   list shrinks so the box's top stays in view; the list shows its foot. */
+function stFitDetail(box, topEl, footEls){
+  if(isDesk() || !box || !box.isConnected || !topEl) return;
+  const g = box.querySelector(':scope > .visual-grid.vg-clip'); if(!g) return;
+  const fe = (footEls || []).filter(Boolean); if(!fe.length) return;
+  const footOf = ()=>Math.max(...fe.map(e=>e.getBoundingClientRect().bottom));
+  const { top, foot } = stViewBand();
+  const pad = 8;
+  const rest = (footOf() - topEl.getBoundingClientRect().top) - g.getBoundingClientRect().height;
+  const room = (foot - top - 2 * pad) - rest;
+  const first = g.querySelector('.vg-card');
+  const cardH = first ? first.getBoundingClientRect().height : 200;
+  const want = Math.min(g.scrollHeight, Math.max(Math.round(cardH * 0.5), Math.floor(room)));
+  g.style.maxHeight = want + 'px';
+  g.scrollTop = g.scrollHeight;
+  const dy = footOf() - (foot - pad);
+  if(Math.abs(dy) > 1) window.scrollBy(0, dy);
+}
 function statKeepPlace(anchor, fn){
   const t0 = anchor ? anchor.getBoundingClientRect().top : null;
   fn();
@@ -20099,10 +20145,11 @@ function wireStatsTab(d){
       box.querySelectorAll('.vg-card img').forEach(img=>{
         img.addEventListener('click', ()=>{
           const nm = decodeURIComponent(img.closest('[data-name]').dataset.name);
-          const card = d.cards.find(x=>x.name===nm);
-          if(card){ showCardPreview(card, cardImageLarge(card)); }
+          const card = cards.find(x=>x.name===nm);
+          if(card) stOpenCard(d, card, cards);
         });
       });
+      { const pn = col.closest('.panel-card'); const fit = ()=>stFitDetail(box, pn, [pn]); fit(); requestAnimationFrame(fit); }
     });
   });
   // Color Distribution taps — same pattern as the curve: tap a big symbol
@@ -20156,9 +20203,17 @@ function wireStatsTab(d){
         img.addEventListener('click', ()=>{
           const nm = decodeURIComponent(img.closest('[data-name]').dataset.name);
           const card = list.find(x=>x.name===nm);
-          if(card) showCardPreview(card, cardImageLarge(card));
+          if(card) stOpenCard(d, card, list);
         });
       });
+      // 2.34 phone: the tapped colour's row sits at the foot, the list over it
+      if(cellEl){
+        const grid = b.parentNode, cells = Array.from(grid.querySelectorAll(':scope > .ms-cell'));
+        const i = cells.indexOf(cellEl), r0 = i - (i % 2);
+        const rowCells = [cells[r0], cells[r0 + 1]];
+        const topEl = r0 === 0 ? grid.closest('.panel-card') : b;
+        const fit = ()=>stFitDetail(b, topEl, rowCells); fit(); requestAnimationFrame(fit);
+      }
     };
     document.querySelectorAll('[data-msym]').forEach(elx=>elx.addEventListener('click', ()=>{
       const k = elx.dataset.msym;
@@ -21832,10 +21887,11 @@ function oracleBlockHtml(card){
     </div>`;
   }).join('');
 }
-function openCardActionSheet(d, card, loc, idx){
+function openCardActionSheet(d, card, loc, idx, rowCards){
   if(zoomTake(card)) return;   // 1.28 desk: a click shows the card big
   state._csTagPin = false;   // 1.138: pinned tags last one visit to the card page
-  pushOverlay('cardSheet', ()=>{ state._csTagPin = false; document.getElementById('cardSheetOverlay')?.remove(); });
+  state._csRowCards = rowCards || null;   // 2.34: a stats list swipes within itself
+  pushOverlay('cardSheet', ()=>{ state._csTagPin = false; state._csRowCards = null; document.getElementById('cardSheetOverlay')?.remove(); });
   renderCardSheet(d, card, loc, idx);
 }
 /* 1.127: a card that leaves its list from its own page (removed, or moved
@@ -22173,6 +22229,15 @@ function renderCardSheet(d, card, loc, idx){
   // 1.122: the main deck's row starts with the commander (and partner); the
   // maybeboard keeps its own row
   const rowEntries = (()=>{
+    if(state._csRowCards){
+      const rc = state._csRowCards.map(c=>{
+        if(c === d.admiral) return { card: c, loc: 'admiral', idx: -1 };
+        if(c === d.partner) return { card: c, loc: 'partner', idx: -1 };
+        const i = d.cards.indexOf(c);
+        return i >= 0 ? { card: c, loc: 'main', idx: i } : null;
+      }).filter(Boolean);
+      if(rc.length) return rc;
+    }
     if(loc === 'maybe') return displayOrderIdxs(d, 'maybe').map(i=>({ card: d.maybeboard[i], loc: 'maybe', idx: i }));
     if(loc !== 'main' && loc !== 'admiral' && loc !== 'partner') return null;
     const lead = [];
