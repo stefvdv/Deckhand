@@ -9284,17 +9284,15 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.39';
+const APP_VERSION = '2.40';
 const CHANGELOG_NOTES = {
   en: [
-    "App: card pictures share as photos",
-    "App: share links via WhatsApp & co",
-    "New Android app 1.2"
+    "Tags: Untagged opens if it has spells",
+    "App link always gets the newest app"
   ],
   nl: [
-    "App: kaartfoto's gaan als foto mee",
-    "App: links delen via WhatsApp e.d.",
-    "Nieuwe Android-app 1.2"
+    "Tags: Untagged open bij spreuken erin",
+    "App-link geeft altijd de nieuwste app"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9304,6 +9302,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-08';
 const CHANGELOG_HISTORY = [
+  { v: '2.39', d: '2026-12-08',
+    en: ["App: card pictures share as photos", "App: share links via WhatsApp & co", "New Android app 1.2"],
+    nl: ["App: kaartfoto's gaan als foto mee", "App: links delen via WhatsApp e.d.", "Nieuwe Android-app 1.2"] },
   { v: '2.38', d: '2026-12-08',
     en: ["Funnel and ☰ show right away", "Card swipes stop at the list's ends", "Set name next to Rulings", "Sections open upward, no jumping", "☰ in tags mode lists your tags"],
     nl: ["Trechter en ☰ meteen zichtbaar", "Vegen stopt aan het eind van de lijst", "Setnaam naast Rulings", "Secties klappen open naar boven", "☰ in tags-modus toont je tags"] },
@@ -21093,6 +21094,7 @@ function wireDecklistInteractions(d){
   document.querySelectorAll('.cat-head').forEach(h=>{
     h.addEventListener('click', ()=>{
       const key = h.dataset.cat;
+      if(key === 'tag:Untagged') state._utAuto = false;   // 2.40: your choice stands
       const opening = !!state.collapsed[key];
       const find = ()=>{
         try{ return document.querySelector('.cat-head[data-cat="' + CSS.escape(key) + '"]'); }
@@ -21168,7 +21170,18 @@ function dlTagModeToggle(d){
     state._sortPrev = state.sortMode;
     state.sortMode = 'tags';
     state._tagBtn = true;
-    try{ if(d.scryTags !== false) ensureDeckOtags(d); }catch(e){}
+    // 2.40: Untagged starts folded -- open only when it holds a nonland card
+    // (lands without a tag are expected; a spell without one wants a look).
+    // Once the Scryfall tags arrive the choice is made again, unless you
+    // opened or closed it yourself in the meantime.
+    const utFold = ()=>!(d.cards || []).some(c=>c && !getCardTags(d, c.name).length && isNonlandFront(c));
+    state.collapsed['tag:Untagged'] = utFold();
+    state._utAuto = true;
+    try{ if(d.scryTags !== false) Promise.resolve(ensureDeckOtags(d)).then(()=>{
+      if(!state._utAuto || !state._tagBtn || state.sortMode !== 'tags' || state.activeDeckId !== d.id) return;
+      const want = utFold();
+      if(state.collapsed['tag:Untagged'] !== want){ state.collapsed['tag:Untagged'] = want; if(state.screen === 'decklist') refreshDecklistBox(d); }
+    }); }catch(e){}
     toast(nl ? 'Gegroepeerd op tags. Tik op een kaart voor zijn tags.' : 'Grouped by tags. Tap a card for its tags.');
   }
   if(state.builderTab !== 'list'){ state.builderTab = 'list'; state.dlPanel = null; try{ renderBuilderBody(d); syncTabsUI(); }catch(e){} }
@@ -36217,7 +36230,7 @@ function shareAppText(lang){
   // ?v=<version>: every release is a link WhatsApp has never seen, so it
   // fetches the preview card (og-image.png) fresh instead of reusing an old
   // cached one -- shares within one version still reuse the good card.
-  const S = DECKHAND_SITE, site = S + '?v=' + APP_VERSION, apk = S + 'Deckhand.apk';
+  const S = DECKHAND_SITE, site = S + '?v=' + APP_VERSION, apk = S + 'Deckhand.apk?v=' + APK_LATEST;   // 2.40: never a cached older app
   if(lang === 'nl') return `Deckhand — de complete Magic: The Gathering-app. Gratis, zonder reclame.
 ${site}
 
