@@ -1180,6 +1180,12 @@ body:has(#proxyPick) #printOverlay{z-index:220 !important;}   /* the printings o
 .px-sec[hidden]{display:none;}
 .px-sec-body{display:flex;flex-direction:column-reverse;gap:6px;}
 .px-sec-h{font-size:13px;font-weight:700;color:var(--ink-text);margin:6px 2px 0;}
+/* 2.49: the headings fold their group away */
+button.px-sec-h{display:block;width:100%;box-sizing:border-box;margin:6px 0 0;text-align:left;background:none;border:none;border-bottom:1.5px solid var(--line);padding:6px 2px;cursor:pointer;font-family:inherit;}
+.px-row.px-clone{cursor:default;opacity:.85;}
+@media (hover:hover){ button.px-sec-h:hover{color:var(--brass);} }
+.px-sec.px-shut > .px-sec-body, .px-sec.px-shut > .px-out-sub{display:none !important;}
+.px-sec > .px-out-sub{margin:0 2px 4px;}
 html.desk .px-grid .px-sec-body{display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:14px;}
 html.desk .px-grid .px-sec-h{font-size:15px;}
 .px-out-sub{font-size:12px;color:var(--sub-text);margin:-3px 0 6px;}
@@ -9463,23 +9469,19 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.48';
+const APP_VERSION = '2.49';
 const CHANGELOG_NOTES = {
   en: [
-    "PC: card opens as popup everywhere",
-    "PC: deck tools show their names",
-    "PC: Change printing slides down",
-    "PC: tidier card popup",
-    "PC: bars sit right under the menu",
-    "Deck card price matches everywhere"
+    "Print: own section for collection cards",
+    "Print: fold sections in and out",
+    "Folder setting: uses your collection",
+    "Basic lands are always at hand"
   ],
   nl: [
-    "PC: kaart opent overal als popup",
-    "PC: decktools tonen hun naam",
-    "PC: Change printing schuift omlaag",
-    "PC: nettere kaart-popup",
-    "PC: balken direct onder het menu",
-    "Kaartprijs in deck overal gelijk"
+    "Printen: eigen kopje collectiekaarten",
+    "Printen: kopjes inklapbaar",
+    "Mapinstelling: gebruikt je collectie",
+    "Basislanden zijn altijd beschikbaar"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9489,6 +9491,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-08';
 const CHANGELOG_HISTORY = [
+  { v: '2.48', d: '2026-12-08',
+    en: ["PC: card opens as popup everywhere", "PC: deck tools show their names", "PC: Change printing slides down", "PC: tidier card popup", "PC: bars sit right under the menu", "Deck card price matches everywhere"],
+    nl: ["PC: kaart opent overal als popup", "PC: decktools tonen hun naam", "PC: Change printing schuift omlaag", "PC: nettere kaart-popup", "PC: balken direct onder het menu", "Kaartprijs in deck overal gelijk"] },
   { v: '2.47', d: '2026-12-08',
     en: ["Add results keep their own place", "Deck returns to where you left it", "+ on Stats/Deck Log opens decklist"],
     nl: ["Toevoegresultaten houden eigen plek", "Deck komt terug waar je was", "+ op Stats/Decklog opent decklijst"] },
@@ -14354,8 +14359,56 @@ function openFmtFolderMenu(fmt, anchorEl){
     {label:mIco('edit') + trS('Rename'), fn:()=>openInAppPrompt(nl ? 'Map hernoemen' : 'Rename folder', nl ? 'Mapnaam (leeg = standaard)' : 'Folder name (empty = default)', cur.name || fmtLabelOf(fmt), (v)=>{ v = String(v || '').trim(); put('name', v && v !== fmtLabelOf(fmt) ? v : ''); })},
     {label: mIco('image') + (nl ? 'Icoon wijzigen' : 'Change icon'), fn:()=>openFolderIconPicker({ icon: cur.icon || '', _fmt: fmt }, (ic)=>put('icon', ic))},
     {label:mIco('folderPlus') + trS('New subfolder'), fn:()=>openNewFolderPrompt(fmtFolderId(fmt))},
-    {label:mIco('library') + (nl ? 'Formatregels' : 'Format rules'), fn:()=>openFmtRulesSheet(fmt)}
+    {label:mIco('library') + (nl ? 'Formatregels' : 'Format rules'), fn:()=>openFmtRulesSheet(fmt)},
+    {label:mIco('settings') + (nl ? 'Map-instellingen' : 'Folder settings'), fn:()=>openFolderSettings('fmt', fmt)}   // 2.49
   ]);
+}
+/* 2.49: a folder's settings -- for now one switch: do the decks in it (and in
+   its subfolders) hold their cards from your collection? The proxy sheet then
+   counts those copies as taken; decks elsewhere leave them free. */
+function openFolderSettings(kind, id){
+  const nl = appLang() === 'nl';
+  const isF = kind === 'fmt';
+  const f = isF ? null : (state.folders || []).find(x=>x.id === id);
+  if(!isF && !f) return;
+  const name = isF ? ((fmtFolderPrefs()[id] || {}).name || fmtLabelOf(id)) : f.name;
+  const on = isF ? !!(fmtFolderPrefs()[id] || {}).useColl : !!f.useColl;
+  let el = document.getElementById('folderSetSheet');
+  if(!el){ el = document.createElement('div'); el.className = 'deckpick-scrim'; el.id = 'folderSetSheet'; }
+  brSheetOpen(el, 'folderSetSheet');
+  el.style.alignItems = 'center';
+  el.innerHTML = `<div class="deckpick" style="border-radius:16px;margin:auto;max-width:440px;">
+    <h4>${escapeHtml(name)}</h4>
+    <label class="fs-row" style="display:flex;align-items:center;gap:12px;margin:6px 0 4px;cursor:pointer;">
+      <span style="flex:1;min-width:0;"><b style="display:block;font-size:15px;color:var(--ink-text);">${nl ? 'Gebruikt je collectie' : 'Uses your collection'}</b><small style="display:block;margin-top:3px;font-size:12.5px;color:var(--sub-text);">${nl ? 'Decks in deze map (en submappen) houden hun kaarten uit je collectie bezet. Bij het printen tellen die kaarten dan niet als vrij.' : 'Decks in this folder (and its subfolders) hold their cards from your collection. When you print proxies, those cards don\'t count as spare.'}</small></span>
+      <span class="toggle-switch"><input type="checkbox" id="fsUseColl" ${on ? 'checked' : ''}><span class="track"></span><span class="knob"></span></span>
+    </label>
+    <button class="dp-cancel" id="fsClose" style="margin:10px 0 0;">${nl ? 'Sluiten' : 'Close'}</button>
+  </div>`;
+  el.querySelector('#fsUseColl').addEventListener('change', (e)=>{
+    const v = !!e.target.checked;
+    if(isF){ const o = fmtFolderPrefs(); o[id] = Object.assign({}, o[id] || {}); if(v) o[id].useColl = true; else delete o[id].useColl; saveFmtFolderPrefs(o); }
+    else { if(v) f.useColl = true; else delete f.useColl; saveFolders(); }
+  });
+  const close = ()=>brSheetClose('folderSetSheet');
+  el.querySelector('#fsClose').addEventListener('click', close);
+  el.addEventListener('click', e=>{ if(e.target === el) close(); });
+}
+/* 2.49: does this deck hold its cards from the collection? Yes when its own
+   folder, a folder above it, or its format folder has the switch on. */
+function deckUsesCollection(o){
+  if(!o) return false;
+  const fp = fmtFolderPrefs();
+  let cur = o.folderId || null, guard = 0;
+  if(!cur) return !!(fp[deckFormat(o)] || {}).useColl;
+  while(cur && guard++ < 50){
+    if(isFmtFolder(cur)) return !!(fp[fmtOfFolder(cur)] || {}).useColl;
+    const f = (state.folders || []).find(x=>x.id === cur);
+    if(!f) return false;
+    if(f.useColl) return true;
+    cur = f.parentId || null;
+  }
+  return false;
 }
 function openFmtRulesSheet(fmt){
   let el = document.getElementById('fmtRulesSheet');
@@ -14382,6 +14435,7 @@ function openFolderMenu(id, anchorEl){
     {label:mIco('edit') + trS('Rename'), fn:()=>openInAppPrompt('Rename folder','Folder name',f.name,(v)=>{ if(v&&v.trim()){ f.name=v.trim(); saveFolders(); render(); } })},
     {label: mIco('image') + (appLang() === 'nl' ? 'Icoon wijzigen' : 'Change icon'), fn:()=>openFolderIconPicker(f)},
     {label:mIco('folderPlus') + trS('New subfolder'), fn:()=>openNewFolderPrompt(f.id)},
+    {label:mIco('settings') + (appLang() === 'nl' ? 'Map-instellingen' : 'Folder settings'), fn:()=>openFolderSettings('user', f.id)},   // 2.49
     {label:mIco('trash') + trS('Delete folder'), danger:true, fn:()=>{ openModal('deleteFolder', {folderId:f.id}); }}
   ]);
 }
@@ -28068,7 +28122,9 @@ function openProxySheet(d){
   // 2.6: how many copies you own, and how many your OTHER decks already hold
   const ownQ = new Map(), elsewhere = new Map();
   (state.collection.items || []).forEach(it=>{ if(it && it.name) ownQ.set(it.name, (ownQ.get(it.name) || 0) + (+it.qty || 1)); });
-  (state.decksIndex || []).forEach(o=>{ if(!o || o.id === d.id) return; deckLeaders(o).concat(o.cards || []).forEach(c=>{ if(c && c.name) elsewhere.set(c.name, (elsewhere.get(c.name) || 0) + 1); }); });
+  // 2.49: only decks in a folder that "uses your collection" hold copies
+  (state.decksIndex || []).forEach(o=>{ if(!o || o.id === d.id || !deckUsesCollection(o)) return; deckLeaders(o).concat(o.cards || []).forEach(c=>{ if(c && c.name) elsewhere.set(c.name, (elsewhere.get(c.name) || 0) + 1); }); });
+  const isBasic = (c)=>{ const tl = String((c && c.type_line) || ''); return /\bBasic\b/.test(tl) && /\bLand\b/.test(tl); };   // 2.49: always at hand
   const groups = new Map();
   deckLeaders(d).concat(d.cards || []).forEach(c=>{
     if(!c || !c.name) return;
@@ -28102,7 +28158,7 @@ function openProxySheet(d){
     // free copies: owned, minus your other decks, minus this deck's own older
     // (not printed) copies -- those come out of your collection, not the printer
     const kept = Math.max(0, g.qty - fresh - g.before);
-    const free = g.tok ? 0 : Math.max(0, (ownQ.get(g.key) || 0) - (elsewhere.get(g.key) || 0) - kept);
+    const free = g.tok ? 0 : isBasic(g.card) ? Infinity : Math.max(0, (ownQ.get(g.key) || 0) - (elsewhere.get(g.key) || 0) - kept);
     g.coll = Math.min(fresh, free);
     g.pnd = fresh - g.coll;
   });
@@ -28139,11 +28195,11 @@ function openProxySheet(d){
       ? `<button type="button" class="ghost-btn" data-pxq="toggle" id="pxAll"></button><button type="button" class="ghost-btn" data-pxq="unowned">${T('Zonder collectie', 'Skip owned')}</button>`
       : `<button type="button" class="ghost-btn" data-pxq="all">${T('Alles', 'All')}</button><button type="button" class="ghost-btn" data-pxq="unowned">${T('Zonder collectie', 'Skip owned')}</button><button type="button" class="ghost-btn" data-pxq="none">${T('Niets', 'None')}</button>`}</div>
     <div class="px-list">
-      <div class="px-sec" data-sec="on"><div class="px-sec-body"></div><div class="px-sec-h"></div></div>
-      <div class="px-sec" data-sec="off"><div class="px-sec-body"></div><div class="px-sec-h"></div></div>
+      <div class="px-sec" data-sec="coll"><div class="px-sec-body"></div><div class="px-out-sub">${T('Die heb je nog vrij. Leg ze in je deck, dan hoef je ze niet te printen. Klik er een aan om hem toch te printen.', 'You have these spare. Put them in your deck, no need to print. Click one to print it anyway.')}</div><button type="button" class="px-sec-h"></button></div>
+      <div class="px-sec" data-sec="on"><div class="px-sec-body"></div><button type="button" class="px-sec-h"></button></div>
+      <div class="px-sec" data-sec="off"><div class="px-sec-body"></div><button type="button" class="px-sec-h"></button></div>
     </div>
     <div class="px-rows" hidden>${list.map((g, i)=>`<label class="px-row${g.on ? ' on' : ''}" data-pxi="${i}"${desk ? ` title="${T('Rechtermuisknop: andere printing', 'Right click: change printing')}"` : ''}><input type="checkbox" data-px="${i}" ${g.on ? 'checked' : ''}><img src="${cardImageMed(g.card)}" alt="" loading="lazy">${desk ? '<span class="sel-check">\u2713</span>' : ''}<span class="px-nm">${escapeHtml(g.card.name)}<b class="px-q"></b></span>${g.isNew && g.pnd > 0 ? `<small class="px-new">${T('Nieuw', 'New')}</small>` : g.coll > 0 ? `<small>${T('Uit je collectie', 'From your collection')}</small>` : (hist && g.before ? `<small>${T('Al geprint', 'Printed')}</small>` : g.owned ? `<small>${T('In je collectie', 'In your collection')}</small>` : g.tok ? `<small>Token</small>` : '')}</label>`).join('')}</div>
-    <div class="px-out px-coll" hidden><div class="px-out-h"></div><div class="px-out-sub">${T('Die heb je nog vrij: ze zitten niet in een ander deck. Leg ze in je deck, dan hoef je ze niet te printen.', 'You have these spare: no other deck uses them. Put them in your deck, no need to print.')}</div><div class="px-out-list"></div></div>
     ${outHtml}
     <div class="bc-head"><div><b>${T('Welke kaarten printen?', 'Which cards to print?')}</b><span>${hist
       ? T(`Sinds je vorige print (${when}): ${nNew} nieuw, ${nOut} eruit.`, `Since your last print (${when}): ${nNew} new, ${nOut} out.`)
@@ -28156,26 +28212,46 @@ function openProxySheet(d){
   // 2.6: two groups -- the cards to print (gold ring) and the rest of the
   // deck -- each in the deck's order; a tap moves a card across
   const rows = Array.from(el.querySelectorAll('.px-rows > .px-row'));
-  const secOn = el.querySelector('.px-sec[data-sec="on"]'), secOff = el.querySelector('.px-sec[data-sec="off"]');
+  const secOn = el.querySelector('.px-sec[data-sec="on"]'), secOff = el.querySelector('.px-sec[data-sec="off"]'), secColl = el.querySelector('.px-sec[data-sec="coll"]');
+  // 2.49: three groups, each with its own heading that folds it away --
+  // from your collection, to print, the rest of the deck
+  const shut = state._pxShut || (state._pxShut = new Set());
+  [secColl, secOn, secOff].forEach(sec=>{
+    sec.classList.toggle('px-shut', shut.has(sec.dataset.sec));
+    sec.querySelector('.px-sec-h').addEventListener('click', (e)=>{
+      e.preventDefault();
+      const k = sec.dataset.sec;
+      if(shut.has(k)) shut.delete(k); else shut.add(k);
+      sec.classList.toggle('px-shut', shut.has(k));
+      place();
+    });
+  });
   const place = ()=>{
-    let nOn = 0, nOff = 0;
+    let nOn = 0, nOff = 0, nColl = 0;
+    secColl.querySelectorAll('.px-clone').forEach(x=>x.remove());
     list.forEach((g, i)=>{
       const row = rows[i]; if(!row) return;
-      (g.on ? secOn : secOff).querySelector('.px-sec-body').appendChild(row);
-      const q = g.on ? printQty(g) : g.qty;
+      const fromColl = !g.on && g.coll > 0;
+      (g.on ? secOn : fromColl ? secColl : secOff).querySelector('.px-sec-body').appendChild(row);
+      const q = g.on ? printQty(g) : fromColl ? g.coll : g.qty;
       row.querySelector('.px-q').textContent = q > 1 ? ` \u00d7${q}` : '';
-      if(g.on) nOn += printQty(g); else nOff += g.qty;
+      if(g.on) nOn += printQty(g); else if(fromColl) nColl += g.coll; else nOff += g.qty;
+      // printed in part: the copies your collection gives show there as well
+      if(g.on && g.coll > 0 && g.pnd > 0){
+        const cl = row.cloneNode(true);
+        cl.classList.add('px-clone'); cl.classList.remove('on'); cl.removeAttribute('data-pxi');
+        cl.querySelector('input')?.remove();
+        cl.querySelector('.px-q').textContent = g.coll > 1 ? ` \u00d7${g.coll}` : '';
+        cl.addEventListener('click', (e)=>e.preventDefault());
+        secColl.querySelector('.px-sec-body').appendChild(cl);
+        nColl += g.coll;
+      }
     });
-    secOn.hidden = !nOn; secOff.hidden = !nOff;
-    secOn.querySelector('.px-sec-h').textContent = T(`Te printen (${nOn})`, `To print (${nOn})`);
-    secOff.querySelector('.px-sec-h').textContent = T(`Rest van het deck (${nOff})`, `Rest of the deck (${nOff})`);
-    // the copies your collection gives -- unless you print that card anyway
-    const coll = list.filter(g=>g.coll > 0 && !(g.on && g.pnd === 0));
-    const box = el.querySelector('.px-coll');
-    box.hidden = !coll.length;
-    const nColl = coll.reduce((n, g)=>n + g.coll, 0);
-    box.querySelector('.px-out-h').textContent = T(`Pak uit je collectie (${nColl})`, `Take from your collection (${nColl})`);
-    box.querySelector('.px-out-list').innerHTML = coll.map(g=>`<div class="px-out-row"><img src="${escapeHtml(cardImageMed(g.card) || '')}" alt="" loading="lazy"><span class="px-nm">${escapeHtml(g.card.name)}${g.coll > 1 ? ` <b>\u00d7${g.coll}</b>` : ''}</span></div>`).join('');
+    secOn.hidden = !nOn; secOff.hidden = !nOff; secColl.hidden = !nColl;
+    const arrow = (sec)=>shut.has(sec.dataset.sec) ? '\u25B8 ' : '\u25BE ';
+    secColl.querySelector('.px-sec-h').textContent = arrow(secColl) + T(`Pak uit je collectie (${nColl})`, `Take from your collection (${nColl})`);
+    secOn.querySelector('.px-sec-h').textContent = arrow(secOn) + T(`Te printen (${nOn})`, `To print (${nOn})`);
+    secOff.querySelector('.px-sec-h').textContent = arrow(secOff) + T(`Rest van het deck (${nOff})`, `Rest of the deck (${nOff})`);
   };
   const paint = ()=>{
     place();
