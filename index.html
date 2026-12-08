@@ -9494,15 +9494,13 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.52';
+const APP_VERSION = '2.53';
 const CHANGELOG_NOTES = {
   en: [
-    "PC print: totals beside each heading",
-    "PC print: price on each card"
+    "Proxies: thin cut lines between cards"
   ],
   nl: [
-    "Pc printen: totaal bij elk kopje",
-    "Pc printen: prijs per kaart"
+    "Proxies: snijlijnen tussen de kaarten"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9512,6 +9510,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-08';
 const CHANGELOG_HISTORY = [
+  { v: '2.52', d: '2026-12-08',
+    en: ["PC print: totals beside each heading", "PC print: price on each card"],
+    nl: ["Pc printen: totaal bij elk kopje", "Pc printen: prijs per kaart"] },
   { v: '2.51', d: '2026-12-08',
     en: ["PC: right-click the sides to go back"],
     nl: ["PC: rechtsklik naast de app = terug"] },
@@ -28448,8 +28449,20 @@ function printProxyImages(d, imgs){
   const w = window.open('', '_blank');
   if(!w){ toast('Allow pop-ups to print proxies.'); return; }
   const cell = (x)=>{ const it = typeof x === 'string' ? { u: x, fill: '#000' } : x; return `<div class="px"${it.fill ? ` style="background:${it.fill}"` : ''}><img src="${it.u}"></div>`; };
-  w.document.write(`<html><head><title>${escapeHtml(d.name)} — proxies</title><style>@page{size:A4;margin:8mm;}*{margin:0;padding:0;}html,body{-webkit-print-color-adjust:exact;print-color-adjust:exact;}body{display:flex;flex-wrap:wrap;align-content:flex-start;}.px{width:63mm;height:88mm;display:block;page-break-inside:avoid;break-inside:avoid;overflow:hidden;}.px img{width:100%;height:100%;object-fit:cover;display:block;border-radius:3.2mm;}
-</style></head><body>${imgs.map(cell).join('')}<script>window.onload=()=>setTimeout(()=>window.print(),400);<\/script></body></html>`);
+  // 2.53: nine cards a page, edge to edge, with hair-thin cut lines on the
+  // card edges between them -- two down between the columns, two across
+  // between the rows (only as far as there are cards on both sides)
+  const pages = [];
+  for(let k = 0; k < imgs.length; k += 9) pages.push(imgs.slice(k, k + 9));
+  const page = (p, last)=>{
+    const n = p.length, rows = Math.ceil(n / 3);
+    let lines = '';
+    [1, 2].forEach(c=>{ const h = [0, 1, 2].filter(r=>r * 3 + c < n).length; if(h) lines += `<i class="cl v" style="left:${63 * c}mm;height:${88 * h}mm"></i>`; });
+    for(let r = 1; r < rows; r++){ const wd = Math.min(3, n - r * 3); lines += `<i class="cl h" style="top:${88 * r}mm;width:${63 * wd}mm"></i>`; }
+    return `<div class="pg${last ? ' last' : ''}">${p.map(cell).join('')}${lines}</div>`;
+  };
+  w.document.write(`<html><head><title>${escapeHtml(d.name)} — proxies</title><style>@page{size:A4;margin:8mm;}*{margin:0;padding:0;}html,body{-webkit-print-color-adjust:exact;print-color-adjust:exact;}.pg{position:relative;width:189mm;display:flex;flex-wrap:wrap;align-content:flex-start;break-after:page;page-break-after:always;}.pg.last{break-after:auto;page-break-after:auto;}.px{width:63mm;height:88mm;display:block;page-break-inside:avoid;break-inside:avoid;overflow:hidden;}.px img{width:100%;height:100%;object-fit:cover;display:block;border-radius:3.2mm;}.cl{position:absolute;display:block;background:#8a8a8a;z-index:2;}.cl.v{top:0;width:0.15mm;margin-left:-0.075mm;}.cl.h{left:0;height:0.15mm;margin-top:-0.075mm;}
+</style></head><body>${pages.map((p, k)=>page(p, k === pages.length - 1)).join('')}<script>window.onload=()=>setTimeout(()=>window.print(),400);<\/script></body></html>`);
   w.document.close();
 }
 /* ── Bracket estimate ─ the WotC power brackets, approximated from local
