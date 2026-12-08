@@ -5252,7 +5252,7 @@ document.addEventListener('click', async (e)=>{
   const host = btn.closest('.dfc-flip-box') && btn.closest('.dfc-flip-box').parentElement;
   const img = dfcImgOf(host);
   if(!img) return;
-  if(btn.classList.contains('card-rot')){ cardRotToggle(btn, img); return; }   // 1.66
+  if(btn.classList.contains('card-rot')){ cardRotToggle(btn, img); rotRemember(btn); return; }   // 1.66; 2.44 remembered
   // Meld halves fetch their COMPLETE meld result on first flip.
   if(btn.dataset.meld && !btn.dataset.back){
     if(btn.dataset.loading) return;
@@ -5316,6 +5316,52 @@ function cardRotToggle(btn, img){
   img.style.transform = on ? `rotate(${deg}deg) scale(${sc.toFixed(3)})` : '';
   btn.classList.toggle('flipped', on);
 }
+/* 2.44: how far a sideways card is turned (by name), as _dfcBack does for
+   two-faced cards: turned on a tile, it opens turned on the card page, in
+   the full view and on every other tile of it -- the same half of a room. */
+const _rotMem = new Map();
+function rotStep(btn){ return btn.dataset.split === '1' ? (+btn.dataset.half || 0) : (btn.classList.contains('flipped') ? 1 : 0); }
+function rotRemember(btn){
+  const k = btn.dataset.rk; if(!k) return;
+  const st = rotStep(btn);
+  if(st) _rotMem.set(k, btn.dataset.split === '1' ? st : (_rotMem.get(k) || 1)); else _rotMem.delete(k);
+  document.querySelectorAll('.card-rot[data-rk]').forEach(b=>{ if(b !== btn && b.dataset.rk === k) rotApply(b, 0); });
+}
+/* turns a button's card to the remembered step at once, without the glide;
+   a card not laid out yet waits for its first frame or its picture */
+function rotApply(btn, tries){
+  const k = btn.dataset.rk;
+  const want = k ? (_rotMem.get(k) || 0) : 0;
+  const split = btn.dataset.split === '1';
+  const goal = split ? want : (want ? 1 : 0);
+  if(rotStep(btn) === goal || !btn.isConnected) return;
+  const host = btn.closest('.dfc-flip-box') && btn.closest('.dfc-flip-box').parentElement;
+  const img = dfcImgOf(host);
+  if(!img) return;
+  if(!img.offsetWidth){
+    if((tries || 0) < 20){
+      if(!img.complete) img.addEventListener('load', ()=>rotApply(btn, (tries || 0) + 1), { once: true });
+      else requestAnimationFrame(()=>rotApply(btn, (tries || 0) + 1));
+    }
+    return;
+  }
+  let guard = 0;
+  while(rotStep(btn) !== goal && guard++ < 3){ if(split) cardHalvesStep(btn, img); else cardRotToggle(btn, img); }
+  img.style.transition = 'none';
+  void img.offsetWidth;
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{ if(img.style.transition === 'none') img.style.transition = ''; }));
+  if(split && goal === 0) img.style.clipPath = '';
+}
+try{
+  new MutationObserver((muts)=>{
+    if(!_rotMem.size) return;
+    for(const m of muts) for(const n of m.addedNodes){
+      if(n.nodeType !== 1) continue;
+      const btns = n.matches && n.matches('.card-rot[data-rk]') ? [n] : (n.querySelectorAll ? n.querySelectorAll('.card-rot[data-rk]') : []);
+      btns.forEach(b=>{ if(_rotMem.has(b.dataset.rk)) rotApply(b, 0); });
+    }
+  }).observe(document.documentElement, { childList: true, subtree: true });
+}catch(e){}
 /* Which two-faced cards are turned over right now (by card id). */
 const _dfcBack = new Set();
 /* 1.123: the picture a flip button belongs to -- in the card row that is the
@@ -5353,7 +5399,7 @@ function showCardPreview(card, src){
   if(!d){
     showPreview(src, card && card.border_color === 'white');
     const r = cardSideRot(card);
-    if(r && state.preview){ state.preview.rot = r; renderPreview(); }   // 1.66
+    if(r && state.preview){ state.preview.rot = r; state.preview.rk = card.name || ''; renderPreview(); }   // 1.66; 2.44 its name
     return;
   }
   const big = (u)=>String(u).replace('/normal/', '/large/');
@@ -8024,7 +8070,7 @@ const CARD_ROT_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none
 function cardRotHtml(c){
   const r = cardSideRot(c);
   const sp = String(c.layout || '') === 'split' && Math.abs(r) === 90;   // 2.22: two halves -- one at a time, card-sized
-  return r ? `<span class="dfc-flip-box"><button class="dfc-flip card-rot" title="${appLang() === 'nl' ? 'Draai de kaart' : 'Turn the card'}" data-rot="${r}"${sp ? ' data-split="1"' : ''}>${CARD_ROT_SVG}</button></span>` : '';
+  return r ? `<span class="dfc-flip-box"><button class="dfc-flip card-rot" title="${appLang() === 'nl' ? 'Draai de kaart' : 'Turn the card'}" data-rot="${r}"${sp ? ' data-split="1"' : ''} data-rk="${escapeHtml(c.name || '')}">${CARD_ROT_SVG}</button></span>` : '';
 }
 function dfcFlipHtml(c){
   const d = dfcBackFace(c);
@@ -8130,34 +8176,13 @@ function docListen(key, type, fn, capture){
   const PANEL = '#colAdvBox, #spAdvBox, .adv-panel';
   const MS = 200;
   const shown = (el)=>!el.hidden && el.style.display !== 'none';
+  // 2.44: the filter panels left this one for dhLeave below (every way
+  // they close, also a redrawn page); the dialogs stay here
   new MutationObserver((muts)=>{
     if(reduce()) return;
     muts.forEach(m=>{
-      if(m.type === 'attributes'){
-        const el = m.target;
-        if(el._dhGhost || !el.matches || !el.matches(PANEL) || !el.isConnected) return;
-        const now = shown(el);
-        const was = !!el._dhWas; el._dhWas = now;
-        if(now || !was) return;
-        // just hidden: a copy plays the exit where it stood; the panel itself is already gone
-        const g = el.cloneNode(true);
-        g._dhGhost = true; g.hidden = false; g.style.display = ''; g.classList.add('dh-out');
-        g.setAttribute('aria-hidden', 'true');
-        el.after(g);
-        setTimeout(()=>{ if(g.isConnected) g.remove(); }, MS);
-        return;
-      }
-      m.addedNodes.forEach(n=>{ if(n.nodeType === 1 && !n._dhGhost){ if(n.matches && n.matches(PANEL)) n._dhWas = shown(n); n.querySelectorAll && n.querySelectorAll('#colAdvBox, #spAdvBox').forEach(x=>{ x._dhWas = shown(x); }); } });
       m.removedNodes.forEach(n=>{
         if(n.nodeType !== 1 || n._dhGhost) return;
-        // the search filter, emptied out of its slot
-        if(m.target && m.target.id === 'advSlot' && m.target.isConnected && n.matches && n.matches('.adv-panel')){
-          if(m.target.querySelector('.adv-panel')) return;
-          n._dhGhost = true; n.classList.add('dh-out');
-          m.target.appendChild(n);
-          setTimeout(()=>{ if(n.isConnected) n.remove(); }, MS);
-          return;
-        }
         // a dialog
         if(n.id === 'modalRoot' && m.target === document.body && n.querySelector('.modal-backdrop')){
           n._dhGhost = true; n.id = 'modalRootGhost'; n.classList.add('dh-out');
@@ -8167,8 +8192,114 @@ function docListen(key, type, fn, capture){
         }
       });
     });
-  }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['style', 'hidden'] });
+  }).observe(document.documentElement, { subtree: true, childList: true });
 })();
+/* 2.44: what slides or pops in also slides or pops OUT -- whichever way it
+   closes (its button, Search, a tap beside it, back, a redrawn page). At
+   every tap, key and back press the open panels are copied as they stand;
+   when one is gone a moment later, its copy plays the way out where it
+   stood, and then goes. */
+const DH_LEAVE = [
+  { sel: 'html:not(.desk) .app > main > :is(.adv-panel, #colAdvBox, #spAdvBox), html:not(.desk) .app > main > #advSlot > .adv-panel', out: 'side' },
+  { sel: 'html.desk .app > main > :is(.adv-panel, #colAdvBox, #spAdvBox), html.desk .app > main > #advSlot > .adv-panel', out: 'fade' },
+  { sel: 'html:not(.desk) #dlPanelBox:is(.dl-cover, .dl-popup)', out: 'sink' },
+  { sel: 'html.desk #dlPanelBox:is(.dl-cover, .dl-popup)', out: 'fade' },
+  { sel: 'html:not(.desk) #recoOverlay.rf-open #recoChipsSlot, html:not(.desk) .app > main.bs-filt-open > .browse-selects', out: 'sink' },
+  { sel: '.menu-pop, #fabMenu, .tile-menu, .otag-pop:not([hidden]), .cselect-panel, .name-suggest, #bindersPop, .xt-tiles .xt-body:not([hidden])', out: 'pop' }
+];
+const DH_KF = {
+  side: { kf: [{ transform: 'none', opacity: 1 }, { transform: 'translateX(100%)', opacity: 0.4 }], ms: 260, ease: 'cubic-bezier(.7,0,.8,.3)' },
+  sink: { kf: [{ transform: 'none', opacity: 1 }, { transform: 'translateY(28px)', opacity: 0 }], ms: 230, ease: 'cubic-bezier(.6,0,.8,.4)' },
+  fade: { kf: [{ opacity: 1 }, { opacity: 0 }], ms: 200, ease: 'ease-in' },
+  pop:  { kf: [{ transform: 'none', opacity: 1 }, { transform: 'translateY(6px) scale(0.98)', opacity: 0 }], ms: 160, ease: 'ease-in' }
+};
+const DH_BOX = ['background-color', 'background-image', 'border-top', 'border-right', 'border-bottom', 'border-left', 'border-radius', 'box-shadow', 'padding', 'display', 'flex-direction', 'flex-wrap', 'align-items', 'justify-content', 'gap', 'overflow-x', 'overflow-y', 'box-sizing', 'color', 'font-size', 'font-family', 'backdrop-filter', '-webkit-backdrop-filter'];
+let _dhSnap = [];
+function dhShown(el, sel){
+  try{ return el.isConnected && el.matches(sel) && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden'; }catch(e){ return false; }
+}
+function dhKey(el){ return el.id ? '#' + el.id : String(el.className || el.tagName); }
+function dhSnapshot(){
+  _dhSnap = [];
+  if(!motionOk()) return;
+  const seen = [];
+  DH_LEAVE.forEach(w=>{
+    let list = [];
+    try{ list = Array.from(document.querySelectorAll(w.sel)); }catch(e){}
+    list.forEach(el=>{
+      if(el._dhGhost || seen.includes(el) || !dhShown(el, w.sel)) return;
+      const r = el.getBoundingClientRect();
+      if(r.width < 4 || r.height < 4 || r.bottom < 0 || r.top > window.innerHeight) return;
+      const cs = getComputedStyle(el), box = {};
+      DH_BOX.forEach(p=>{ box[p] = cs.getPropertyValue(p); });
+      const z = cs.zIndex;
+      const c = el.cloneNode(true);
+      // what was typed, ticked and chosen shows in the copy as well
+      const a = el.querySelectorAll('input, textarea, select'), b = c.querySelectorAll('input, textarea, select');
+      a.forEach((x, i)=>{ const y = b[i]; if(!y) return; try{ if(x.type === 'checkbox' || x.type === 'radio') y.checked = x.checked; else y.value = x.value; }catch(e){} });
+      // a bar stuck to the panel's foot stays where it stuck (its place can
+      // hang on the cursor being in a field, which the copy no longer has)
+      const oa = el.querySelectorAll('*'), ca = c.querySelectorAll('*');
+      oa.forEach((x, i)=>{ const xs = getComputedStyle(x); if(xs.position !== 'sticky' || !ca[i]) return; ['top', 'bottom', 'left', 'right'].forEach(q=>ca[i].style.setProperty(q, xs.getPropertyValue(q), 'important')); });
+      c.querySelectorAll('[id]').forEach(x=>x.removeAttribute('id'));
+      seen.push(el);
+      _dhSnap.push({ el, w, key: dhKey(el), c, r, box, z: (z && z !== 'auto') ? z : '60', st: el.scrollTop });
+    });
+  });
+}
+function dhPlace(g, r){
+  // where it stood on the screen, whatever box holds it
+  const set = (x, y)=>{ g.style.setProperty('left', x + 'px', 'important'); g.style.setProperty('top', y + 'px', 'important'); };
+  set(r.left, r.top);
+  const got = g.getBoundingClientRect();
+  if(Math.abs(got.left - r.left) > 0.5 || Math.abs(got.top - r.top) > 0.5) set(r.left + (r.left - got.left), r.top + (r.top - got.top));
+}
+function dhGhost(sn){
+  const g = sn.c;
+  g._dhGhost = true;
+  g.removeAttribute('hidden');
+  g.setAttribute('aria-hidden', 'true');
+  g.inert = true;
+  g.classList.add('dh-ghost');
+  Object.keys(sn.box).forEach(p=>{ if(sn.box[p]) g.style.setProperty(p, sn.box[p], 'important'); });
+  const fix = { position: 'fixed', right: 'auto', bottom: 'auto', margin: '0', width: sn.r.width + 'px', height: sn.r.height + 'px', 'max-height': 'none', 'min-height': '0', 'max-width': 'none', 'min-width': '0', transform: 'none', translate: 'none', scale: 'none', animation: 'none', transition: 'none', 'pointer-events': 'none', 'z-index': String(sn.z) };
+  Object.keys(fix).forEach(p=>g.style.setProperty(p, fix[p], 'important'));
+  document.body.appendChild(g);
+  dhPlace(g, sn.r);
+  if(sn.st) g.scrollTop = sn.st;
+  const k = DH_KF[sn.w.out] || DH_KF.fade;
+  let done = false;
+  const bye = ()=>{ if(done) return; done = true; if(g.isConnected) g.remove(); };
+  try{ g.style.removeProperty('transform'); g.style.removeProperty('translate'); g.style.removeProperty('scale'); const an = g.animate(k.kf, { duration: k.ms, easing: k.ease, fill: 'forwards' }); an.onfinish = bye; }catch(e){}
+  setTimeout(bye, k.ms + 120);
+}
+function dhCheck(){
+  if(!_dhSnap.length) return;
+  const keep = [], gone = [];
+  _dhSnap.forEach(sn=>{
+    if(dhShown(sn.el, sn.w.sel)){ keep.push(sn); return; }
+    // drawn anew and still open: no way out to play
+    let again = null;
+    try{ again = Array.from(document.querySelectorAll(sn.w.sel)).find(x=>!x._dhGhost && dhKey(x) === sn.key && dhShown(x, sn.w.sel)); }catch(e){}
+    if(!again) gone.push(sn);
+  });
+  // a list inside a panel that closes leaves inside the panel's own copy
+  gone.forEach(sn=>{ if(!gone.some(o=>o !== sn && o.el.contains(sn.el))) dhGhost(sn); });
+  _dhSnap = keep;
+}
+(function(){
+  if(!window.MutationObserver) return;
+  window.addEventListener('pointerdown', dhSnapshot, true);
+  window.addEventListener('keydown', dhSnapshot, true);
+  window.addEventListener('popstate', dhSnapshot);   // runs before the app's own back handling
+  new MutationObserver(()=>{ if(_dhSnap.length) dhCheck(); }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
+})();
+/* 2.44: an opening slides in the same way */
+function dhEnter(el, how){
+  if(!el || !motionOk()) return;
+  const kf = how === 'rise' ? [{ transform: 'translateY(28px)', opacity: 0 }, { transform: 'none', opacity: 1 }] : [{ opacity: 0 }, { opacity: 1 }];
+  try{ el.animate(kf, { duration: how === 'rise' ? 260 : 200, easing: 'cubic-bezier(.2,.8,.2,1)' }); }catch(e){}
+}
 /* 1.80: how many icons ride over a search field's right end */
 const _SB_ICONS = '.in-chev, #srSortBtn, #tradeBtn, #tradeHistBtn';
 function fitSearchIcons(){
@@ -9290,13 +9421,15 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.43';
+const APP_VERSION = '2.44';
 const CHANGELOG_NOTES = {
   en: [
-    "Removing a tag keeps your place"
+    "Panels and bars close smoothly",
+    "Turned cards open turned too"
   ],
   nl: [
-    "Tag weghalen houdt je plek vast"
+    "Panelen en balken sluiten soepel",
+    "Gedraaide kaart opent ook gedraaid"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9306,6 +9439,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-08';
 const CHANGELOG_HISTORY = [
+  { v: '2.43', d: '2026-12-08',
+    en: ["Removing a tag keeps your place"],
+    nl: ["Tag weghalen houdt je plek vast"] },
   { v: '2.42', d: '2026-12-08',
     en: ["Find in deck opens its filter at once", "× closes the add and find bars"],
     nl: ["Zoek in deck opent meteen het filter", "× sluit de toevoeg- en zoekbalk"] },
@@ -16794,7 +16930,7 @@ function deckMeterHtml(d){
       <button class="dk-tool${state.dlSearchOpen ? ' active' : ''}" id="dockSearchBtn" title="${trS('Search deck')}">${ICONS.search}</button>
       <button class="dk-tool" id="dockInspire" title="Inspiration">${ICONS.spark}</button>
       <button class="dk-tool ${state.dlPanel==='bulk'?'active':''}" data-panel="bulk" title="Bulk Edit">${ICONS.bulk}</button>`;
-    return `<div class="deck-dock dk-desk" id="deckMeterRow">
+    return `<div class="deck-dock dk-desk" id="deckMeterRow" data-dm="${dockMode(d)}">
     <div class="dk-mid"><div class="dk-types">${dockTypeCounts(d)}</div>
       ${state.dlSearchOpen
         ? `<div class="dk-add dk-find" style="--nb:1"><input id="dockSearchInput" class="dock-search" type="text" enterkeyhint="search" placeholder="${trS('Find in deck…')}" value="${escapeHtml(state.dlSearchQ||'')}" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="in-chev dk-filt${(state.dlPanel==='dsearch' || dlFilterSet()) ? ' on' : ''}" id="dockFilterChev" title="${trS('Advanced filter')}" aria-label="${trS('Advanced filter')}">${funnelSvg()}</button></div>`
@@ -16808,7 +16944,7 @@ function deckMeterHtml(d){
   // 1.107 phone: while the bar is a find or add field, the ⋯ and the › step
   // aside -- the field gets the room; the loupe / + closes it again
   const dkField = state.dlAddOpen || state.dlSearchOpen;
-  return `<div class="deck-dock" id="deckMeterRow">
+  return `<div class="deck-dock" id="deckMeterRow" data-dm="${dockMode(d)}">
     <button class="icon-btn" id="menuBtn" title="${trS('Menu')}"${dkField ? ' hidden' : ''}>${ICONS.dots}</button>
     <div class="dk-mid">${mid}</div>
     ${state.menuOpen ? menuPopHtml() : ''}
@@ -20641,6 +20777,7 @@ function toggleDlPanel(d, panelKey){
       pBox.innerHTML = dlPanelHtml(d);
       document.querySelectorAll('[data-panel]').forEach(x=>x.classList.toggle('active', x.dataset.panel===state.dlPanel || (x.dataset.panel==='impexp' && ieFam(state.dlPanel))));
       wireDlPanel(d);
+      if(state.dlPanel && !wasOpen) dhEnter(pBox, isDesk() ? 'fade' : 'rise');   // 2.44
       // The panel ELEMENT anchors the view: scrollIntoView with a
       // scroll-margin that clears the dock stack — immune to whichever
       // scroller the page uses, retried past the keyboard's animation.
@@ -21589,13 +21726,63 @@ function dlSelApply(d, mode){
   scheduleSave(d);
   render();
 }
+/* 2.44: the bar under the deck changes over smoothly -- the old row sinks
+   away while the new one rises in its place */
+function dockMode(d){
+  const sel = state._dlSel && state._dlSel.size;
+  return [state.dockSet || 0, sel ? (sel === 1 && state._dlSelTags ? 'tagbox' : 'sel') : '', state.dlAddOpen ? 'add' : '', state.dlSearchOpen ? 'find' : ''].join('|');
+}
+let _dockSwap = null;
+function dockSwap(nr, oldRow, mr, cont){
+  if(!nr || !nr.parentNode) return;
+  const g = oldRow;
+  const t = cont ? performance.now() - cont.at : 0;
+  if(cont){
+    if(cont.gone) return;
+    nr.after(g); dhPlace(g, mr);
+  } else {
+  _dockSwap = { at: performance.now(), g, mr };
+  g._dhGhost = true;
+  g.removeAttribute('id');
+  g.querySelectorAll('[id]').forEach(x=>x.removeAttribute('id'));
+  g.querySelectorAll('.menu-pop').forEach(x=>x.remove());
+  g.setAttribute('aria-hidden', 'true'); g.inert = true;
+  g.classList.add('dh-ghost');
+  // only its buttons and field: the bar itself stays, under the new row
+  const fix = { position: 'fixed', margin: '0', width: mr.width + 'px', height: mr.height + 'px', 'pointer-events': 'none', 'z-index': '41', right: 'auto', bottom: 'auto', background: 'none', 'border-color': 'transparent', 'box-shadow': 'none', transform: 'none', 'backdrop-filter': 'none' };
+  Object.keys(fix).forEach(p=>g.style.setProperty(p, fix[p], 'important'));
+  nr.after(g);
+  dhPlace(g, mr);
+  const sw = _dockSwap;
+  const bye = ()=>{ sw.gone = true; if(g.isConnected) g.remove(); };
+  try{ g.animate([{ opacity: 1, translate: '0 0' }, { opacity: 0, translate: '0 10px' }], { duration: 170, easing: 'ease-in', fill: 'forwards' }).onfinish = bye; }catch(e){}
+  setTimeout(bye, 300);
+  }
+  // the new row's own buttons and field rise in (the middle box has no box
+  // of its own on the phone: its children are the row's)
+  const kids = [];
+  Array.from(nr.children).forEach(ch=>{ if(ch.classList.contains('dk-mid')) kids.push(...ch.children); else kids.push(ch); });
+  kids.forEach(ch=>{
+    if(ch.hidden || ch.classList.contains('menu-pop')) return;
+    try{ ch.animate([{ opacity: 0, translate: '0 10px' }, { opacity: 1, translate: '0 0' }], { duration: 230, delay: 40 - t, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' }); }catch(e){}
+  });
+}
 function updateDeckMeter(d){
   const row = document.getElementById('deckMeterRow');
   // 1.100 phone: while the add field is in use the bar stays as it is -- a
   // redraw would take the keyboard away between two cards
   const keep = (!isDesk() && state.dlAddOpen && row && document.activeElement && document.activeElement.id === 'dkAddQ')
     || (!isDesk() && state._dlSelTags && state._dlSel && state._dlSel.size === 1 && !!document.getElementById('dkTagBox'));   // 1.138: the tag field stays put
-  if(row && !keep){ row.outerHTML = deckMeterHtml(d); wireMeterRow(d); }
+  if(row && !keep){
+    const mode = dockMode(d);
+    const mr = row.getBoundingClientRect();
+    const swap = row.dataset.dm != null && row.dataset.dm !== mode && !isDesk() && motionOk() && mr.width > 0 && mr.top < window.innerHeight;
+    const live = _dockSwap && performance.now() - _dockSwap.at < 300 && !swap ? _dockSwap : null;
+    row.outerHTML = deckMeterHtml(d); wireMeterRow(d);
+    // (the old row, now out of the page, is what sinks away)
+    if(swap) dockSwap(document.getElementById('deckMeterRow'), row, mr);
+    else if(live) dockSwap(document.getElementById('deckMeterRow'), live.g, live.mr, live);   // drawn again mid-way: the change carries on
+  }
   refreshLegality(d);
 }
 function refreshLegality(d){
@@ -40435,7 +40622,7 @@ function renderPreview(){
     // data-front carries the card id too, so the remembered face applies here.
     el.innerHTML = `<div class="card-preview-backdrop" id="pbd" style="touch-action:none;"><span class="pv-card" style="transform-origin:center center;will-change:transform;"><img class="${state.preview.wb?'wb-card':''}" src="${fl.front}"><span class="dfc-flip-box"><button class="dfc-flip" title="Flip to the other face" data-front="${escapeHtml(fl.front)}" data-back="${escapeHtml(fl.back)}"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 5V2L7 6l5 4V7c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 13c0-4.42-3.58-8-8-8zm-5.3 2.74L5.24 6.28A7.93 7.93 0 0 0 4 13c0 4.42 3.58 8 8 8v3l5-4-5-4v3c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8z"/></svg></button></span></span></div>`;
   } else if(state.preview.rot){
-    el.innerHTML = `<div class="card-preview-backdrop" id="pbd" style="touch-action:none;"><span class="pv-card" style="transform-origin:center center;will-change:transform;"><img class="${state.preview.wb?'wb-card':''}" src="${state.preview.src}"><span class="dfc-flip-box"><button class="dfc-flip card-rot" title="${appLang() === 'nl' ? 'Draai de kaart' : 'Turn the card'}" data-rot="${state.preview.rot}">${CARD_ROT_SVG}</button></span></span></div>`;
+    el.innerHTML = `<div class="card-preview-backdrop" id="pbd" style="touch-action:none;"><span class="pv-card" style="transform-origin:center center;will-change:transform;"><img class="${state.preview.wb?'wb-card':''}" src="${state.preview.src}"><span class="dfc-flip-box"><button class="dfc-flip card-rot" title="${appLang() === 'nl' ? 'Draai de kaart' : 'Turn the card'}" data-rot="${state.preview.rot}" data-rk="${escapeHtml(state.preview.rk || '')}">${CARD_ROT_SVG}</button></span></span></div>`;
   } else
   el.innerHTML = `<div class="card-preview-backdrop" id="pbd" style="touch-action:none;"><img class="${state.preview.wb?'wb-card':''}" src="${state.preview.src}" style="transform-origin:center center;will-change:transform;"></div>`;
   _wirePreviewZoom(document.getElementById('pbd'));
