@@ -718,6 +718,8 @@ html:not(.desk) .brand-banner .compass svg{width:calc(var(--nb) * 0.57);height:c
    then its NAME, with the golden stripe closing it off underneath — flex
    order moves the header without touching any markup. */
 .detail-sec{display:flex;flex-direction:column;}
+.detail-h:has(> .dh-set){display:flex;align-items:baseline;gap:10px;}
+.detail-h > .dh-set{margin-left:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:'Inter',sans-serif;text-transform:none;letter-spacing:0;font-size:12px;}
 .detail-h{order:99;font-family:'Cinzel',serif;color:var(--brass);font-size:12.5px;text-transform:uppercase;letter-spacing:0.7px;margin:10px 0 0;padding-bottom:5px;border-bottom:2px solid var(--line);}
 .oracle-face{background:var(--panel);border:2px solid var(--line);border-radius:8px;padding:12px;margin-bottom:8px;}
 .oracle-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;}
@@ -9282,23 +9284,21 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.37';
+const APP_VERSION = '2.38';
 const CHANGELOG_NOTES = {
   en: [
-    "Adding from Inspiration stays put",
-    "Inspiration keeps results on return",
-    "+ on commander recommendations",
-    "Filter + jump bar at the foot there too",
-    "Filters close once applied",
-    "Back to earlier Similar stays bottom-up"
+    "Funnel and ☰ show right away",
+    "Card swipes stop at the list's ends",
+    "Set name next to Rulings",
+    "Sections open upward, no jumping",
+    "☰ in tags mode lists your tags"
   ],
   nl: [
-    "Toevoegen vanuit Inspiratie: blijf daar",
-    "Inspiratie onthoudt je resultaten",
-    "+ bij commander-aanbevelingen",
-    "Filter- en springbalk daar ook onderaan",
-    "Filters sluiten na een keuze",
-    "Terug naar Similar blijft bottom-up"
+    "Trechter en ☰ meteen zichtbaar",
+    "Vegen stopt aan het eind van de lijst",
+    "Setnaam naast Rulings",
+    "Secties klappen open naar boven",
+    "☰ in tags-modus toont je tags"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9308,6 +9308,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-08';
 const CHANGELOG_HISTORY = [
+  { v: '2.37', d: '2026-12-08',
+    en: ["Adding from Inspiration stays put", "Inspiration keeps results on return", "+ on commander recommendations", "Filter + jump bar at the foot there too", "Filters close once applied", "Back to earlier Similar stays bottom-up"],
+    nl: ["Toevoegen vanuit Inspiratie: blijf daar", "Inspiratie onthoudt je resultaten", "+ bij commander-aanbevelingen", "Filter- en springbalk daar ook onderaan", "Filters sluiten na een keuze", "Terug naar Similar blijft bottom-up"] },
   { v: '2.36', d: '2026-12-08',
     en: ["Jump to type lands at its bottom"],
     nl: ["Spring naar type: naar de onderkant"] },
@@ -18357,11 +18360,12 @@ function _renderSpoilerBodyCore(loaded, failed){
   // 2.14: fold or open a set; its bar keeps its place on screen
   box.querySelectorAll('.sp-shelf[data-spfold]').forEach(sh=>sh.addEventListener('click', ()=>{
     const k = sh.dataset.spfold, g = sh.parentElement;
-    const before = sh.getBoundingClientRect().top;
+    const before = sh.getBoundingClientRect().top, foot0 = g.getBoundingClientRect().bottom;
     const on = !g.classList.contains('collapsed');
     g.classList.toggle('collapsed', on); sh.classList.toggle('collapsed', on);
     if(on) spFold[k] = true; else delete spFold[k];
-    const shift = sh.getBoundingClientRect().top - before;
+    if(!on && !isDesk()){ foldKeepFoot(g, foot0); return; }   // 2.38: opens upward from its foot
+    const shift = natTop(sh) - before;   // 2.38: its own place, not a stuck one
     if(Math.abs(shift) > 0.5) window.scrollBy(0, shift);
   }));
   // Pin the foot once per visit - streamed repaints rely on the scroll
@@ -20909,6 +20913,29 @@ function scrollParentOf(el){
   }
   return document.scrollingElement || document.documentElement;
 }
+/* 2.38: where an element sits in the page itself. A sticky bar that is
+   stuck under the page bar reports the stuck spot -- measuring that sent an
+   opened section to a random part of it. Static for one measurement. */
+function natTop(el){
+  try{
+    if(getComputedStyle(el).position !== 'sticky') return el.getBoundingClientRect().top;
+    const o = el.style.getPropertyValue('position'), pr = el.style.getPropertyPriority('position');
+    el.style.setProperty('position', 'static', 'important');
+    const t = el.getBoundingClientRect().top;
+    if(o) el.style.setProperty('position', o, pr); else el.style.removeProperty('position');
+    return t;
+  }catch(e){ try{ return el.getBoundingClientRect().top; }catch(err){ return 0; } }
+}
+/* 2.38 phone: a section opens UPWARD -- its cards read bottom-up, the
+   first ones at its foot, so the foot stays where the folded bar ended and
+   the cards rise above it; the bar climbs away and rides under the page bar */
+function foldKeepFoot(g, foot0){
+  try{
+    if(!g || foot0 == null || isDesk()) return;
+    const sh = g.getBoundingClientRect().bottom - foot0;
+    if(Math.abs(sh) > 0.5) window.scrollBy(0, sh);
+  }catch(e){}
+}
 function keepAnchored(anchorEl, redraw, findAgain){
   let before = 0;
   try{ before = anchorEl.getBoundingClientRect().top; }catch(e){}
@@ -20922,7 +20949,7 @@ function keepAnchored(anchorEl, redraw, findAgain){
   // while the pages that scroll as a whole behaved.
   const sc = scrollParentOf(again);
   if(!sc) return;
-  const shift = again.getBoundingClientRect().top - before;
+  const shift = natTop(again) - before;   // 2.38: its own place, not a stuck one
   if(Math.abs(shift) > 0.5) sc.scrollTop += shift;
 }
 function refreshDecklistBox(d){
@@ -21062,15 +21089,25 @@ function wireDecklistInteractions(d){
   document.querySelectorAll('.cat-head').forEach(h=>{
     h.addEventListener('click', ()=>{
       const key = h.dataset.cat;
-      // The heading you tapped keeps its exact place on screen; the section
-      // opens around it, upward, instead of the page jumping to the top.
+      const opening = !!state.collapsed[key];
+      const find = ()=>{
+        try{ return document.querySelector('.cat-head[data-cat="' + CSS.escape(key) + '"]'); }
+        catch(e){ return null; }
+      };
+      if(opening && !isDesk()){   // 2.38: opens upward from its foot
+        const foot0 = h.parentElement ? h.parentElement.getBoundingClientRect().bottom : null;
+        state.collapsed[key] = false;
+        refreshDecklistBox(d);
+        const nh = find();
+        foldKeepFoot(nh && nh.parentElement, foot0);
+        return;
+      }
+      // The heading you tapped keeps its exact place on screen (folding, and
+      // on the PC); the section closes under it.
       keepAnchored(h, ()=>{
         state.collapsed[key] = !state.collapsed[key];
         refreshDecklistBox(d);
-      }, ()=>{
-        try{ return document.querySelector('.cat-head[data-cat="' + CSS.escape(key) + '"]'); }
-        catch(e){ return null; }
-      });
+      }, find);
     });
   });
   // LONG-PRESS a card = start multi-select; short taps then toggle more.
@@ -21703,7 +21740,7 @@ function wireMeterRow(d){
       // The menu mirrors the page: the deck reads bottom-up, so the list
       // flips — Creatures at the menu's foot, Maybeboard at its head.
       items.reverse();
-      const extra = tally.filter(x=>!used.has(x.k)).map(x=>({ label: TN[x.k], html: row(DOCK_TYPE_ICONS[x.k], TN[x.k], x.n, true), fn: ()=>{} }));
+      const extra = state.sortMode === 'tags' ? [] : tally.filter(x=>!used.has(x.k)).map(x=>({ label: TN[x.k], html: row(DOCK_TYPE_ICONS[x.k], TN[x.k], x.n, true), fn: ()=>{} }));
       items.unshift(...extra.reverse());
       items.forEach(it=>{ if(it.html) it.label = it.html; });
       if(items.length) openTileMenu(document.getElementById('dlCatJump') || anchor, items);
@@ -22077,7 +22114,7 @@ function renderCardSheet(d, card, loc, idx){
       <div id="csTagBox"></div>
       <div class="detail-sec sel-text"><div class="detail-h">Oracle Text</div><div id="sheetOracle" data-cardname="${escapeHtml(card.name||'')}">${oracleBlockHtml(card)}</div></div>
       <div class="detail-sec"><div class="detail-h">Legality</div>${legalityBlockHtml(card)}</div>
-      <div class="detail-sec sel-text"><div class="detail-h">Rulings</div><div id="csRulings"><div class="status"><div class="spinner"></div>Loading rulings…</div></div></div>
+      <div class="detail-sec sel-text"><div class="detail-h">Rulings${rulSetHtml(card)}</div><div id="csRulings"><div class="status"><div class="spinner"></div>Loading rulings…</div></div></div>
       <div class="sheet-foot-spacer" aria-hidden="true"></div>
     </main>
   </div>`);
@@ -22423,6 +22460,12 @@ const _rulingsCache = new Map();   // rulings_uri → rendered HTML, capped smal
 function rulingsHtmlFrom(rulings){
   if(!rulings.length) return `<div class="empty-note" style="padding:10px 0;">No rulings have been published for this card.</div>`;
   return rulings.map(r=>`<div class="ruling"><div class="ruling-date">${escapeHtml(r.published_at||'')}</div><div class="ruling-text">${escapeHtml(r.comment||'')}</div></div>`).join('');
+}
+/* 2.38: the printing's set, on the Rulings bar itself */
+function rulSetHtml(card){
+  const f = card || {};
+  const sn = f.set_name || (f.set ? String(f.set).toUpperCase() : '');
+  return sn ? `<span class="dh-set">${escapeHtml(sn)}</span>` : '';
 }
 async function loadRulings(card){
   const gen = _cardSheetGen;
@@ -26192,12 +26235,41 @@ function sweepSwipeClips(){
   });
 }
 setInterval(()=>{ try{ if(document.querySelector('body > .swipe-clip')) sweepSwipeClips(); }catch(e){} }, 1000);
+/* 2.38: a card opened from a page of SECTIONS (Inspiration, Played with,
+   the spoilers' sets ...) swipes within its own section only, in the order
+   on screen -- its first and last card are ends, as in a decklist */
+let _tapGrid = null, _tapGridAt = 0;
+document.addEventListener('click', (e)=>{
+  _tapGrid = (e.target && e.target.closest) ? e.target.closest('.sr-grid, .sc-grid') : null;
+  _tapGridAt = Date.now();
+}, true);
+function sectionPool(pool, card){
+  const g = _tapGrid;
+  _tapGrid = null;
+  if(!g || !g.isConnected || Date.now() - _tapGridAt > 1500 || !card) return null;
+  const sec = g.closest('.edh-sec, .sp-group');
+  if(!sec) return null;
+  const scope = sec.closest('.overlay') || sec.closest('main') || document;
+  if(scope.querySelectorAll(sec.classList.contains('edh-sec') ? '.edh-sec' : '.sp-group').length < 2) return null;
+  const names = Array.from(g.querySelectorAll(':scope > [data-name], :scope > [data-spn], :scope > [data-scn]')).map(t=>{
+    if(t.dataset.name != null){ try{ return decodeURIComponent(t.dataset.name); }catch(e){ return t.dataset.name; } }
+    return t.dataset.spn != null ? t.dataset.spn : t.dataset.scn;
+  });
+  if(!names.includes(card.name)) return null;
+  const by = new Map(); pool.forEach(c=>{ if(c && c.name && !by.has(c.name)) by.set(c.name, c); });
+  const out = names.map(n=>by.get(n)).filter(Boolean);
+  return out.length ? out : null;
+}
 function openCardInfo(card, opts){
   if(opts && opts._replace && ccDefer(()=>openCardInfo(card, opts))) return;   // 1.118
   if(opts && opts._replace && !cardPageOpen()) return;   // 2.4: closed meanwhile -- no ghost page
   if(!(opts && opts._replace) && zoomTake(card)) return;   // 1.28 desk: a click shows the card big
   _cardSheetGen++;   // this render owns csPrice/csRulings from here on
   opts = opts || {};
+  if(!opts._replace && Array.isArray(opts.pool) && opts.pool.length > 1){   // 2.38
+    const sp = sectionPool(opts.pool, card);
+    if(sp) opts = Object.assign({}, opts, { pool: sp, poolIdx: sp.findIndex(x=>x.name === card.name) });
+  }
   // A remembered printing upgrades the sheet to that exact printing — art,
   // set line, and price all agree. The original shows while it loads; the
   // sheet re-renders in place when the preferred one arrives.
@@ -26303,7 +26375,7 @@ function openCardInfo(card, opts){
       <div id="ciTagBox"></div>
       <div class="detail-sec sel-text"><div class="detail-h">Oracle Text</div><div id="sheetOracle" data-cardname="${escapeHtml(card.name||'')}">${oracleBlockHtml(card)}</div></div>
       <div class="detail-sec"><div class="detail-h">Legality</div>${legalityBlockHtml(card)}</div>
-      <div class="detail-sec sel-text"><div class="detail-h">Rulings</div><div id="csRulings"><div class="status"><div class="spinner"></div>Loading rulings…</div></div></div>
+      <div class="detail-sec sel-text"><div class="detail-h">Rulings${rulSetHtml(card)}</div><div id="csRulings"><div class="status"><div class="spinner"></div>Loading rulings…</div></div></div>
       <div class="sheet-foot-spacer" aria-hidden="true"></div>
     </main>
   </div>`);
@@ -29905,7 +29977,7 @@ function labelJumps(){
       const lineY = sc ? sc.getBoundingClientRect().bottom : window.innerHeight - (_stickB > 0 ? _stickB : 0);
       labs.forEach(L=>{
         const r = L.getBoundingClientRect();
-        if(!r.height || r.bottom > lineY + 1.5 || r.top < 0) return;
+        if(!r.height || r.bottom > lineY + 3 || r.top < 0) return;   // 2.38: room for a phone's fractional pixels
         const k = atFoot ? -r.bottom : r.top;
         if(k < bestT){ bestT = k; best = L; }
       });
@@ -29941,7 +30013,7 @@ function placeJumpOnLabels(){
     let best = null;
     scope.querySelectorAll('.edh-sec > .section-label').forEach(L=>{
       const r = L.getBoundingClientRect();
-      if(!r.height || r.bottom > lineY + 1.5 || r.top < 0) return;
+      if(!r.height || r.bottom > lineY + 3 || r.top < 0) return;
       if(!best || r.bottom > best.bottom) best = r;
     });
     if(!best) return;
@@ -29957,6 +30029,11 @@ function placeJumpOnLabels(){
   window.addEventListener('resize', tick);
   document.addEventListener('scroll', tick, { capture: true, passive: true });
   try{ new MutationObserver(tick).observe(document.documentElement, { childList: true, subtree: true }); }catch(e){}
+  // 2.38: pictures and fonts arriving move the bars without a scroll or a
+  // new element -- measure again then too
+  document.addEventListener('load', (e)=>{ if(e.target && e.target.tagName === 'IMG') tick(); }, true);
+  try{ document.fonts && document.fonts.ready.then(tick); }catch(e){}
+  [300, 1000, 2500].forEach(ms=>setTimeout(tick, ms));
 }
 function placeInspJump(){
   const row = document.querySelector('.app > main .edh-jump-row.insp-jump');
