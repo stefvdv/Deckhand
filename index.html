@@ -9508,13 +9508,15 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.61';
+const APP_VERSION = '2.62';
 const CHANGELOG_NOTES = {
   en: [
-    "Sharing the app needs permission"
+    "Every share needs the maker's OK",
+    "Maker's own phone shares freely"
   ],
   nl: [
-    "App delen vraagt eerst toestemming"
+    "Elke keer delen vraagt toestemming",
+    "Toestel van de maker deelt vrij"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9524,6 +9526,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-09';
 const CHANGELOG_HISTORY = [
+  { v: '2.61', d: '2026-12-09',
+    en: ["Sharing the app needs permission"],
+    nl: ["App delen vraagt eerst toestemming"] },
   { v: '2.60', d: '2026-12-09',
     en: ["Tap the bracket to set it yourself", "Bracket: note your reasoning"],
     nl: ["Tik op bracket om zelf in te stellen", "Bracket: schrijf je redenering op"] },
@@ -37163,7 +37168,7 @@ function aboutHtml(){
     ['Kaartgegevens worden gedownload', 'de kaartendatabase en prijzen komen eens per dag of week van de Deckhand-site en blijven op je telefoon staan. Zoek je iets wat er niet in staat, dan vraagt de app het rechtstreeks aan Scryfall of EDHREC; die zien dat er een vraag komt, maar niet van wie.'],
     ['Meldingen zonder account', 'de Android-app kijkt zelf op je telefoon of er spoilers of updates zijn. Er wordt niets over jou opgeslagen om je een melding te kunnen sturen.'],
     ['Feedback', 'wat je via Over Deckhand stuurt, gaat via de Deckhand-site (Netlify) als e-mail naar de maker, met je appversie en telefoontype. Je e-mailadres alleen als je het zelf invult.'],
-    ['De app delen', 'delen vraagt eerst toestemming van de maker. De naam die je daarvoor invult en een willekeurig toestelnummer gaan via de Deckhand-site (Netlify) als e-mail naar de maker en blijven daar bewaard, zodat de toestemming blijft gelden.'],
+    ['De app delen', 'elke keer delen vraagt eerst toestemming van de maker. Je naam, voor wie het is (als je dat invult) en een willekeurig toestelnummer gaan via de Deckhand-site (Netlify) als e-mail naar de maker en blijven daar bewaard.'],
     ['De AI-judge', 'je vraag gaat met de officiële regels en de tekst van de kaarten die je tagt via de Deckhand-site naar een AI-dienst: Claude van Anthropic, met Google Gemini en Groq als reserve. Zonder naam of account: alleen een willekeurig toestelnummer, om de 20 vragen per dag te tellen. Google mag wat via zijn gratis laag binnenkomt gebruiken om zijn diensten te verbeteren; er gaat niets mee dat naar jou wijst. Voor een antwoord is dus internet nodig.'],
     ['AI-hulp bij lands', 'vraag je de AI om lands, dan gaan de kaartnamen, kaartteksten en cijfers van dat deck via de Deckhand-site naar dezelfde AI-dienst. Je deck zelf wordt daar niet bewaard, alleen het antwoord, zodat hetzelfde deck de volgende keer niets kost. Ook hier alleen het toestelnummer, om de 10 analyses per dag te tellen.'],
     ['Wis je de app, dan is alles weg', 'app-gegevens wissen, de app verwijderen of je telefoon resetten haalt alles mee. Daarom de back-up in Extra\u2019s: één bestand met alles, dat je in je eigen cloud zet en op elk toestel terugzet.'],
@@ -37174,7 +37179,7 @@ function aboutHtml(){
     ['Card data is downloaded', 'the card database and prices come from the Deckhand site once a day or week and stay on your phone. Look up something that is not in it and the app asks Scryfall or EDHREC directly; they see a request arrive, not who sent it.'],
     ['Notifications without an account', 'the Android app checks for spoilers and updates on your phone itself. Nothing about you is stored to be able to notify you.'],
     ['Feedback', 'what you send from About Deckhand goes through the Deckhand site (Netlify) as an email to the maker, with your app version and phone type. Your email address only if you fill it in.'],
-    ['Sharing the app', 'sharing first asks the maker for permission. The name you fill in for that and a random device number go through the Deckhand site (Netlify) as an e-mail to the maker and are kept there, so the permission keeps holding.'],
+    ['Sharing the app', 'every share first asks the maker for permission. Your name, who it is for (if you fill that in) and a random device number go through the Deckhand site (Netlify) as an e-mail to the maker and are kept there.'],
     ['The AI judge', 'your question goes, with the official rules and the text of the cards you tag, through the Deckhand site to an AI service: Claude by Anthropic, with Google Gemini and Groq as the reserve. No name, no account: only a random device number, to count the 20 questions a day. Google may use what comes in through its free tier to improve its services; nothing that points to you goes along. So an answer needs an internet connection.'],
     ['AI help with lands', 'when you ask the AI for lands, the card names, card texts and numbers of that deck go through the Deckhand site to the same AI service. Your deck itself is not kept there, only the answer, so the same deck costs nothing next time. Here too only the device number, to count the 10 analyses a day.'],
     ['Clear the app and it is all gone', 'clearing app data, uninstalling or resetting your phone takes everything with it. That is why there is the backup in Extras: one file with everything, kept in your own cloud and restored on any device.'],
@@ -38181,11 +38186,12 @@ function wireSettingsPage(){
   document.getElementById('deletedDecksBtn')?.addEventListener('click', (e)=>{ e.stopPropagation(); openDeckVersions(null); });
   document.getElementById('shareAppRow')?.addEventListener('click', ()=>shareAppGuarded());
 }
-/* 2.61: sharing the app needs Stef's permission per device. The first tap
-   asks for it (with a name); Stef gets a mail with allow / refuse. A device
-   that was allowed shares at once (offline too); each share checks again in
-   the background, so permission taken back holds from the next tap. */
-const SHARE_OK_KEY = LS_PREFIX + 'shareOk';
+/* 2.62: sharing the app needs the maker's yes EVERY time -- one yes, one
+   share -- so it stays known how many people get the app. The maker's own
+   devices are exempt: "I'm the maker" + the code from the Netlify variable
+   SHARE_OWNER_KEY marks this device once, after which it shares at once. */
+const SHARE_OWNER_LS = LS_PREFIX + 'shareOwner';
+const SHARE_NAME_LS = LS_PREFIX + 'shareName';
 async function shareGateCall(body){
   const ctl = ('AbortController' in window) ? new AbortController() : null;
   const t = setTimeout(()=>{ try{ ctl && ctl.abort(); }catch(e){} }, 8000);
@@ -38195,39 +38201,65 @@ async function shareGateCall(body){
   }catch(e){ return null; }
   finally{ clearTimeout(t); }
 }
+function shareIsOwner(){ try{ return localStorage.getItem(SHARE_OWNER_LS) === '1'; }catch(e){ return false; } }
 let _shareBusy = false;
 async function shareAppGuarded(){
+  if(shareIsOwner()) return shareAppNow();   // the maker's own device
   if(_shareBusy) return;
   const NL = appLang() === 'nl', T = (a, b)=>NL ? a : b;
-  const dev = judgeDevice();
-  let cached = false; try{ cached = localStorage.getItem(SHARE_OK_KEY) === '1'; }catch(e){}
-  if(cached){
-    // allowed before: share at once (the share sheet needs the fresh tap),
-    // and check in the background whether that still holds next time
-    shareGateCall({ action: 'status', device: dev }).then(r=>{ if(r && r.ok && r.status !== 'ok'){ try{ localStorage.removeItem(SHARE_OK_KEY); }catch(e){} } });
-    return shareAppNow();
-  }
   _shareBusy = true;
-  const res = await shareGateCall({ action: 'status', device: dev });
+  const res = await shareGateCall({ action: 'claim', device: judgeDevice() });
   _shareBusy = false;
   const st = res && res.ok ? res.status : null;
+  if(st == null){ toast(T('Geen verbinding. Delen vraagt toestemming; probeer het zo nog eens.', 'No connection. Sharing needs permission; try again in a moment.')); return; }
+  if(st === 'owner'){ try{ localStorage.setItem(SHARE_OWNER_LS, '1'); }catch(e){} return shareAppNow(); }
   if(st === 'ok'){
-    try{ localStorage.setItem(SHARE_OK_KEY, '1'); }catch(e){}
-    return shareAppNow();
+    // a fresh tap opens the share sheet (Android wants one right before it)
+    openInAppConfirm(T('Goedgekeurd: je mag Deckhand één keer delen.', 'Allowed: you may share Deckhand once.'), (yes)=>{ if(yes) shareAppNow(); }, { ok: T('Delen', 'Share'), cancel: T('Later', 'Later'), must: true, icon: 'share' });
+    return;
   }
-  if(st == null){ toast(T('Geen verbinding. Delen vraagt eerst toestemming; probeer het zo nog eens.', 'No connection. Sharing needs permission first; try again in a moment.')); return; }
-  try{ localStorage.removeItem(SHARE_OK_KEY); }catch(e){}
-  if(st === 'pending'){ toast(T('Je aanvraag ligt bij de maker. Zodra die akkoord geeft, kun je delen.', 'Your request is with the maker. Once it is allowed, you can share.')); return; }
-  if(st === 'no'){ toast(T('Delen is voor dit toestel niet toegestaan.', 'Sharing is not allowed on this device.')); return; }
-  openInAppPrompt(T('Delen gaat met toestemming van de maker. Vraag het aan met je naam.', 'Sharing needs the maker\u2019s permission. Ask for it with your name.'), T('Je naam', 'Your name'), '', async (v)=>{
-    const name = String(v || '').trim();
-    if(v == null) return;
-    if(name.length < 2){ toast(T('Vul je naam in.', 'Fill in your name.')); return; }
-    const r = await shareGateCall({ action: 'request', device: dev, name, lang: NL ? 'nl' : 'en' });
-    if(r && r.ok && r.status === 'ok'){ try{ localStorage.setItem(SHARE_OK_KEY, '1'); }catch(e){} return shareAppNow(); }
-    if(r && r.ok) toast(T('Aanvraag verstuurd. Probeer het later nog eens.', 'Request sent. Try again later.'));
-    else if(r && r.error === 'busy') toast(T('Er zijn vandaag al veel aanvragen. Probeer het morgen.', 'Many requests today. Try again tomorrow.'));
-    else toast(T('Versturen lukte niet. Probeer het zo nog eens.', 'Sending failed. Try again in a moment.'));
+  if(st === 'pending'){ toast(T('Je aanvraag ligt bij de maker. Na akkoord kun je één keer delen.', 'Your request is with the maker. Once allowed, you can share once.')); return; }
+  openShareRequestSheet(st === 'no' || st === 'used' ? st : '');
+}
+function openShareRequestSheet(prev){
+  const NL = appLang() === 'nl', T = (a, b)=>NL ? a : b;
+  let name = ''; try{ name = localStorage.getItem(SHARE_NAME_LS) || ''; }catch(e){}
+  let el = document.getElementById('shareReqSheet');
+  if(!el){ el = document.createElement('div'); el.className = 'deckpick-scrim'; el.id = 'shareReqSheet'; }
+  brSheetOpen(el, 'shareReqSheet');
+  el.style.alignItems = 'center';
+  const field = 'width:100%;box-sizing:border-box;margin:0 0 10px;background:var(--ink-2);border:2px solid var(--brass-dim);border-radius:8px;color:var(--ink-text);padding:10px;font-size:16px;';
+  el.innerHTML = `<div class="deckpick" style="border-radius:16px;margin:auto;max-width:400px;">
+    <h4>${T('Deckhand delen', 'Share Deckhand')}</h4>
+    <p style="margin:2px 0 12px;font-size:13.5px;line-height:1.45;color:var(--sub-text);">${prev === 'no' ? T('Je vorige aanvraag is niet goedgekeurd. ', 'Your last request was not allowed. ') : ''}${T('Elke keer delen gaat met toestemming van de maker. Vraag het aan; na akkoord kun je één keer delen.', 'Every share needs the maker’s permission. Ask for it; once allowed, you can share once.')}</p>
+    <input id="srName" maxlength="60" autocomplete="name" placeholder="${T('Je naam', 'Your name')}" value="${escapeHtml(name)}" style="${field}">
+    <input id="srTo" maxlength="80" placeholder="${T('Met wie deel je? (optioneel)', 'Who is it for? (optional)')}" style="${field}">
+    <div style="display:flex;gap:10px;margin-top:4px;"><button class="dp-cancel" id="srCancel" style="flex:1;margin:0;">${T('Annuleren', 'Cancel')}</button><button class="primary-btn" id="srSend" style="flex:1;margin:0;">${T('Aanvragen', 'Ask')}</button></div>
+    <button type="button" id="srOwner" style="display:block;margin:12px auto 0;background:none;border:0;color:var(--sub-text);font-size:12.5px;text-decoration:underline;">${T('Ik ben de maker', 'I’m the maker')}</button>
+  </div>`;
+  const close = ()=>brSheetClose('shareReqSheet');
+  el.addEventListener('click', ev=>{ if(ev.target === el) close(); });
+  el.querySelector('#srCancel').addEventListener('click', close);
+  el.querySelector('#srSend').addEventListener('click', async ()=>{
+    const nm = el.querySelector('#srName').value.trim(), to = el.querySelector('#srTo').value.trim();
+    if(nm.length < 2){ toast(T('Vul je naam in.', 'Fill in your name.')); el.querySelector('#srName').focus(); return; }
+    try{ localStorage.setItem(SHARE_NAME_LS, nm); }catch(e){}
+    const btn = el.querySelector('#srSend'); btn.disabled = true;
+    const r = await shareGateCall({ action: 'request', device: judgeDevice(), name: nm, to, lang: NL ? 'nl' : 'en' });
+    btn.disabled = false;
+    if(r && r.ok && r.status === 'owner'){ try{ localStorage.setItem(SHARE_OWNER_LS, '1'); }catch(e){} close(); return shareAppNow(); }
+    if(r && r.ok){ close(); toast(T('Aanvraag verstuurd. Na akkoord tik je weer op Deel de app.', 'Request sent. Once allowed, tap Share the app again.')); return; }
+    toast(r && r.error === 'device-limit' ? T('Vandaag al 3 aanvragen verstuurd. Morgen weer.', 'Three requests sent today. More tomorrow.')
+      : r && r.error === 'busy' ? T('Er zijn vandaag al veel aanvragen. Probeer het morgen.', 'Many requests today. Try again tomorrow.')
+      : T('Versturen lukte niet. Probeer het zo nog eens.', 'Sending failed. Try again in a moment.'));
+  });
+  el.querySelector('#srOwner').addEventListener('click', ()=>{
+    openInAppPrompt(T('Makerscode', 'Maker code'), T('Code', 'Code'), '', async (v)=>{
+      if(v == null || !String(v).trim()) return;
+      const r = await shareGateCall({ action: 'owner', device: judgeDevice(), key: String(v).trim() });
+      if(r && r.ok && r.status === 'owner'){ try{ localStorage.setItem(SHARE_OWNER_LS, '1'); }catch(e){} close(); toast(T('Dit toestel deelt voortaan zonder aanvraag.', 'This device now shares without asking.')); return; }
+      toast(r && r.error === 'tries' ? T('Te vaak geprobeerd. Morgen weer.', 'Too many tries. Try tomorrow.') : T('Die code klopt niet.', 'That code is not right.'));
+    });
   });
 }
 async function shareAppNow(){
