@@ -2406,6 +2406,19 @@ html:not(.desk) .overlay .topbar{min-height:44px;}
 @media (hover:hover){ .menu-pop button:hover{background:var(--brass-glow);} }
 .menu-pop button.danger{color:var(--danger);}
 .menu-pop hr{border:none;border-top:2px solid var(--line);margin:2px 0;}
+/* 2.63 undo / redo: the menu's bottom row on the phone, a pair in the top bar on the PC */
+.menu-pop .m-ur{display:flex;border-top:2px solid var(--line);}
+.menu-pop .m-ur button{flex:1 1 0;width:auto;display:flex;align-items:center;justify-content:center;gap:2px;}
+.menu-pop .m-ur button + button{border-left:2px solid var(--line);}
+.menu-pop .m-ur button .ib{margin-right:5px;}
+.menu-pop .m-ur button#mRedo .ib{margin:0 0 0 5px;}
+.menu-pop .m-ur button:disabled, .cap-ur button:disabled{opacity:.38;cursor:default;}
+html.desk .menu-pop .m-ur{display:none;}
+.cap-ur{display:none;}
+html.desk .page-cap > .cap-ur{order:8;display:inline-flex !important;align-items:stretch;height:31px;box-sizing:border-box;border:2px solid var(--brass);border-radius:999px;background:var(--panel);overflow:hidden;box-shadow:0 2px 0 rgba(0,0,0,0.45), 0 3px 8px rgba(0,0,0,0.3);}
+.cap-ur button{background:none;border:none;color:var(--icon-pl, var(--main-lt));padding:0 10px;display:flex;align-items:center;cursor:pointer;}
+.cap-ur button + button{border-left:2px solid var(--brass);}
+@media (hover:hover){ .cap-ur button:not(:disabled):hover{background:var(--brass-glow);} }
 .toast{position:fixed;bottom:78px;left:50%;transform:translateX(-50%);background:var(--panel-2);border:2px solid var(--brass-dim);color:var(--ink-text);padding:9px 16px;border-radius:20px;font-size:13.5px;z-index:200;box-shadow:0 6px 18px rgba(0,0,0,0.4); opacity:0; pointer-events:none;transition:opacity 0.25s, transform 0.25s;white-space:pre-line;max-width:min(86vw,420px);text-align:left;}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(-4px);}
 .card-preview-backdrop{position:fixed;inset:0;background:rgba(0,0,0,0.82);z-index:150;display:flex;align-items:center;justify-content:center;padding:10px;}
@@ -9508,15 +9521,15 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.62';
+const APP_VERSION = '2.63';
 const CHANGELOG_NOTES = {
   en: [
-    "Every share needs the maker's OK",
-    "Maker's own phone shares freely"
+    "Undo and redo, 20 steps deep",
+    "Deck menu in a new order"
   ],
   nl: [
-    "Elke keer delen vraagt toestemming",
-    "Toestel van de maker deelt vrij"
+    "Ongedaan maken en opnieuw, 20 stappen",
+    "Deckmenu in nieuwe volgorde"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9526,6 +9539,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-09';
 const CHANGELOG_HISTORY = [
+  { v: '2.62', d: '2026-12-09',
+    en: ["Every share needs the maker's OK", "Maker's own phone shares freely"],
+    nl: ["Elke keer delen vraagt toestemming", "Toestel van de maker deelt vrij"] },
   { v: '2.61', d: '2026-12-09',
     en: ["Sharing the app needs permission"],
     nl: ["App delen vraagt eerst toestemming"] },
@@ -11008,6 +11024,7 @@ async function persistDeck(d){
   try{ syncTouchDeck(d && d.id, false); }catch(e){}
   const clean = {}; Object.keys(d).forEach(k=>{ if(k!=='_saveStatus') clean[k]=d[k]; });
   const payload = JSON.stringify(slimDeckForSave(clean));
+  try{ undoTrack(d, payload); }catch(e){}   // 2.63
   try{ if(!_syncQuiet) dvNote(d.id, d.name, d._dvWhy || 'edit', payload, (d.cards || []).length); delete d._dvWhy; }catch(e){}
   const key = LS_PREFIX+'deck:'+d.id;
   // IndexedDB first: room for as many decks as anyone builds. Once that
@@ -11120,6 +11137,103 @@ function scheduleSave(deck){
     updateSaveIndicator();
   }, 550);
 }
+/* 2.63 UNDO / REDO -- 20 steps per deck, kept for this session.
+   Every save of a deck is compared with the version before it; a change
+   made right after a tap or key press becomes one step back. Changes the
+   app makes by itself (prices, owned printings, tokens) fold into the
+   current state without a step. A step back restores the whole deck as it
+   was, so it covers every kind of edit. */
+const UNDO_MAX = 20;
+const _undo = new Map();
+let _uAct = 0;
+['pointerdown', 'keydown'].forEach(t=>document.addEventListener(t, ()=>{ _uAct = Date.now(); }, true));
+function undoSig(payload){
+  try{
+    const o = JSON.parse(payload);
+    Object.keys(o).forEach(k=>{ if(k[0] === '_' || k === 'updatedAt') delete o[k]; });
+    return JSON.stringify(o, (k, v)=>k === 'prices' ? undefined : v);
+  }catch(e){ return payload; }
+}
+function undoSnap(d){
+  const clean = {}; Object.keys(d).forEach(k=>{ if(k !== '_saveStatus') clean[k] = d[k]; });
+  return JSON.stringify(slimDeckForSave(clean));
+}
+function undoPrime(d){
+  if(!d || !d.id || _undo.has(d.id)) return;
+  const p = undoSnap(d);
+  _undo.set(d.id, { base: p, sig: undoSig(p), u: [], r: [] });
+}
+function undoTrack(d, payload){
+  if(!d || !d.id) return;
+  const st = _undo.get(d.id);
+  if(!st){ _undo.set(d.id, { base: payload, sig: undoSig(payload), u: [], r: [] }); return; }
+  const sig = undoSig(payload);
+  const quiet = d._undoQuiet || _syncQuiet; delete d._undoQuiet;
+  if(sig !== st.sig && !quiet && Date.now() - _uAct < 6000){
+    st.u.push({ b: st.base, s: st.sig }); if(st.u.length > UNDO_MAX) st.u.shift();
+    st.r.length = 0;
+  }
+  st.base = payload; st.sig = sig;
+  undoUiSync();
+}
+function undoCan(redo){
+  const st = _undo.get(state.activeDeckId);
+  return !!(st && (redo ? st.r : st.u).length);
+}
+function undoUiSync(){
+  [['mUndo', 0], ['mRedo', 1], ['capUndo', 0], ['capRedo', 1]].forEach(([id, r])=>{
+    const b = document.getElementById(id); if(b) b.disabled = !undoCan(!!r);
+  });
+}
+function undoApply(d, snap){
+  let v = null; try{ v = JSON.parse(snap); }catch(e){}
+  if(!v) return false;
+  // the restored cards keep what the open deck already knew about them
+  const full = new Map();
+  [...(d.cards || []), ...(d.maybeboard || []), d.admiral, d.partner].forEach(c=>{ if(c && c.id && !full.has(c.id)) full.set(c.id, c); });
+  const skip = new Set(SLIM_KEYS.concat(['image_uris', 'card_faces', 'legalities', 'prices']));
+  const fat = (c)=>{
+    if(!c || typeof c !== 'object') return c;
+    const f = full.get(c.id); if(!f) return c;
+    const o = {}; Object.keys(f).forEach(k=>{ if(!skip.has(k)) o[k] = f[k]; });
+    return Object.assign(o, c);
+  };
+  Object.keys(d).forEach(k=>{ if(k !== '_saveStatus') delete d[k]; });
+  Object.assign(d, v);
+  ['cards', 'maybeboard'].forEach(k=>{ if(Array.isArray(d[k])) d[k] = d[k].map(fat); });
+  if(d.admiral) d.admiral = fat(d.admiral);
+  if(d.partner) d.partner = fat(d.partner);
+  return true;
+}
+function deckUndo(redo){
+  const nl = appLang() === 'nl';
+  const d = getDeck(state.activeDeckId);
+  if(!d) return;
+  // a change still waiting to be saved is a step of its own first
+  if(saveTimers[d.id] && d._saveStatus === 'saving'){
+    clearTimeout(saveTimers[d.id]); d.updatedAt = Date.now(); persistDeck(d); d._saveStatus = 'saved';
+  }
+  undoPrime(d);
+  const st = _undo.get(d.id);
+  const from = redo ? st.r : st.u, to = redo ? st.u : st.r;
+  if(!from.length){ toast(redo ? (nl ? 'Niets om opnieuw te doen.' : 'Nothing to redo.') : (nl ? 'Niets meer om ongedaan te maken.' : 'Nothing left to undo.')); undoUiSync(); return; }
+  const e = from.pop();
+  to.push({ b: st.base, s: st.sig }); if(to.length > UNDO_MAX) to.shift();
+  if(!undoApply(d, e.b)){ undoUiSync(); return; }
+  st.base = e.b; st.sig = e.s;
+  d.updatedAt = Date.now(); d._undoQuiet = true; d._dvWhy = 'undo';
+  clearTimeout(saveTimers[d.id]);
+  persistDeck(d); d._saveStatus = 'saved';
+  state._urT = Date.now();
+  render();
+  try{ refreshCapPrice(); }catch(e2){}
+  undoUiSync();
+  toast(redo ? (nl ? 'Opnieuw gedaan.' : 'Redone.') : (nl ? 'Ongedaan gemaakt.' : 'Undone.'));
+}
+const UR_ICO = {
+  u: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
+  r: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>'
+};
 function updateSaveIndicator(){
   const el = document.getElementById('saveIndicator');
   const deck = getDeck(state.activeDeckId);
@@ -12959,6 +13073,7 @@ function navHtml(){
       return `<span id="capDeckCount" title="Tap to see the deck's legality check" style="position:absolute;left:12px;top:50%;transform:translateY(-50%);font-size:13px;font-family:'JetBrains Mono',monospace;color:${deckCountColor(deckCountState(dd, issues))};white-space:nowrap;cursor:pointer;padding:8px 6px 8px 0;">${deckCountLabel(dd)}${issues.length?' ⚠':''}</span>`; })()}
     ${state.screen === 'collection' && state._capCount != null ? `<span style="position:absolute;left:12px;top:50%;transform:translateY(-50%);font-size:13px;font-family:'JetBrains Mono',monospace;color:var(--sub-text);">${state._capCount}</span>` : ''}
     <div class="brand-txt ${editable?'editable':''} two-line" id="brandTitle" ${editable?'title="Tap to rename this deck"':''}><span id="brandTitleInner">${capInner}</span></div>
+    ${(state.screen === 'decklist' && isDesk() && getDeck(state.activeDeckId)) ? `<span class="cap-ur" id="capUR"><button type="button" id="capUndo" title="${appLang() === 'nl' ? 'Ongedaan maken (Ctrl+Z)' : 'Undo (Ctrl+Z)'}" aria-label="Undo"${undoCan(false) ? '' : ' disabled'}>${UR_ICO.u}</button><button type="button" id="capRedo" title="${appLang() === 'nl' ? 'Opnieuw (Ctrl+Y)' : 'Redo (Ctrl+Y)'}" aria-label="Redo"${undoCan(true) ? '' : ' disabled'}>${UR_ICO.r}</button></span>` : ''}
     ${state._capNote ? `<span class="cap-note${(state.screen === 'collection' || state.screen === 'decklist') ? ' cap-tap' : ''}" id="capNoteBtn"${state.screen === 'decklist' ? ' role="button"' : ''}>${state._capNote}</span>` : ''}
   </div><div class="brand-banner">
     <button type="button" class="nav-it nav-home ${activeKey==='settings'?'active':''}${_netDown ? ' offline' : ''}" id="homeBtn" title="${_netDown ? netOffTitle() : 'Extras'}" aria-label="Extras"><i class="nav-logo-box"><img src="${NAV_LOGO}" alt=""><i class="nav-off">${NET_OFF_SVG}</i></i><span>Extras</span></button>
@@ -17194,7 +17309,21 @@ function decklistPageHtml(){
   </main>`;
 }
 function menuPopHtml(){
-  return `<div class="menu-pop" id="menuPop"><button id="mImpExp">Import / Export</button><button id="mSortBy">${trS('Sort by')} ⌄</button><button id="mFormat">Format ⌄</button><button id="mAddFolder">${appLang() === 'nl' ? 'Naar map' : 'Move to folder'}</button><button id="mDuplicate">Duplicate deck</button><button id="mShare">Share deck</button><label class="m-switch" id="mScryRow"><span>${appLang() === 'nl' ? 'Scryfall-tags' : 'Scryfall tags'}</span><span class="toggle-switch"><input type="checkbox" id="mScryTags" ${(()=>{ const dd = getDeck(state.activeDeckId); return (!dd || dd.scryTags !== false) ? 'checked' : ''; })()}><span class="track"></span><span class="knob"></span></span></label><hr><button id="mDelete" class="danger">Delete deck</button><hr>${[['grid',viewIco('grid') + trS('Tile view')],['stack',viewIco('stack') + trS('Stack view')],['text',viewIco('text') + trS('Text view')]].filter(o=>o[0] !== dlView()).map(o=>`<button data-dlview="${o[0]}">${o[1]}</button>`).join('')}</div>`;
+  const NL = appLang() === 'nl';
+  const views = [['text', viewIco('text') + trS('Text view')], ['stack', viewIco('stack') + trS('Stack view')], ['grid', viewIco('grid') + trS('Tile view')]].filter(o=>o[0] !== dlView());
+  const still = (Date.now() - (state._urT || 0) < 1500) ? ' style="animation:none"' : '';   // 2.63: no re-pop after an undo
+  return `<div class="menu-pop" id="menuPop"${still}>`
+    + `<label class="m-switch" id="mScryRow"><span>${NL ? 'Scryfall-tags' : 'Scryfall tags'}</span><span class="toggle-switch"><input type="checkbox" id="mScryTags" ${(()=>{ const dd = getDeck(state.activeDeckId); return (!dd || dd.scryTags !== false) ? 'checked' : ''; })()}><span class="track"></span><span class="knob"></span></span></label>`
+    + `<button id="mDelete" class="danger">Delete deck</button>`
+    + `<button id="mFormat">Format ⌄</button>`
+    + `<button id="mDuplicate">Duplicate deck</button>`
+    + `<button id="mAddFolder">${NL ? 'Naar map' : 'Move to folder'}</button>`
+    + `<button id="mImpExp">Import / Export</button>`
+    + `<button id="mShare">Share deck</button>`
+    + `<hr>${views.map(o=>`<button data-dlview="${o[0]}">${o[1]}</button>`).join('')}<hr>`
+    + `<button id="mSortBy">${trS('Sort by')} ⌄</button>`
+    + `<div class="m-ur" id="mUR"><button type="button" id="mUndo"${undoCan(false) ? '' : ' disabled'}><span class="ib">${UR_ICO.u}</span>${NL ? 'Ongedaan' : 'Undo'}</button><button type="button" id="mRedo"${undoCan(true) ? '' : ' disabled'}>${NL ? 'Opnieuw' : 'Redo'}<span class="ib">${UR_ICO.r}</span></button></div>`
+    + `</div>`;
 }
 /* ---- legality ----------------------------------------------------------
    Re-derived from scratch on every deck change, so swapping your Admiral or
@@ -19127,7 +19256,7 @@ function wireDecklistPage(){
   // the user taps. By the time Budget is opened, its data is usually ready.
   {
     const d0 = getDeck(state.activeDeckId);
-    if(d0 && unifyPinnedCopies(d0)){ scheduleSave(d0); setTimeout(()=>{ try{ if(state.activeDeckId === d0.id) refreshDecklistBox(d0); }catch(e){} }, 0); }   // 2.58
+    if(d0 && unifyPinnedCopies(d0)){ d0._undoQuiet = true; scheduleSave(d0); setTimeout(()=>{ try{ if(state.activeDeckId === d0.id) refreshDecklistBox(d0); }catch(e){} }, 0); }   // 2.58
     if(d0) setTimeout(()=>syncOwnedPrintings(d0), 1800);   // 1.52
     if(d0) setTimeout(()=>refreshDeckTokens(d0), 2600);    // 1.53
     if(d0) setTimeout(()=>{
@@ -19138,6 +19267,7 @@ function wireDecklistPage(){
   }
   const d = getDeck(state.activeDeckId);
   if(!d) { wireNeedDeck(); return; }
+  try{ undoPrime(d); undoUiSync(); }catch(e){}   // 2.63
   if(deckIsConstructed(d)){ try{ ensureFmtBans(deckFormat(d)); }catch(e){} }
   document.querySelectorAll('.b-tab').forEach(b=>b.addEventListener('click', ()=>{ if(document.getElementById('cardSheetOverlay')){ try{ dismissAllOverlays(); }catch(e){} } const _from = state.builderTab; state.builderTab=b.dataset.btab; state.dlPanel=null; state.dockSet = 0; renderBuilderBody(d); updateDeckMeter(d); syncTabsUI(); scrollToPageFoot(); motionTab(_from, state.builderTab); }));
   wireMeterRow(d);
@@ -19170,6 +19300,8 @@ function wireMenu(d){
   });
   document.getElementById('mShare')?.addEventListener('click', ()=>{ popDeckMenu(); updateDeckMeter(d); shareDeck(d); });
   document.getElementById('mDelete')?.addEventListener('click', ()=>{ popDeckMenu(); openModal('delete'); });
+  document.getElementById('mUndo')?.addEventListener('click', (e)=>{ e.stopPropagation(); deckUndo(false); });   // 2.63
+  document.getElementById('mRedo')?.addEventListener('click', (e)=>{ e.stopPropagation(); deckUndo(true); });
   document.querySelectorAll('#menuPop [data-dlview]').forEach(b=>b.addEventListener('click', ()=>{
     popDeckMenu(); setDlView(b.dataset.dlview);
     updateDeckMeter(d); refreshDecklistBox(d);
@@ -25698,6 +25830,7 @@ async function syncOwnedPrintings(d){
       });
     }
     if(changed){
+      d._undoQuiet = true;   // 2.63: the app's own doing, not a step
       scheduleSave(d);
       if(state.screen === 'decklist' && state.activeDeckId === d.id){ try{ refreshDecklistBox(d); }catch(e){} }
     }
@@ -25748,6 +25881,7 @@ async function refreshDeckTokens(d){
     });
     out.sort((a, b)=>String(a.name).localeCompare(String(b.name)));
     d.tokens = out; d.tokSig = sig;
+    d._undoQuiet = true;   // 2.63
     scheduleSave(d);
     if(state.screen === 'decklist' && state.activeDeckId === d.id){ try{ refreshDecklistBox(d); }catch(e){} }
   }catch(e){ /* offline: try again on the next visit */ }
@@ -40988,11 +41122,11 @@ function renderModal(){
     const NL = appLang() === 'nl';
     const rows = NL ? [
       ['/', 'Naar het zoekveld van de pagina'], ['Esc', 'Sluit de kaart, het venster of de dialoog; wist zoeken en filters'], ['\u2190 \u2192', 'Vorige / volgende kaart op een kaartpagina'],
-      ['Ctrl+Z', 'Laatste wijziging in het deck ongedaan maken'], ['Ctrl+V', 'Plak een decklijst om hem te importeren'], ['Shift+klik', 'Een reeks kaarten selecteren'],
+      ['Ctrl+Z', 'Laatste wijziging in het deck ongedaan maken'], ['Ctrl+Y', 'Ongedaan gemaakte wijziging opnieuw doen'], ['Ctrl+V', 'Plak een decklijst om hem te importeren'], ['Shift+klik', 'Een reeks kaarten selecteren'],
       ['Rechtsklik', 'Snel kaartmenu op een kaart'], ['Muis op kaart', 'In de decklijst: de kaart groot zien'], ['?', 'Dit overzicht']
     ] : [
       ['/', 'Jump to the page\u2019s search field'], ['Esc', 'Close the card, window or dialog; clears search and filters'], ['\u2190 \u2192', 'Previous / next card on a card page'],
-      ['Ctrl+Z', 'Undo the last change to the deck'], ['Ctrl+V', 'Paste a deck list to import it'], ['Shift+click', 'Select a range of cards'],
+      ['Ctrl+Z', 'Undo the last change to the deck'], ['Ctrl+Y', 'Redo what you undid'], ['Ctrl+V', 'Paste a deck list to import it'], ['Shift+click', 'Select a range of cards'],
       ['Right-click', 'Quick card menu on a card'], ['Mouse on card', 'In the decklist: see the card big'], ['?', 'This overview']
     ];
     el.innerHTML = `<div class="modal-backdrop" id="mbd"><div class="modal-sheet" style="max-width:520px;">
@@ -42050,31 +42184,28 @@ function deskAddCross(n){
   }, true);
 })();
 
+document.addEventListener('click', (e)=>{   // 2.63: the PC's undo / redo pair
+  const b = e.target.closest && e.target.closest('#capUndo, #capRedo');
+  if(!b || b.disabled || state.screen !== 'decklist') return;
+  deckUndo(b.id === 'capRedo');
+});
 document.addEventListener('click', (e)=>{
   if(!e.target.closest || !e.target.closest('#dlSumCurve')) return;
   state.builderTab = 'stats'; state.dlPanel = null; render();
   try{ window.scrollTo(0, 0); }catch(err){}
 });
-/* 1.77 Keyboard: Ctrl+Z (Cmd+Z) takes back the newest deck change on the
-   deck page -- the same undo the History list offers. In a text field the
-   field's own undo runs. */
-let _zSkip = new Set();
-document.addEventListener('keydown', (e)=>{
-  if(!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || String(e.key).toLowerCase() !== 'z') return;
+/* Keyboard on the deck page: Ctrl+Z (Cmd+Z) steps back, Ctrl+Y steps
+   forward again (2.63). In a text field the field's own undo runs. */
+document.addEventListener('keydown', (e)=>{   // 2.63: Ctrl+Z steps back, Ctrl+Y (or Ctrl+Shift+Z) forward
+  if(!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  const k = String(e.key).toLowerCase();
+  if(k !== 'z' && k !== 'y') return;
   const t = e.target;
   if(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
   if(state.screen !== 'decklist' || state.modal || (state.overlayStack && state.overlayStack.length)) return;
-  const d = getDeck(state.activeDeckId);
-  if(!d) return;
-  const log = ensureChangelog(d);
-  const e0 = log.find(x=>!x.undone && !_zSkip.has(x.id) && histActionFor(x));
+  if(!getDeck(state.activeDeckId)) return;
   e.preventDefault();
-  if(!e0){ toast(appLang() === 'nl' ? 'Niets meer om ongedaan te maken.' : 'Nothing left to undo.'); return; }
-  const top0 = log[0] && log[0].id;
-  const ok = applyHistAction(d, e0.id);
-  _zSkip.add(e0.id);
-  if(ok){ e0.undone = true; if(log[0] && log[0].id !== top0){ _zSkip.add(log[0].id); log[0].viaUndo = true; } scheduleSave(d); }
-  render();
+  deckUndo(k === 'y' || e.shiftKey);
 });
 /* 1.77 Keyboard: '?' shows every shortcut */
 function openKeysHelp(){ state.modal = { type: 'keys' }; renderModal(); }
