@@ -9503,13 +9503,15 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.57';
+const APP_VERSION = '2.58';
 const CHANGELOG_NOTES = {
   en: [
-    "Adding a maybeboard card moves it over"
+    "Back: search stays, again: full deck",
+    "Basic lands keep their printing"
   ],
   nl: [
-    "Maybeboard-kaart toevoegen verplaatst"
+    "Terug: zoeken blijft, nog eens: deck",
+    "Basislanden houden hun printing"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9519,6 +9521,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-09';
 const CHANGELOG_HISTORY = [
+  { v: '2.57', d: '2026-12-09',
+    en: ["Adding a maybeboard card moves it over"],
+    nl: ["Maybeboard-kaart toevoegen verplaatst"] },
   { v: '2.56', d: '2026-12-08',
     en: ["Print: search finds any Magic card", "Print: search results always react"],
     nl: ["Printen: zoeken vindt alle kaarten", "Printen: zoekresultaat reageert nu"] },
@@ -11862,6 +11867,7 @@ function render(){
   // back press) records its rung. Home resets the ladder; returning to a
   // screen already on it trims back to that rung, so back always retraces
   // the way you actually came down.
+  if(state.screen !== 'decklist' && state._dsHeld) state._dsHeld = false;   // 2.58
   if(state.screen !== 'decklist' && (state.dlSearchOpen || state.dlSearchQ || state._dkAddQ || state.dlFilterOn || dlFilterSet())){
     state._dlSel = null;   // any multi-select ends with the page
     state.dlSearchOpen = false; state.dlSearchQ = '';   // the find bar lives on the decklist only
@@ -16715,6 +16721,7 @@ function addCardsToDeckQuiet(d, cards){
     // 2.57: one waiting in the maybeboard moves over
     { const mk = mbMoveIndex(d, c); if(mk >= 0){ mbMoveToMain(d, mk); added++; return; } }
     if(atCopyLimit(d, c)){ skipped++; return; }
+    { const twin = (d.cards || []).find(x=>x && x.pin && x.name === c.name); if(twin) c = JSON.parse(JSON.stringify(twin)); }   // 2.58
     d.cards.push(c);
     logDeckChange(d, {type:'add', name:c.name, card:c});
     added++;
@@ -19102,6 +19109,7 @@ function wireDecklistPage(){
   // the user taps. By the time Budget is opened, its data is usually ready.
   {
     const d0 = getDeck(state.activeDeckId);
+    if(d0 && unifyPinnedCopies(d0)){ scheduleSave(d0); setTimeout(()=>{ try{ if(state.activeDeckId === d0.id) refreshDecklistBox(d0); }catch(e){} }, 0); }   // 2.58
     if(d0) setTimeout(()=>syncOwnedPrintings(d0), 1800);   // 1.52
     if(d0) setTimeout(()=>refreshDeckTokens(d0), 2600);    // 1.53
     if(d0) setTimeout(()=>{
@@ -19868,7 +19876,7 @@ function categorizedListHtml(d){
   // (tile actions keep pointing at the true deck slots), groups forced open
   // and empty ones hidden while the search is live.
   const _dlq = (state.dlSearchQ || '').trim().toLowerCase().replace(/[\u2018\u2019]/g, "'");
-  const _fPred = ((state.dlPanel === 'dsearch' || state.dlSearchOpen) && state.dlFilterOn) ? _deckFilterPredicate(d, state.dlFilter) : null;
+  const _fPred = ((state.dlPanel === 'dsearch' || state.dlSearchOpen || state._dsHeld) && state.dlFilterOn) ? _deckFilterPredicate(d, state.dlFilter) : null;
   const _dlLive = !!(_dlq || _fPred);
   const _dlMain = (idxs)=> !_dlLive ? idxs : idxs.filter(i=>{
     const c = d.cards[i];
@@ -20983,7 +20991,35 @@ function placeDeskFilter(){
 }
 window.addEventListener('resize', ()=>{ try{ placeDeskFilter(); }catch(e){} });
 /* 1.131: the find bar closes -- words and filter gone, the add field back */
+/* 2.58 phone: the first back press (or folding the keyboard) puts the find
+   bar, its filter and the keyboard away but the deck stays found -- the
+   second press brings the whole deck back. Nothing searched: it just closes. */
+function deckFindHold(d){
+  try{ if(document.activeElement && document.activeElement.blur) document.activeElement.blur(); }catch(e){}
+  try{ closeNameSuggest(); }catch(e){}
+  state._dsAuto = false;
+  const any = !!String(state.dlSearchQ || '').trim() || (state.dlFilterOn && dlFilterSet());
+  if(!any){ closeDeckFindBar(d); return; }
+  if(state.dlPanel === 'dsearch'){
+    state.dlPanel = null;
+    const box = document.getElementById('dlPanelBox');
+    if(box){ box.className = ''; box.innerHTML = dlPanelHtml(d); }
+  }
+  state.dlSearchOpen = false; state._dsHeld = true;
+  updateDeckMeter(d);
+  try{ refreshDecklistBox(d); }catch(e){}
+  try{ syncDeckFiltBtn(); }catch(e){}
+  scrollToPageFoot();
+}
+function deckFindRelease(d){
+  state._dsHeld = false;
+  state.dlFilter = { ci: [] }; state.dlFilterOn = false; state.dlSearchQ = '';
+  updateDeckMeter(d);
+  try{ refreshDecklistBox(d); }catch(e){}
+  scrollToPageFoot();
+}
 function closeDeckFindBar(d){
+  state._dsHeld = false;
   state._dsAuto = false;
   try{ closeNameSuggest(); }catch(e){}
   if(state.dlPanel === 'dsearch') toggleDlPanel(d, 'dsearch');
@@ -20994,6 +21030,7 @@ function closeDeckFindBar(d){
   scrollToPageFoot();
 }
 function clearDeckFind(d){
+  state._dsHeld = false;
   clearTimeout(state._dfT);
   state.dlFilter = { ci: [] }; state.dlFilterOn = false; state.dlSearchQ = '';
   const inp = document.getElementById('dockSearchInput'); if(inp && inp.value) inp.value = '';
@@ -22326,10 +22363,10 @@ function wireMeterRow(d){
       try{ refreshDecklistBox(d); }catch(e){}
       return;
     }
-    if(state.dlSearchOpen){
+    if(state.dlSearchOpen || state._dsHeld){
       closeNameSuggest();
       state.dlFilter = { ci: [] }; state.dlFilterOn = false;
-      state.dlSearchOpen = false; state.dlSearchQ = '';
+      state.dlSearchOpen = false; state.dlSearchQ = ''; state._dsHeld = false;
       try{ refreshDecklistBox(d); }catch(e){}
     }
     dkAddOwn(d);
@@ -22391,6 +22428,7 @@ function wireMeterRow(d){
   // closes the bar -- and the full filter with it.
   document.getElementById('dockSearchBtn')?.addEventListener('click', ()=>{
     if(state.dlSearchOpen){ closeDeckFindBar(d); return; }
+    state._dsHeld = false;   // 2.58: a held search opens again as it was
     if(state.builderTab !== 'list'){ state.builderTab = 'list'; state.dlPanel = null; try{ renderBuilderBody(d); syncTabsUI(); }catch(err){} }
     if(state.dlPanel && state.dlPanel !== 'dsearch'){ try{ toggleDlPanel(d, state.dlPanel); }catch(err){} }
     if(isDesk() && state.dlAddOpen){ state.dlAddOpen = false; if(state.advOpen) dkAdvToggle(false); dkAddShow(); }   // 1.137: the deck shows while finding in it
@@ -23914,8 +23952,7 @@ function openPrintingPicker(d, card, loc, idx){
     const chosen = Object.assign({}, picked, { pin: 1 });
     if(loc==='admiral') d.admiral = chosen;
     else if(loc==='partner') d.partner = chosen;
-    else if(loc==='maybe') d.maybeboard[idx] = chosen;
-    else d.cards[idx] = chosen;
+    else pinAllCopies(loc==='maybe' ? d.maybeboard : d.cards, idx, chosen);   // 2.58: the whole stack (Forest ×30)
     scheduleSave(d);
     // Picking a printing finishes the errand: close the card sheet too and
     // land back on the deck list, where the confirmation and new art show.
@@ -23931,11 +23968,38 @@ function openPrintingPicker(d, card, loc, idx){
     if(chosen.card_faces) chosen.card_faces = chosen.card_faces.map(f=>Object.assign({}, f, { image_uris: custom.image_uris }));
     if(loc==='admiral') d.admiral = chosen;
     else if(loc==='partner') d.partner = chosen;
-    else if(loc==='maybe') d.maybeboard[idx] = chosen;
-    else d.cards[idx] = chosen;
+    else pinAllCopies(loc==='maybe' ? d.maybeboard : d.cards, idx, chosen);   // 2.58
     scheduleSave(d);
   } });
 }
+/* 2.58: a deck shows a card's copies as one stack, so a chosen printing
+   dresses every copy in that list -- one copy each, all pinned. Before,
+   only one Forest of thirty got it and the rest could drift. */
+function pinAllCopies(arr, idx, chosen){
+  if(!arr) return;
+  const nm = (arr[idx] && arr[idx].name) || chosen.name;
+  let hit = false;
+  arr.forEach((c, k)=>{ if(c && c.name === nm){ arr[k] = k === idx ? chosen : JSON.parse(JSON.stringify(chosen)); hit = true; } });
+  if(!hit && idx >= 0) arr[idx] = chosen;
+}
+/* 2.58: stacks that were split earlier (one copy pinned, the others not)
+   come together again on the pinned printing */
+function unifyPinnedCopies(d){
+  let changed = false;
+  [d && d.cards, d && d.maybeboard].forEach(arr=>{
+    if(!arr) return;
+    const pinned = new Map();
+    arr.forEach(c=>{ if(c && c.pin && c.name && !pinned.has(c.name)) pinned.set(c.name, c); });
+    arr.forEach((c, k)=>{
+      const p = c && pinned.get(c.name);
+      if(!p || c === p) return;
+      if(c.pin && c.id === p.id && !!c._foilPick === !!p._foilPick) return;
+      arr[k] = JSON.parse(JSON.stringify(p)); changed = true;
+    });
+  });
+  return changed;
+}
+function isBasicLandCard(c){ const tl = String((c && (c.type_line || (c.card_faces && c.card_faces[0] && c.card_faces[0].type_line))) || ''); return /\bBasic\b/.test(tl) && /\bLand\b/.test(tl); }
 
 
 /* Deck-list lines arrive decorated in some dialects — Archidekt appends a
@@ -25557,6 +25621,7 @@ function ownedPrintingOf(name){
 async function useOwnedPrinting(d, arr, c){
   try{
     if(!c || c.pin || c._foilPick) return;
+    if(isBasicLandCard(c) || (arr || []).some(x=>x && x.pin && x.name === c.name)) return;   // 2.58
     const it = ownedPrintingOf(c.name);
     if(!it) return;
     if(String(c.set || '').toLowerCase() === String(it.set).toLowerCase() && String(c.collector_number || '') === String(it.cn)) return;
@@ -25586,6 +25651,7 @@ async function syncOwnedPrintings(d){
     const todo = [];
     [d.cards || [], d.maybeboard || []].forEach(arr=>arr.forEach(c=>{
       if(!c || !c.name || c.pin || c._foilPick) return;
+      if(isBasicLandCard(c) || arr.some(x=>x && x.pin && x.name === c.name)) return;   // 2.58: basics keep theirs
       const it = ownedPrintingOf(c.name);
       if(!it) return;
       if(String(c.set || '').toLowerCase() === String(it.set).toLowerCase() && String(c.collector_number || '') === String(it.cn)) return;
@@ -25702,6 +25768,7 @@ function addCardToDeckValidated(d, c, refreshFn, opts){
       return true;
     } }
   if(atCopyLimit(d, c)){ dupToast(d, c); return false; }
+  { const twin = (d.cards || []).find(x=>x && x.pin && x.name === c.name); if(twin) c = JSON.parse(JSON.stringify(twin)); }   // 2.58: same printing as its stack
   d.cards.push(c);
   logDeckChange(d, {type:'add', name:c.name, card:c});
   toast(`${c.name} added to ${d.name}.`);
@@ -42101,18 +42168,27 @@ try{
     const was = up; up = kb;
     if(!was || kb || isDesk()) return;
     const a = document.activeElement;
-    // 2.45: a field of the filter that came with the find bar counts as the bar
-    if(a && state.dlSearchOpen && state.dlPanel === 'dsearch' && state._dsAuto && a.closest && a.closest('#dlPanelBox') && /^(INPUT|TEXTAREA)$/.test(a.tagName)){
-      try{ a.blur(); }catch(e){}
-      state._dsAuto = false;
+    // 2.58: folding the keyboard is the first back press -- the find bar and
+    // its filter go away, the deck stays found (deckFindHold)
+    const inFilt = a && a.closest && a.closest('#dlPanelBox') && /^(INPUT|TEXTAREA)$/.test(a.tagName) && state.dlPanel === 'dsearch';
+    if(a && state.dlSearchOpen && (a.id === 'dockSearchInput' || inFilt)){
       const dd = getDeck(state.activeDeckId);
-      try{ if(dd) closeDeckFindBar(dd); }catch(e){}
+      try{ if(dd) deckFindHold(dd); }catch(e){}
       return;
     }
-    if(!a || (a.id !== 'dockSearchInput' && a.id !== 'dkAddQ')) return;
-    const btn = document.getElementById(a.id === 'dkAddQ' ? 'dockAddCards' : 'dockSearchBtn');
-    try{ a.blur(); }catch(e){}
-    if(btn && ((a.id === 'dkAddQ' && state.dlAddOpen) || (a.id === 'dockSearchInput' && state.dlSearchOpen))) btn.click();
+    // add a card: the keyboard, the name list and the filter go away; what
+    // was typed or found stays (the next back press brings the deck back)
+    const inAdv = a && a.closest && a.closest('#advSlot') && state.dlAddOpen;
+    if(a && (a.id === 'dkAddQ' || inAdv)){
+      try{ a.blur(); }catch(e){}
+      const L = document.getElementById('dkAddList'); if(L){ L.hidden = true; L.innerHTML = ''; }
+      try{ if(state.advOpen) dkAdvToggle(false); }catch(e){}
+      const typed = a.id === 'dkAddQ' ? !!String(a.value || '').trim() : !!String(state._dkAddQ || '').trim();
+      const keep = typed || !!state.searchRan || dkAdvActive();
+      const btn = document.getElementById('dockAddCards');
+      if(!keep && state.dlAddOpen && btn) btn.click();
+      return;
+    }
   };
   if(vv) vv.addEventListener('resize', onSize);
   window.addEventListener('resize', onSize);
@@ -42654,21 +42730,11 @@ function appBackStep(viaHistory){
   }
   // 2.45: the filter that opened WITH the find bar closes with it in one
   // press, as the add bar closes -- one the funnel opened goes first alone
-  if(state.screen === 'decklist' && state.dlSearchOpen && state.dlPanel === 'dsearch' && state._dsAuto && !isDesk() && !state.openCSelect){
-    state._dsAuto = false;
-    try{ if(document.activeElement && document.activeElement.blur) document.activeElement.blur(); }catch(err){}
+  // 2.58: the first press puts the bar and its filter away, the deck stays
+  // found; the next press (below) brings the whole deck back
+  if(state.screen === 'decklist' && state.dlSearchOpen && (state.dlPanel === 'dsearch' || !state.dlPanel) && !isDesk() && !state.openCSelect){
     const dd = getDeck(state.activeDeckId);
-    try{ if(dd) closeDeckFindBar(dd); }catch(err){}
-    rearm({screen: state.screen}, '#'+state.screen);
-    return true;
-  }
-  if(state.screen === 'decklist' && state.dlSearchOpen && !state.dlPanel && !isDesk()){   // 1.131: not on the PC
-    state.dlSearchOpen = false; state.dlSearchQ = '';
-    state.dlFilter = { ci: [] }; state.dlFilterOn = false;
-    try{ closeNameSuggest(); }catch(err){}
-    scrollToPageFoot();
-    const dd = getDeck(state.activeDeckId);
-    try{ updateDeckMeter(dd); if(dd) refreshDecklistBox(dd); }catch(err){}
+    try{ if(dd) deckFindHold(dd); }catch(err){}
     rearm({screen: state.screen}, '#'+state.screen);
     return true;
   }
@@ -42705,6 +42771,13 @@ function appBackStep(viaHistory){
       rearm({screen: state.screen}, '#'+state.screen);
       return true;
     }
+  }
+  // 2.58: the deck still shows what was found -- this press brings it all back
+  if(state.screen === 'decklist' && state._dsHeld && !isDesk()){
+    const dd = getDeck(state.activeDeckId);
+    try{ if(dd) deckFindRelease(dd); else state._dsHeld = false; }catch(err){ state._dsHeld = false; }
+    rearm({screen: state.screen}, '#'+state.screen);
+    return true;
   }
   // Stats drill-downs (a tapped mana-value column, color symbol, or
   // production bar) consume the back press first: one press sweeps them
