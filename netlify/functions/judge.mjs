@@ -6,9 +6,10 @@
    free AI service to answer from THAT material only, and returns
      { ok, answer, reasoning, cites: ["603.2", ...], confident, provider, cached }.
 
-   Free first: Google Gemini (GEMINI_API_KEY, 1.16), then Groq (GROQ_API_KEY),
-   then Cerebras (CEREBRAS_API_KEY) -- each only when its key is set. No credit card on those accounts = no bill, ever; when
-   the free quota is used up the app falls back to its own rule search.
+   2.59: Claude Sonnet first (ANTHROPIC_API_KEY, paid per question, a few
+   cents), then the free ones as reserve: Google Gemini (GEMINI_API_KEY),
+   Groq (GROQ_API_KEY), Cerebras (CEREBRAS_API_KEY) -- each only when its key
+   is set. When all of them fail the app falls back to its own rule search.
 
    Guards, because a public endpoint is a free AI for anyone who finds it:
    - size limits on everything that comes in;
@@ -28,6 +29,38 @@ export const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/open
 const GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-2.5-flash'];
 const listOf = (v)=>String(v || '').split(',').map(x=>x.trim()).filter(Boolean);
 const CEREBRAS_MODELS = ['gpt-oss-120b', 'llama-3.3-70b'];
+// 2.59: Claude first. CLAUDE_MODEL overrides the model, CLAUDE_EFFORT the depth.
+const CLAUDE_MODEL = 'claude-sonnet-5-5';
+const REPLY_SCHEMA = {
+  type: 'object',
+  properties: {
+    answer: { type: 'string' },
+    reasoning: { type: 'string' },
+    cites: { type: 'array', items: { type: 'string' } },
+    confident: { type: 'boolean' }
+  },
+  required: ['answer', 'reasoning', 'cites', 'confident'],
+  additionalProperties: false
+};
+
+/* One question to Claude. Gives the JSON text, or throws with .status set. */
+async function claudeChat(client, model, effort, sys, user){
+  const msg = await client.messages.create({
+    model, max_tokens: 16000,
+    system: sys,
+    messages: [{ role: 'user', content: user }],
+    output_config: { effort, format: { type: 'json_schema', schema: REPLY_SCHEMA } }
+  });
+  // a declined request is not an answer: the free reserve takes over
+  if(msg.stop_reason === 'refusal'){ const e = new Error('refusal'); e.status = 0; throw e; }
+  return msg.content.filter(b=>b.type === 'text').map(b=>b.text).join('');
+}
+
+async function claudeClient(key){
+  const { default: Anthropic } = await import('@anthropic-ai/sdk');
+  // no retries and a firm wait, so the free reserve still gets its turn
+  return new Anthropic({ apiKey: key, maxRetries: 0, timeout: 25000 });
+}
 
 export function systemPrompt(lang){
   const nl = lang === 'nl';
@@ -126,13 +159,25 @@ async function chat(fetchImpl, url, key, model, sys, user, jsonMode = true){
 }
 
 /* Each provider, each model in turn, until one answers in shape. */
-export async function askProviders(env, fetchImpl, sys, user){
+export async function askProviders(env, fetchImpl, sys, user, mkClaude = claudeClient){
+  let last = 'down';
+  if(env.ANTHROPIC_API_KEY){
+    const model = env.CLAUDE_MODEL || CLAUDE_MODEL;
+    try{
+      const client = await mkClaude(env.ANTHROPIC_API_KEY);
+      const out = parseReply(await claudeChat(client, model, env.CLAUDE_EFFORT || 'medium', sys, user));
+      if(out) return Object.assign(out, { provider: 'claude', model });
+      last = 'shape';
+    }catch(e){
+      last = e && e.status === 429 ? 'quota' : 'down';
+      try{ console.log('judge: claude failed', e && (e.status || ''), e && e.message); }catch(e2){}
+    }
+  }
   const lanes = [];
   if(env.GEMINI_API_KEY) lanes.push({ name: 'gemini', url: GEMINI_URL, key: env.GEMINI_API_KEY, models: env.GEMINI_MODEL ? listOf(env.GEMINI_MODEL) : GEMINI_MODELS });
   if(env.GROQ_API_KEY) lanes.push({ name: 'groq', url: 'https://api.groq.com/openai/v1/chat/completions', key: env.GROQ_API_KEY, models: env.GROQ_MODEL ? [env.GROQ_MODEL] : GROQ_MODELS });
   if(env.CEREBRAS_API_KEY) lanes.push({ name: 'cerebras', url: 'https://api.cerebras.ai/v1/chat/completions', key: env.CEREBRAS_API_KEY, models: env.CEREBRAS_MODEL ? [env.CEREBRAS_MODEL] : CEREBRAS_MODELS });
-  if(!lanes.length) return { error: 'nokey' };
-  let last = 'down';
+  if(!lanes.length) return { error: env.ANTHROPIC_API_KEY ? last : 'nokey' };
   for(const ln of lanes) for(const m of ln.models){
     try{
       const out = parseReply(await chat(fetchImpl, ln.url, ln.key, m, sys, user));
@@ -140,6 +185,7 @@ export async function askProviders(env, fetchImpl, sys, user){
       last = 'shape';
     }catch(e){
       last = e && e.status === 429 ? 'quota' : 'down';
+      try{ console.log('judge:', ln.name, m, 'failed', e && (e.status || ''), e && e.message); }catch(e2){}
       // Groq's 429 holds for all its models today: next provider. Gemini
       // counts per model, so its next model still has room.
       if(e && e.status === 429 && ln.name !== 'gemini') break;
