@@ -4587,6 +4587,11 @@ html.desk .kb-on{outline:2px solid var(--brass) !important;outline-offset:-2px;b
   <input type="text" name="bot-field"><textarea name="message"></textarea><input type="email" name="email"><input type="text" name="context">
   <input type="file" name="screenshot1"><input type="file" name="screenshot2"><input type="file" name="screenshot3">
 </form>
+<!-- 2.61: share permission requests -- the server function posts these, so
+     Stef gets a mail with a link to allow or refuse. Never shown. -->
+<form name="share-request" method="POST" data-netlify="true" hidden>
+  <input type="text" name="name"><textarea name="message"></textarea><input type="text" name="allow"><input type="text" name="refuse"><input type="text" name="context">
+</form>
 </div>
 <script>
 document.documentElement.setAttribute('data-pal','1');
@@ -9503,15 +9508,13 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.60';
+const APP_VERSION = '2.61';
 const CHANGELOG_NOTES = {
   en: [
-    "Tap the bracket to set it yourself",
-    "Bracket: note your reasoning"
+    "Sharing the app needs permission"
   ],
   nl: [
-    "Tik op bracket om zelf in te stellen",
-    "Bracket: schrijf je redenering op"
+    "App delen vraagt eerst toestemming"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9521,6 +9524,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-09';
 const CHANGELOG_HISTORY = [
+  { v: '2.60', d: '2026-12-09',
+    en: ["Tap the bracket to set it yourself", "Bracket: note your reasoning"],
+    nl: ["Tik op bracket om zelf in te stellen", "Bracket: schrijf je redenering op"] },
   { v: '2.59', d: '2026-12-09',
     en: ["AI judge now runs on Claude", "AI judge: clearer message when busy"],
     nl: ["AI-judge draait nu op Claude", "AI-judge: duidelijker als het druk is"] },
@@ -37157,6 +37163,7 @@ function aboutHtml(){
     ['Kaartgegevens worden gedownload', 'de kaartendatabase en prijzen komen eens per dag of week van de Deckhand-site en blijven op je telefoon staan. Zoek je iets wat er niet in staat, dan vraagt de app het rechtstreeks aan Scryfall of EDHREC; die zien dat er een vraag komt, maar niet van wie.'],
     ['Meldingen zonder account', 'de Android-app kijkt zelf op je telefoon of er spoilers of updates zijn. Er wordt niets over jou opgeslagen om je een melding te kunnen sturen.'],
     ['Feedback', 'wat je via Over Deckhand stuurt, gaat via de Deckhand-site (Netlify) als e-mail naar de maker, met je appversie en telefoontype. Je e-mailadres alleen als je het zelf invult.'],
+    ['De app delen', 'delen vraagt eerst toestemming van de maker. De naam die je daarvoor invult en een willekeurig toestelnummer gaan via de Deckhand-site (Netlify) als e-mail naar de maker en blijven daar bewaard, zodat de toestemming blijft gelden.'],
     ['De AI-judge', 'je vraag gaat met de officiële regels en de tekst van de kaarten die je tagt via de Deckhand-site naar een AI-dienst: Claude van Anthropic, met Google Gemini en Groq als reserve. Zonder naam of account: alleen een willekeurig toestelnummer, om de 20 vragen per dag te tellen. Google mag wat via zijn gratis laag binnenkomt gebruiken om zijn diensten te verbeteren; er gaat niets mee dat naar jou wijst. Voor een antwoord is dus internet nodig.'],
     ['AI-hulp bij lands', 'vraag je de AI om lands, dan gaan de kaartnamen, kaartteksten en cijfers van dat deck via de Deckhand-site naar dezelfde AI-dienst. Je deck zelf wordt daar niet bewaard, alleen het antwoord, zodat hetzelfde deck de volgende keer niets kost. Ook hier alleen het toestelnummer, om de 10 analyses per dag te tellen.'],
     ['Wis je de app, dan is alles weg', 'app-gegevens wissen, de app verwijderen of je telefoon resetten haalt alles mee. Daarom de back-up in Extra\u2019s: één bestand met alles, dat je in je eigen cloud zet en op elk toestel terugzet.'],
@@ -37167,6 +37174,7 @@ function aboutHtml(){
     ['Card data is downloaded', 'the card database and prices come from the Deckhand site once a day or week and stay on your phone. Look up something that is not in it and the app asks Scryfall or EDHREC directly; they see a request arrive, not who sent it.'],
     ['Notifications without an account', 'the Android app checks for spoilers and updates on your phone itself. Nothing about you is stored to be able to notify you.'],
     ['Feedback', 'what you send from About Deckhand goes through the Deckhand site (Netlify) as an email to the maker, with your app version and phone type. Your email address only if you fill it in.'],
+    ['Sharing the app', 'sharing first asks the maker for permission. The name you fill in for that and a random device number go through the Deckhand site (Netlify) as an e-mail to the maker and are kept there, so the permission keeps holding.'],
     ['The AI judge', 'your question goes, with the official rules and the text of the cards you tag, through the Deckhand site to an AI service: Claude by Anthropic, with Google Gemini and Groq as the reserve. No name, no account: only a random device number, to count the 20 questions a day. Google may use what comes in through its free tier to improve its services; nothing that points to you goes along. So an answer needs an internet connection.'],
     ['AI help with lands', 'when you ask the AI for lands, the card names, card texts and numbers of that deck go through the Deckhand site to the same AI service. Your deck itself is not kept there, only the answer, so the same deck costs nothing next time. Here too only the device number, to count the 10 analyses a day.'],
     ['Clear the app and it is all gone', 'clearing app data, uninstalling or resetting your phone takes everything with it. That is why there is the backup in Extras: one file with everything, kept in your own cloud and restored on any device.'],
@@ -38171,7 +38179,59 @@ function wireSettingsPage(){
   });
   document.getElementById('syncRow')?.addEventListener('click', ()=>openSyncSheet());
   document.getElementById('deletedDecksBtn')?.addEventListener('click', (e)=>{ e.stopPropagation(); openDeckVersions(null); });
-  document.getElementById('shareAppRow')?.addEventListener('click', async ()=>{
+  document.getElementById('shareAppRow')?.addEventListener('click', ()=>shareAppGuarded());
+}
+/* 2.61: sharing the app needs Stef's permission per device. The first tap
+   asks for it (with a name); Stef gets a mail with allow / refuse. A device
+   that was allowed shares at once (offline too); each share checks again in
+   the background, so permission taken back holds from the next tap. */
+const SHARE_OK_KEY = LS_PREFIX + 'shareOk';
+async function shareGateCall(body){
+  const ctl = ('AbortController' in window) ? new AbortController() : null;
+  const t = setTimeout(()=>{ try{ ctl && ctl.abort(); }catch(e){} }, 8000);
+  try{
+    const r = await fetch(DECKHAND_SITE + '.netlify/functions/share-gate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: ctl ? ctl.signal : undefined });
+    return await r.json();
+  }catch(e){ return null; }
+  finally{ clearTimeout(t); }
+}
+let _shareBusy = false;
+async function shareAppGuarded(){
+  if(_shareBusy) return;
+  const NL = appLang() === 'nl', T = (a, b)=>NL ? a : b;
+  const dev = judgeDevice();
+  let cached = false; try{ cached = localStorage.getItem(SHARE_OK_KEY) === '1'; }catch(e){}
+  if(cached){
+    // allowed before: share at once (the share sheet needs the fresh tap),
+    // and check in the background whether that still holds next time
+    shareGateCall({ action: 'status', device: dev }).then(r=>{ if(r && r.ok && r.status !== 'ok'){ try{ localStorage.removeItem(SHARE_OK_KEY); }catch(e){} } });
+    return shareAppNow();
+  }
+  _shareBusy = true;
+  const res = await shareGateCall({ action: 'status', device: dev });
+  _shareBusy = false;
+  const st = res && res.ok ? res.status : null;
+  if(st === 'ok'){
+    try{ localStorage.setItem(SHARE_OK_KEY, '1'); }catch(e){}
+    return shareAppNow();
+  }
+  if(st == null){ toast(T('Geen verbinding. Delen vraagt eerst toestemming; probeer het zo nog eens.', 'No connection. Sharing needs permission first; try again in a moment.')); return; }
+  try{ localStorage.removeItem(SHARE_OK_KEY); }catch(e){}
+  if(st === 'pending'){ toast(T('Je aanvraag ligt bij de maker. Zodra die akkoord geeft, kun je delen.', 'Your request is with the maker. Once it is allowed, you can share.')); return; }
+  if(st === 'no'){ toast(T('Delen is voor dit toestel niet toegestaan.', 'Sharing is not allowed on this device.')); return; }
+  openInAppPrompt(T('Delen gaat met toestemming van de maker. Vraag het aan met je naam.', 'Sharing needs the maker\u2019s permission. Ask for it with your name.'), T('Je naam', 'Your name'), '', async (v)=>{
+    const name = String(v || '').trim();
+    if(v == null) return;
+    if(name.length < 2){ toast(T('Vul je naam in.', 'Fill in your name.')); return; }
+    const r = await shareGateCall({ action: 'request', device: dev, name, lang: NL ? 'nl' : 'en' });
+    if(r && r.ok && r.status === 'ok'){ try{ localStorage.setItem(SHARE_OK_KEY, '1'); }catch(e){} return shareAppNow(); }
+    if(r && r.ok) toast(T('Aanvraag verstuurd. Probeer het later nog eens.', 'Request sent. Try again later.'));
+    else if(r && r.error === 'busy') toast(T('Er zijn vandaag al veel aanvragen. Probeer het morgen.', 'Many requests today. Try again tomorrow.'));
+    else toast(T('Versturen lukte niet. Probeer het zo nog eens.', 'Sending failed. Try again in a moment.'));
+  });
+}
+async function shareAppNow(){
+  {
     const text = shareAppText(appLang());
     // Text only: the links live IN the message. A separate url field made
     // Android paste the link a second time underneath.
@@ -38181,7 +38241,7 @@ function wireSettingsPage(){
     }
     try{ await navigator.clipboard.writeText(text); toast(trS('Invite copied — paste it anywhere.')); }
     catch(e){ toast(trS('Could not open sharing on this device.')); }
-  });
+  }
 }
 
 /* ---------------- DRAFT TOOLS ----------------
