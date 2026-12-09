@@ -9503,15 +9503,15 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.58';
+const APP_VERSION = '2.59';
 const CHANGELOG_NOTES = {
   en: [
-    "Back: search stays, again: full deck",
-    "Basic lands keep their printing"
+    "AI judge now runs on Claude",
+    "AI judge: clearer message when busy"
   ],
   nl: [
-    "Terug: zoeken blijft, nog eens: deck",
-    "Basislanden houden hun printing"
+    "AI-judge draait nu op Claude",
+    "AI-judge: duidelijker als het druk is"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9521,6 +9521,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-09';
 const CHANGELOG_HISTORY = [
+  { v: '2.58', d: '2026-12-09',
+    en: ["Back: search stays, again: full deck", "Basic lands keep their printing"],
+    nl: ["Terug: zoeken blijft, nog eens: deck", "Basislanden houden hun printing"] },
   { v: '2.57', d: '2026-12-09',
     en: ["Adding a maybeboard card moves it over"],
     nl: ["Maybeboard-kaart toevoegen verplaatst"] },
@@ -13254,7 +13257,7 @@ function crRuleHtml(r, toks){
 }
 /* ---- 1.33: Ask the judge ----
    The app does the finding (rules from its own CR search, oracle text and
-   rulings of the tagged cards from its own card database); a free AI service
+   rulings of the tagged cards from its own card database); an AI service (2.59: Claude, free ones as reserve)
    behind /.netlify/functions/judge only does the reasoning. Every rule number
    it cites is checked against the real CR on the phone. */
 // "@sol ri" at the caret -> the names to offer (local card database)
@@ -13408,7 +13411,7 @@ function judgeLeftSet(n){
 }
 async function judgeAsk(payload){
   const ctl = ('AbortController' in window) ? new AbortController() : null;
-  const t = setTimeout(()=>{ try{ ctl && ctl.abort(); }catch(e){} }, 40000);
+  const t = setTimeout(()=>{ try{ ctl && ctl.abort(); }catch(e){} }, 60000);   // 2.59: Claude first, then the reserve
   try{
     const res = await fetch('/.netlify/functions/judge', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload), signal: ctl ? ctl.signal : undefined });
     let j = null; try{ j = await res.json(); }catch(e){}
@@ -13763,6 +13766,7 @@ function openCROverlay(startMode){
     const why = res && res.error === 'limit' ? (NLj ? `Je hebt vandaag je ${res.limit || ''} vragen aan de judge gesteld. Morgen kan het weer. Hierboven wat de regels zelf zeggen.` : `You have asked the judge your ${res.limit || ''} questions for today. More tomorrow. Above, what the rules themselves say.`)
       : res && res.error === 'nokey' ? (NLj ? 'De judge is nog niet ingesteld. Hierboven wat de regels zelf zeggen.' : 'The judge is not set up yet. Above, what the rules themselves say.')
       : res && res.error === 'offline' ? (NLj ? 'Geen verbinding met de judge. Hierboven wat de regels zelf zeggen.' : 'No connection to the judge. Above, what the rules themselves say.')
+      : res && res.error === 'quota' ? (NLj ? 'De judge heeft het nu te druk. Probeer het zo nog eens. Hierboven wat de regels zelf zeggen.' : 'The judge is too busy right now. Try again in a moment. Above, what the rules themselves say.')
       : (NLj ? 'De judge is even niet bereikbaar. Hierboven wat de regels zelf zeggen.' : 'The judge cannot be reached right now. Above, what the rules themselves say.');
     const toks = crTokens(query);
     body.innerHTML = `<p class="hint" style="margin:4px 12px 8px;">⚠ ${escapeHtml(why)}</p>` + g.rules.slice(0, 14).map(r=>crRuleHtml(r, toks)).join('');
@@ -37089,7 +37093,7 @@ function aboutHtml(){
     ['Kaartgegevens worden gedownload', 'de kaartendatabase en prijzen komen eens per dag of week van de Deckhand-site en blijven op je telefoon staan. Zoek je iets wat er niet in staat, dan vraagt de app het rechtstreeks aan Scryfall of EDHREC; die zien dat er een vraag komt, maar niet van wie.'],
     ['Meldingen zonder account', 'de Android-app kijkt zelf op je telefoon of er spoilers of updates zijn. Er wordt niets over jou opgeslagen om je een melding te kunnen sturen.'],
     ['Feedback', 'wat je via Over Deckhand stuurt, gaat via de Deckhand-site (Netlify) als e-mail naar de maker, met je appversie en telefoontype. Je e-mailadres alleen als je het zelf invult.'],
-    ['De AI-judge', 'je vraag gaat met de officiële regels en de tekst van de kaarten die je tagt via de Deckhand-site naar een AI-dienst: Google Gemini, met Groq als reserve. Zonder naam of account: alleen een willekeurig toestelnummer, om de 20 vragen per dag te tellen. Google mag wat via zijn gratis laag binnenkomt gebruiken om zijn diensten te verbeteren; er gaat niets mee dat naar jou wijst. Voor een antwoord is dus internet nodig.'],
+    ['De AI-judge', 'je vraag gaat met de officiële regels en de tekst van de kaarten die je tagt via de Deckhand-site naar een AI-dienst: Claude van Anthropic, met Google Gemini en Groq als reserve. Zonder naam of account: alleen een willekeurig toestelnummer, om de 20 vragen per dag te tellen. Google mag wat via zijn gratis laag binnenkomt gebruiken om zijn diensten te verbeteren; er gaat niets mee dat naar jou wijst. Voor een antwoord is dus internet nodig.'],
     ['AI-hulp bij lands', 'vraag je de AI om lands, dan gaan de kaartnamen, kaartteksten en cijfers van dat deck via de Deckhand-site naar dezelfde AI-dienst. Je deck zelf wordt daar niet bewaard, alleen het antwoord, zodat hetzelfde deck de volgende keer niets kost. Ook hier alleen het toestelnummer, om de 10 analyses per dag te tellen.'],
     ['Wis je de app, dan is alles weg', 'app-gegevens wissen, de app verwijderen of je telefoon resetten haalt alles mee. Daarom de back-up in Extra\u2019s: één bestand met alles, dat je in je eigen cloud zet en op elk toestel terugzet.'],
     ['Sync, alleen als je het aanzet', 'koppel je apparaten in Extra\u2019s \u2192 Sync, dan staat een kopie van je decks, collectie, mappen, tags en instellingen op de Deckhand-site (Netlify), onder je koppelcode. Zonder naam of account; de site bewaart alleen een versleutelde vingerafdruk van de code. Wie de code heeft, kan erbij \u2014 deel hem dus niet. Ontkoppelen kan altijd.'],
@@ -37099,7 +37103,7 @@ function aboutHtml(){
     ['Card data is downloaded', 'the card database and prices come from the Deckhand site once a day or week and stay on your phone. Look up something that is not in it and the app asks Scryfall or EDHREC directly; they see a request arrive, not who sent it.'],
     ['Notifications without an account', 'the Android app checks for spoilers and updates on your phone itself. Nothing about you is stored to be able to notify you.'],
     ['Feedback', 'what you send from About Deckhand goes through the Deckhand site (Netlify) as an email to the maker, with your app version and phone type. Your email address only if you fill it in.'],
-    ['The AI judge', 'your question goes, with the official rules and the text of the cards you tag, through the Deckhand site to an AI service: Google Gemini, with Groq as the reserve. No name, no account: only a random device number, to count the 20 questions a day. Google may use what comes in through its free tier to improve its services; nothing that points to you goes along. So an answer needs an internet connection.'],
+    ['The AI judge', 'your question goes, with the official rules and the text of the cards you tag, through the Deckhand site to an AI service: Claude by Anthropic, with Google Gemini and Groq as the reserve. No name, no account: only a random device number, to count the 20 questions a day. Google may use what comes in through its free tier to improve its services; nothing that points to you goes along. So an answer needs an internet connection.'],
     ['AI help with lands', 'when you ask the AI for lands, the card names, card texts and numbers of that deck go through the Deckhand site to the same AI service. Your deck itself is not kept there, only the answer, so the same deck costs nothing next time. Here too only the device number, to count the 10 analyses a day.'],
     ['Clear the app and it is all gone', 'clearing app data, uninstalling or resetting your phone takes everything with it. That is why there is the backup in Extras: one file with everything, kept in your own cloud and restored on any device.'],
     ['Sync, only if you turn it on', 'link your devices in Extras \u2192 Sync and a copy of your decks, collection, binders, tags and settings is kept on the Deckhand site (Netlify), under your link code. No name, no account; the site keeps only a scrambled fingerprint of the code. Whoever has the code can get in \u2014 so don\u2019t share it. You can unlink any time.'],
