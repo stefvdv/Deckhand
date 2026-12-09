@@ -1,56 +1,86 @@
-/* Deckhand share gate (2.61) — Netlify Functions 2.0 (ESM).
+/* Deckhand share gate — Netlify Functions 2.0 (ESM).
 
-   "Share the app" only works on a device Stef allowed. The flow:
-   1. the app asks { action:'status', device } -> { status: none|pending|ok|no }
-   2. without permission it sends { action:'request', device, name }:
-      a record is kept (Netlify Blobs) and Stef gets an e-mail through the
-      site's Netlify Form "share-request", with a link to allow and one to
-      refuse. The secret in those links is made HERE, so the person asking
-      never sees it and cannot allow themselves.
+   "Share the app" needs Stef's yes EVERY time (2.62): one yes = one share.
+   1. the app asks { action:'claim', device }: an allowed request is used up
+      by this call -> { status:'ok' }; otherwise the current status:
+      none | pending | no | used | owner
+   2. to share it sends { action:'request', device, name, to }: a record is
+      kept (Netlify Blobs) and Stef gets an e-mail through the site's Netlify
+      Form "share-request", with a link to allow and one to refuse. The
+      secret in those links is made HERE, so the asker cannot allow it themselves.
    3. the link opens a small page with a button; only that button (a POST)
       changes anything, so a mail scanner that opens links allows nothing.
-   The refuse link keeps working later: it takes permission away again.
+   Stef's own devices are exempt: { action:'owner', device, key } with the
+   key from the Netlify variable SHARE_OWNER_KEY marks the device as the maker's.
 
-   Guards: one request per device per day, SHARE_DAILY (default 30) requests
-   for the whole app per day, size limits on what comes in. */
+   Guards: one open request per device, SHARE_PER_DEVICE (default 3) requests
+   per device per day, SHARE_DAILY (default 30) for the whole app per day,
+   5 owner-key tries per device per day, size limits on what comes in. */
 import crypto from 'node:crypto';
 
 const today = ()=>new Date().toISOString().slice(0, 10);
 const cleanDev = (v)=>String(v || '').replace(/[^a-z0-9]/gi, '').slice(0, 40);
-const cleanName = (v)=>String(v || '').replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+const cleanTxt = (v, n)=>String(v || '').replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 const esc = (s)=>String(s).replace(/[&<>"']/g, c=>({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const sameKey = (a, b)=>{
+  const x = crypto.createHash('sha256').update(String(a)).digest(), y = crypto.createHash('sha256').update(String(b)).digest();
+  return crypto.timingSafeEqual(x, y);
+};
 
-/* Testable core. deps = { store: {get(key,{type}), setJSON(key,val)}, site, notify(fields) -> Promise<bool>, now } */
+/* Testable core. deps = { store: {get(key,{type}), setJSON(key,val)}, site,
+   notify(fields) -> Promise<bool>, now, daily, perDevice, ownerKey } */
 export async function handleJson(body, deps){
   const st = deps.store;
   const device = cleanDev(body && body.device);
   if(device.length < 6) return { status: 400, json: { ok: false, error: 'device' } };
   const key = 'dev:' + device;
-  const rec = (await st.get(key, { type: 'json' })) || null;
+  const rec = (await st.get(key, { type: 'json' })) || {};
   const action = body && body.action;
-  if(action === 'status') return { status: 200, json: { ok: true, status: rec ? rec.status : 'none' } };
-  if(action !== 'request') return { status: 400, json: { ok: false, error: 'action' } };
-  if(rec && rec.status === 'ok') return { status: 200, json: { ok: true, status: 'ok' } };
-  // refused stays refused: no new mail; Stef can still allow from the old one
-  if(rec && rec.status === 'no') return { status: 200, json: { ok: true, status: 'no' } };
-  const name = cleanName(body && body.name);
-  if(name.length < 2) return { status: 400, json: { ok: false, error: 'name' } };
   const now = deps.now || Date.now();
-  if(rec && rec.t && now - rec.t < 24 * 3600 * 1000) return { status: 200, json: { ok: true, status: rec.status, again: true } };
-  const dayKey = 'day:' + today();
+  const day = today();
+
+  if(action === 'owner'){
+    const tries = rec.ownerDay === day ? (rec.ownerTries || 0) : 0;
+    if(tries >= 5) return { status: 429, json: { ok: false, error: 'tries' } };
+    if(!deps.ownerKey || !sameKey(String(body.key || '').trim(), deps.ownerKey)){
+      await st.setJSON(key, Object.assign({}, rec, { ownerDay: day, ownerTries: tries + 1 }));
+      return { status: 403, json: { ok: false, error: 'key' } };
+    }
+    await st.setJSON(key, Object.assign({}, rec, { owner: true, status: 'owner' }));
+    return { status: 200, json: { ok: true, status: 'owner' } };
+  }
+  if(rec.owner) return { status: 200, json: { ok: true, status: 'owner' } };
+
+  if(action === 'claim' || action === 'status'){
+    // one yes = one share: handing out 'ok' uses it up
+    if(rec.status === 'ok'){
+      await st.setJSON(key, Object.assign({}, rec, { status: 'used', shares: (rec.shares || 0) + 1, usedAt: now }));
+      return { status: 200, json: { ok: true, status: 'ok' } };
+    }
+    return { status: 200, json: { ok: true, status: rec.status || 'none' } };
+  }
+  if(action !== 'request') return { status: 400, json: { ok: false, error: 'action' } };
+  if(rec.status === 'pending') return { status: 200, json: { ok: true, status: 'pending' } };
+  if(rec.status === 'ok') return { status: 200, json: { ok: true, status: 'ok' } };
+  const name = cleanTxt(body && body.name, 60), to = cleanTxt(body && body.to, 80);
+  if(name.length < 2) return { status: 400, json: { ok: false, error: 'name' } };
+  const mine = rec.reqDay === day ? (rec.reqN || 0) : 0;
+  if(mine >= (+deps.perDevice || 3)) return { status: 429, json: { ok: false, error: 'device-limit' } };
+  const dayKey = 'day:' + day;
   const n = ((await st.get(dayKey, { type: 'json' })) || {}).n || 0;
   if(n >= (+deps.daily || 30)) return { status: 429, json: { ok: false, error: 'busy' } };
   const token = crypto.randomBytes(18).toString('hex');
-  await st.setJSON(key, { status: 'pending', name, t: now, token });
+  await st.setJSON(key, Object.assign({}, rec, { status: 'pending', name, to, t: now, token, reqDay: day, reqN: mine + 1 }));
   await st.setJSON('tok:' + token, { device });
   await st.setJSON(dayKey, { n: n + 1 });
   const link = (a)=>deps.site.replace(/\/$/, '') + '/.netlify/functions/share-gate?t=' + token + '&a=' + a;
+  const before = rec.shares || 0;
   const sent = await deps.notify({
     name,
-    message: `${name} wil Deckhand delen. / ${name} wants to share Deckhand.`,
+    message: `${name} wil Deckhand delen${to ? ' met ' + to : ''}. Eerder gedeeld vanaf dit toestel: ${before}x.`,
     allow: link('ok'),
     refuse: link('no'),
-    context: (body && body.lang === 'en' ? 'en' : 'nl') + ' · ' + new Date(now).toISOString()
+    context: (body && body.lang === 'en' ? 'en' : 'nl') + ' · ' + new Date(now).toISOString() + ' · toestel ' + device.slice(0, 8)
   });
   return { status: 200, json: { ok: true, status: 'pending', mailed: !!sent } };
 }
@@ -64,19 +94,20 @@ export async function handlePage(method, t, a, deps){
 <body><main><h1>Deckhand</h1>${msg}${form || ''}</main></body></html>`;
   const tok = token ? await deps.store.get('tok:' + token, { type: 'json' }) : null;
   const rec = tok && tok.device ? await deps.store.get('dev:' + tok.device, { type: 'json' }) : null;
-  if(!rec) return { status: 404, html: page('<p>Deze link is niet (meer) geldig.</p>') };
-  const who = esc(rec.name || '?');
+  // each mail answers its own request only; a newer request has a newer link
+  if(!rec || rec.token !== token) return { status: 404, html: page('<p>Deze link is niet (meer) geldig.</p>') };
+  const who = esc(rec.name || '?') + (rec.to ? ' (met ' + esc(rec.to) + ')' : '');
+  if(rec.status !== 'pending' && rec.status !== 'ok') return { status: 200, html: page(`<p>Deze aanvraag van <b>${who}</b> is al afgehandeld${rec.status === 'used' ? ': er is mee gedeeld' : rec.status === 'no' ? ': geweigerd' : ''}.</p>`) };
   if(method === 'POST'){
     rec.status = act;
     rec.decided = Date.now();
     await deps.store.setJSON('dev:' + tok.device, rec);
     return { status: 200, html: page(act === 'ok'
-      ? `<p><b>${who}</b> mag Deckhand nu delen.</p><p>Later toch niet? Open de link "Weigeren" uit dezelfde mail.</p>`
-      : `<p><b>${who}</b> mag Deckhand niet (meer) delen.</p>`) };
+      ? `<p><b>${who}</b> mag Deckhand nu <b>één keer</b> delen.</p>`
+      : `<p>Geweigerd: <b>${who}</b> deelt Deckhand deze keer niet.</p>`) };
   }
-  const now = rec.status === 'ok' ? 'mag nu delen' : rec.status === 'no' ? 'mag nu niet delen' : 'wacht op jouw antwoord';
-  return { status: 200, html: page(`<p><b>${who}</b> ${now}.</p>`,
-    `<form method="POST"><input type="hidden" name="t" value="${esc(token)}"><input type="hidden" name="a" value="${act}"><button type="submit">${act === 'ok' ? 'Toestaan' : 'Weigeren'}</button></form>`) };
+  return { status: 200, html: page(`<p><b>${who}</b> wil Deckhand delen.</p>`,
+    `<form method="POST"><input type="hidden" name="t" value="${esc(token)}"><input type="hidden" name="a" value="${act}"><button type="submit">${act === 'ok' ? 'Toestaan (één keer)' : 'Weigeren'}</button></form>`) };
 }
 
 /* Stef's e-mail: a submission to the site's Netlify Form "share-request"
@@ -94,7 +125,8 @@ export default async (req) => {
   if(req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
   const { getStore } = await import('@netlify/blobs');
   const site = process.env.URL || 'https://deckhandcompanion.netlify.app';
-  const deps = { store: getStore('share-gate'), site, notify: (f)=>notifyByForm(site, f), daily: process.env.SHARE_DAILY };
+  const deps = { store: getStore('share-gate'), site, notify: (f)=>notifyByForm(site, f),
+    daily: process.env.SHARE_DAILY, perDevice: process.env.SHARE_PER_DEVICE, ownerKey: process.env.SHARE_OWNER_KEY || '' };
   const url = new URL(req.url);
   const isForm = /x-www-form-urlencoded/.test(req.headers.get('content-type') || '');
   if(req.method === 'GET' || isForm){
