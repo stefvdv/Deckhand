@@ -179,6 +179,7 @@ export function deckPageHtml(d, id, site){
       <div class="kpis"><span><b>${g.n}</b> ${T('potjes', 'games')}</span><span><b>${g.w}–${g.n - g.w}</b> ${T('gewonnen–verloren', 'won–lost')}</span><span><b>${Math.round(100 * g.w / g.n)}%</b> winrate</span>${g.turns ? `<span><b>${g.turns}</b> ${T('beurten gem.', 'turns avg')}</span>` : ''}</div>
       ${pairs(g.mvp) ? `<p class="sub">MVP: ${pairs(g.mvp)}</p>` : ''}
       ${pairs(g.weak) ? `<p class="sub">${T('Zwakste kaart', 'Weakest card')}: ${pairs(g.weak)}</p>` : ''}
+      ${Array.isArray(g.an) && g.an.length ? `<h3 style="margin-top:12px">${T('Analyse en tips', 'Analysis and tips')}</h3><ul class="an">${g.an.slice(0, 12).map(l=>`<li>${esc(l)}</li>`).join('')}</ul>` : ''}
       <ul class="games">${(Array.isArray(g.list) ? g.list : []).map(x=>`<li><span class="res ${x.res === 'W' ? 'w' : 'l'}">${x.res === 'W' ? T('W', 'W') : T('V', 'L')}</span><span class="d">${esc(x.d)}</span><span>${esc(x.by || '')}${num(x.turns) ? ' · ' + T('beurt ', 'turn ') + num(x.turns) : ''}${num(x.pod) ? ' · ' + num(x.pod) + 'p' : ''}</span>${x.note ? `<span class="note">${esc(x.note)}</span>` : ''}</li>`).join('')}</ul></section>` : '';
   const log = Array.isArray(d.log) && d.log.length ? `<details class="box fold"><summary><h2>${T('Wijzigingen', 'Changes')} <span>${d.log.length}</span></h2></summary><ul class="log">${d.log.map(e=>`<li><span class="d">${esc(e.d)}</span><span class="a ${esc(e.k)}">${esc(e.a)}</span> ${esc(e.n)}</li>`).join('')}</ul></details>` : '';
   const desc = d.desc ? `<section class="box"><h2>${T('Over dit deck', 'About this deck')}</h2><p class="pre">${esc(d.desc)}</p></section>` : '';
@@ -218,7 +219,7 @@ ul{list-style:none;margin:0;padding:0}.grp li{display:flex;gap:8px;align-items:b
 .games li,.log li{display:flex;flex-wrap:wrap;gap:4px 10px;padding:6px 0;border-top:1px solid var(--line);color:var(--sub)}.games li:first-child,.log li:first-child{border-top:none}
 .res{font-weight:800;width:20px;text-align:center;border-radius:5px;color:#0f1b26}.res.w{background:var(--w)}.res.l{background:var(--l)}
 .d{min-width:84px;font-variant-numeric:tabular-nums}.note{flex-basis:100%;color:var(--ink);padding-left:114px}
-.a{font-weight:700}.a.add{color:var(--w)}.a.rem{color:var(--l)}.a.mov{color:var(--brass)}
+ul.an{list-style:disc;padding-left:18px;margin:0 0 10px}ul.an li{padding:3px 0;color:var(--ink)}.a{font-weight:700}.a.add{color:var(--w)}.a.rem{color:var(--l)}.a.mov{color:var(--brass)}
 #pv{position:fixed;width:240px;pointer-events:none;border-radius:4.75%/3.5%;box-shadow:0 14px 40px rgba(0,0,0,.6);display:none;z-index:10}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--panel);border:1px solid var(--brass);color:var(--ink);padding:10px 16px;border-radius:10px;display:none}
 details.fold>summary{list-style:none;cursor:pointer}details.fold>summary::-webkit-details-marker{display:none}
