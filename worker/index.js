@@ -50,8 +50,9 @@ async function onForm(req, env){
     if(!(await underLimit(env.DB, 'fb|' + await sha(ip), 8)) || !(await underLimit(env.DB, 'fb|all', 150))) return new Response('limit', { status: 429 });
     const files = ['screenshot1', 'screenshot2', 'screenshot3'].map(n=>fd.get(n)).filter(f=>f && typeof f === 'object' && f.size > 0 && f.size < 4_000_000);
     const message = String(fd.get('message') || '').slice(0, 5000), email = String(fd.get('email') || '').slice(0, 200), context = String(fd.get('context') || '').slice(0, 600);
+    const diag = String(fd.get('diag') || '').slice(0, 12000);   // 2.88: only when the sender ticked the box
     const ok = await sendMail(env, { subject: 'Deckhand feedback' + (email ? ' van ' + email : ''),
-      text: `${message}\n\n${email ? 'E-mail: ' + email + '\n' : ''}${context}`, files });
+      text: `${message}\n\n${email ? 'E-mail: ' + email + '\n' : ''}${context}${diag ? '\n\n--- Diagnose ---\n' + diag : ''}`, files });
     return new Response(ok ? 'ok' : 'mail failed', { status: ok ? 200 : 502 });
   }
   return new Response('unknown form', { status: 400 });
@@ -146,7 +147,12 @@ export default {
         return new Response(r.body, { status: r.statusCode || 200, headers: Object.assign({}, r.headers || {}, CORS) });
       }
       if(path === '/.netlify/functions/move') return onMove(req, env);
-      if(path === '/api/seen') return onSeen(req, env, json);
+      if(path === '/api/seen'){
+        // 2.88: a flood of made-up device numbers cannot fill the database
+        const ip = req.headers.get('cf-connecting-ip') || '';
+        if(!(await underLimit(env.DB, 'seen|' + await sha(ip), 20)) || !(await underLimit(env.DB, 'seen|all', 20000))) return json({ ok: false }, 429);
+        return onSeen(req, env, json);
+      }
       if(path === '/api/stats') return onStats(req, env, json);
       if(path === '/api/deck' || path.startsWith('/api/deck/')) return onDeckApi(req, env, path, json, underLimit);
       if(path.startsWith('/d/') && (req.method === 'GET' || req.method === 'HEAD')) return onDeckPage(req, env, path, site(env, req));
