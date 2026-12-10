@@ -4201,6 +4201,10 @@ html.desk .brand-banner .desk-back{display:flex;align-items:center;justify-conte
 .dk-add-float .dk-add-opt{display:block;width:100%;text-align:left;background:none;border:none;border-bottom:1px solid var(--pop-line);color:var(--ink-text);padding:8px 12px;font-size:14px;cursor:pointer;}
 .dk-add-float .dk-add-opt:last-child{border-bottom:none;}
 .dk-add-float .dk-add-opt.on{outline:2px solid var(--ink-text);outline-offset:-2px;}
+.dk-add-list.dk-add-float.dk-add-cards{display:grid;grid-template-columns:repeat(2, var(--nsw, 200px));gap:10px;align-items:end;justify-content:start;padding:10px;max-height:none;overflow:visible;}
+.dk-add-float.dk-add-cards .dk-add-card{padding:0;border:none !important;background:none !important;line-height:0;width:var(--nsw, 200px);border-radius:4.75% / 3.5%;}
+.dk-add-float.dk-add-cards .dk-add-card img{width:100%;height:auto;aspect-ratio:63 / 88;border-radius:4.75% / 3.5%;display:block;box-shadow:0 6px 16px rgba(0,0,0,0.5);}
+.dk-add-float.dk-add-cards .dk-add-card.on{outline:2px solid var(--ink-text);outline-offset:2px;}
 /* the big card on hover never takes the mouse */
 #cardZoomBox.hover{pointer-events:none;}
 /* PC cursors (1.102): Stef's Deckhand hands, crisp (32 px, 64 px on sharp
@@ -7675,6 +7679,10 @@ function histRowHtml(e){
     <span class="hr-body"><span class="ht-n">${what}</span><span class="ht-s">${histStamp(e.ts)}${e.undone ? (nl ? ' · ongedaan' : ' · undone') : ''}${e.viaUndo ? (nl ? ' · terugdraai' : ' · undo') : ''}</span>${a ? `<button class="undo-btn" data-undo="${e.id}">${a.label}</button>` : ''}</span>
   </div>`;
 }
+function histAfter(d){
+  try{ if(state.screen === 'decklist' && state.activeDeckId === d.id){ updateDeckMeter(d); refreshCapDeckCount(d); } }catch(e){}
+  try{ refreshCapPrice(); }catch(e){}
+}
 function wireHistImages(root){
   (root||document).querySelectorAll('[data-himg]').forEach(n=>{
     if(n.dataset.w) return; n.dataset.w='1';
@@ -7700,7 +7708,8 @@ function openHistoryOverlay(d){
       applyHistAction(d, b.dataset.undo);
       renderIt();
       const box = document.getElementById('decklistBox');
-      if(box){ box.innerHTML = categorizedListHtml(d); wireDecklistInteractions(d); updateDeckMeter(d); }
+      if(box){ box.innerHTML = categorizedListHtml(d); wireDecklistInteractions(d); }
+      histAfter(d);   // 2.79: the deck's count, bar and price follow at once -- from any tab
     }));
   };
   if(!el){ el = document.createElement('div'); el.className='overlay'; el.id='historyOverlay'; }
@@ -9796,15 +9805,15 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.78';
+const APP_VERSION = '2.79';
 const CHANGELOG_NOTES = {
   en: [
-    "PC: Add a card results in a tab",
-    "PC: tabs slide down and up smoothly"
+    "PC: 1-2 matches show as cards",
+    "History: deck count updates at once"
   ],
   nl: [
-    "Pc: Kaart toevoegen in een tab",
-    "Pc: tabs schuiven soepel open en dicht"
+    "Pc: 1-2 treffers als kaartplaatje",
+    "Geschiedenis: decktelling meteen goed"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9814,6 +9823,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-10';
 const CHANGELOG_HISTORY = [
+  { v: '2.78', d: '2026-12-10',
+    en: ["PC: Add a card results in a tab", "PC: tabs slide down and up smoothly"],
+    nl: ["Pc: Kaart toevoegen in een tab", "Pc: tabs schuiven soepel open en dicht"] },
   { v: '2.77', d: '2026-12-10',
     en: ["Decks and % now beside the price", "Tap the decks line for an explanation", "Commander choice moved under the +", "Grist can be your commander"],
     nl: ["Decks en % nu naast de prijs", "Tik op de decksregel voor uitleg", "Commanderkeuze nu onder de +", "Grist kan je commander zijn"] },
@@ -11881,6 +11893,14 @@ function placeNameSuggest(){
   el.style.width = Math.round(r.width) + 'px';
   if(isDesk()){
     el.style.top = Math.round(r.bottom + 6) + 'px'; el.style.bottom = 'auto';
+    if(el.classList.contains('ns-cards')){   // 2.79 PC: the cards, as big as the room below allows
+      const cw = Math.floor(Math.max(110, Math.min(240, (vh - r.bottom - 6 - 20 - 23) * 63 / 88)));
+      const n = Math.max(1, el.children.length);
+      el.style.setProperty('--nsw', cw + 'px');
+      el.style.width = (n * cw + (n - 1) * 10 + 23) + 'px';
+      el.style.maxHeight = 'none';
+      return;
+    }
     el.style.maxHeight = Math.round(Math.max(110, Math.min(vh * 0.6, vh - r.bottom - 20))) + 'px';
     return;
   }
@@ -11913,7 +11933,7 @@ function showNameSuggest(input, list, onPick){
   _sug.input = input;
   // 2.35 phone, Search: two matches or fewer show as the cards themselves
   const imgOf = (n)=>{ try{ const bc = _bulkIdx && _bulkIdx.byName && _bulkIdx.byName.get(String(n).toLowerCase()); return bc ? cardImageMed(bulkToCardish(bc)) : ''; }catch(e){ return ''; } };
-  const imgs = (!isDesk() && input.id === 'searchName' && list.length <= 2) ? list.map(imgOf) : null;
+  const imgs = (input.id === 'searchName' && list.length <= 2) ? list.map(imgOf) : null;   // 2.79: the PC too
   const asCards = !!(imgs && imgs.every(Boolean));
   el.classList.toggle('ns-cards', asCards);
   // DOM-first = the foot of this column-reverse list: best match lowest.
@@ -21024,6 +21044,7 @@ function wireStatsTab(d){
   document.querySelectorAll('#builderBody [data-undo]').forEach(b=>b.addEventListener('click', ()=>{
     applyHistAction(d, b.dataset.undo);
     renderBuilderBody(d);   // refresh the stats view (and its history card)
+    histAfter(d);   // 2.79
   }));
   let selectedCmc = null;
   // The back handler sweeps open drill-downs via this hook — the selection
@@ -22636,7 +22657,7 @@ function wireDeskAddField(d){
     if(!names.length){ close(); return; }
     // 2.31 phone: two matches or fewer show as the cards themselves
     const imgOf = (n)=>{ try{ const bc = _bulkIdx && _bulkIdx.byName && _bulkIdx.byName.get(String(n).toLowerCase()); return bc ? cardImageMed(bulkToCardish(bc)) : ''; }catch(e){ return ''; } };
-    const imgs = (!isDesk() && names.length <= 2) ? names.map(imgOf) : null;
+    const imgs = names.length <= 2 ? names.map(imgOf) : null;   // 2.79: the PC too
     const asCards = !!(imgs && imgs.every(Boolean));
     list.classList.toggle('dk-add-cards', asCards);
     list.innerHTML = asCards
@@ -22655,6 +22676,11 @@ function wireDeskAddField(d){
       list.style.top = Math.round(r.bottom + 6) + 'px';
       list.style.left = Math.round(r.left) + 'px';
       list.style.width = Math.round(Math.max(r.width, 280)) + 'px';
+      if(asCards){   // 2.79 PC: two cards side by side, as big as the room below allows
+        const cw = Math.floor(Math.max(110, Math.min(240, (window.innerHeight - r.bottom - 6 - 20 - 23) * 63 / 88)));
+        list.style.setProperty('--nsw', cw + 'px');
+        list.style.width = (names.length * cw + (names.length - 1) * 10 + 23) + 'px';
+      }
     }
     const a = list.querySelector('.dk-add-opt.on'); if(a) a.scrollIntoView({ block: 'nearest' });
   };
