@@ -9773,13 +9773,13 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.72';
+const APP_VERSION = '2.73';
 const CHANGELOG_NOTES = {
   en: [
-    "Diagnostics now time slow pages"
+    "Similar cards opens much faster"
   ],
   nl: [
-    "Diagnose meet nu trage pagina's"
+    "Similar cards opent veel sneller"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9789,6 +9789,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-10';
 const CHANGELOG_HISTORY = [
+  { v: '2.72', d: '2026-12-10',
+    en: ["Diagnostics now time slow pages"],
+    nl: ["Diagnose meet nu trage pagina's"] },
   { v: '2.71', d: '2026-12-10',
     en: ["Change a card's mana cost per deck", "Card menu in a new order", "Pin tags explains itself"],
     nl: ["Mana cost aanpassen per deck", "Kaartmenu in nieuwe volgorde", "Uitleg bij Tags vastzetten"] },
@@ -30492,6 +30495,42 @@ async function openDeckPackages(d){
   };
   paint();
 }
+/* 2.73: Similar's candidate pools straight from the phone's own database --
+   the same questions the Scryfall searches asked (a text feature, a function
+   tag), answered in one sweep instead of nine searches in the one-at-a-time
+   queue (82 requests and 14 seconds on Stef's phone). Most played first, 60
+   per pool, like the searches. A pool the database can't fill (a tag it
+   doesn't carry) is left out, so the caller asks Scryfall for just that one. */
+function simLocalPools(ix, card, feats, tags, ciSet){
+  if(!ix || !ix.cards || !ix.cards.length) return null;
+  const out = {};
+  feats.forEach(f=>{ out['txt:' + f.k] = []; });
+  const tagOk = !!ix.tagByOid;
+  if(tagOk) tags.forEach(t=>{ out['otag:' + t] = []; });
+  const txt = feats.map(f=>[f, out['txt:' + f.k]]);
+  const tg = tagOk ? tags.map(t=>[t, out['otag:' + t]]) : [];
+  for(const bc of ix.cards){
+    if(bc.lg !== 'legal' || bc.n === card.name) continue;
+    if(/\bLand\b/.test(String(bc.tl || '').split('//')[0])) continue;
+    if(ciSet && ![...(bc.ci || '')].every(ch=>ciSet.has(ch))) continue;
+    if(txt.length){
+      const t = String(bc.ot || '').toLowerCase().replace(/\u2019/g, "'");
+      for(const [f, arr] of txt) if(f.re.test(t)) arr.push(bc);
+    }
+    if(tg.length){
+      const g = bc.o ? ix.tagByOid.get(bc.o) : null;
+      if(g && g.length) for(const [t, arr] of tg) if(g.includes(t)) arr.push(bc);
+    }
+  }
+  const rk = (bc)=>bc.rk || 999999;
+  Object.keys(out).forEach(k=>{
+    const arr = out[k];
+    if(!arr.length){ delete out[k]; return; }
+    arr.sort((a, b)=>rk(a) - rk(b));
+    out[k] = arr.slice(0, 60).map(bc=>{ const x = bulkToCardish(bc); if(x && bc._mws) x._mws = bc._mws; return x; }).filter(x=>x && isNonlandFront(x) && !isBanned(x));
+  });
+  return out;
+}
 function phraseFeats(card){
   const faces = (card.card_faces && card.card_faces.length) ? card.card_faces : [card];
   const t = faces.map(f=>f.oracle_text||'').join(' ').toLowerCase().replace(/\u2019/g, "'");
@@ -30666,6 +30705,21 @@ async function openSimilarCards(card, colorScope){
         .forEach(f=>queries.push(['txt:'+f.k, (idClause + f.q).trim()]));
       tags.forEach(tag=>queries.push(['otag:'+tag, (idClause + 'otag:' + tag).trim()]));
       const pools = {};
+      // 2.73: the phone answers first; Scryfall only for what it can't
+      if(queries.length && banFmtOf() !== 'admiral'){
+        try{
+          const ix = await bulkIndexReady();
+          const ciSetQ = (scopeDeck || (colorScope && ci.length)) ? new Set(ci.map(x=>String(x).toUpperCase())) : null;
+          const featsQ = srcFeats.filter(f=>f.q).sort((a,b)=>b.w-a.w).slice(0, 3);
+          const lp = simLocalPools(ix, card, featsQ, tags, ciSetQ);
+          if(lp){
+            Object.assign(pools, lp);
+            const before = queries.length;
+            for(let qi = queries.length - 1; qi >= 0; qi--){ if(pools[queries[qi][0]]) queries.splice(qi, 1); }
+            sfJournal('similar: ' + (before - queries.length) + ' pools from the local database, ' + queries.length + ' asked');
+          }
+        }catch(e){}
+      }
       if(queries.length){
         await runLimited(queries, async (pair)=>{
           try{
@@ -30693,6 +30747,7 @@ async function openSimilarCards(card, colorScope){
         let _corpusOk = false;
         const _admCtx = banFmtOf() === 'admiral';   // Admiral's set pool can't be proven offline
         if(!_admCtx){
+          try{ await magicWordWeights(); }catch(e){}   // 2.73: reads the corpus in bites, not in one frozen go
           try{
             const ix = await bulkIndexReady();
             _corpusOk = !!(ix && ix.cards && ix.cards.length);
@@ -30700,6 +30755,7 @@ async function openSimilarCards(card, colorScope){
             _bulkSweep(ix, card, srcWords, ciSet, null, card.name).forEach(bc=>{
               if(cand.has(bc.n) || isBanned({name: bc.n})) return;
               const x = bulkToCardish(bc);
+              if(x && bc._mws) x._mws = bc._mws;   // 2.73: words already read -- not again for every candidate
               if(x) cand.set(bc.n, { x, best: 500, tags: new Set() });
             });
           }catch(e){}
@@ -34979,7 +35035,12 @@ function namesFromLocalDb(names){
   try{ ix = _bulkIdx; }catch(e){}
   if(!ix || !ix.byName) return out;
   names.forEach(n=>{
-    const bc = ix.byName.get(String(n).toLowerCase());
+    let bc = ix.byName.get(String(n).toLowerCase());
+    // 2.73: EDHREC's partner pairs ("Rograkh, Son of Rohgahh // Thrasios,
+    // Triton Hero") are two cards, not one -- the first stands for the pair
+    // (as the lookup after this does). Asked online they only came back 404,
+    // again and again.
+    if(!bc && String(n).indexOf(' // ') > 0) bc = ix.byName.get(String(n).split(' // ')[0].trim().toLowerCase());
     if(!bc || (bc.lg && bc.lg === 'not_legal')) return;
     const c = bulkToCardish(bc);
     if(c) out.set(n, c);
@@ -44135,6 +44196,10 @@ function appReady(){
     sfJournal('boot: eerste beeld na ' + _bootPaintMs + 'ms (script ' + _bootScriptMs + 'ms, eerste render ' + _bootRenderMs + 'ms)');
   }catch(e){}
   try{ if(window.DeckhandNotify && DeckhandNotify.appReady) DeckhandNotify.appReady(); }catch(e){}
+  // 2.73: read every card's key words once, in small bites while the phone
+  // is idle after start-up -- Similar, Recommendations and Cuts need them,
+  // and reading 35,000 cards at the moment you tap froze the screen seconds
+  try{ setTimeout(()=>{ try{ magicWordWeights(); }catch(e){} }, 12000); }catch(e){}
 }
 /* ---- The offline card skeleton ---------------------------------------
    The same five colours the mana charts use, plus the app's flat gold for
