@@ -4228,6 +4228,20 @@ html.desk .brand-banner .desk-back{display:flex;align-items:center;justify-conte
 :is(.ns-card, .dk-add-card) .card-badges{line-height:normal;}
 .ns-cp{position:absolute;right:6px;bottom:6px;z-index:4;padding:2px 8px;border-radius:12px;border:1.5px solid var(--brass);background:var(--panel);color:var(--brass);font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:700;line-height:1.4;white-space:nowrap;pointer-events:none;box-shadow:0 2px 6px rgba(0,0,0,0.5);}
 html:not(.desk) .ns-cp{top:6px;bottom:auto;}
+/* 2.81: an emptied suggestion list leaves no frame behind (on any page) */
+.dk-add-list[hidden], .name-suggest:empty{display:none !important;}
+/* 2.81: the Game Changer corner sits inside the card's rounded corner */
+:is(.ns-card, .dk-add-card) .gc-mark{top:4px;left:4px;}
+/* 2.81 PC: the big card wears its marks too */
+#cardZoomBox .gc-mark{top:9px;left:9px;transform:scale(1.7);transform-origin:0 0;z-index:4;}
+#cardZoomBox .card-badges{padding:0 60px 12px 12px;gap:8px;}
+#cardZoomBox .cb{width:34px;height:34px;min-width:34px;font-size:18px;}
+/* 2.81: in a tab, a card EDHREC does not name with this commander */
+.st-incl.st-incl-none{color:var(--sub-text-2);}
+/* 2.81 PC: the tabs sit flush under the deck's bar -- no deck card peeks in between */
+html.desk .dk-tab{top:var(--dk-tab-top, calc(var(--top-h) + 50px)) !important;border-top:none !important;border-radius:0 0 14px 14px !important;}
+html.desk.dk-tab-on main.has-dock, html.desk.dk-tab-on main.has-dock:has(#builderBody), html.desk.dk-tab-on main.has-dock:has(#dlPanelBox .panel-card){padding-top:calc(var(--dk-tab-top, calc(var(--top-h) + 50px)) + var(--dk-tab-h) + 14px) !important;}
+html.desk.dk-tab-on :is(#dkTabX, #dkTabMin){top:calc(var(--dk-tab-top, calc(var(--top-h) + 50px)) + 6px) !important;}
 /* the big card on hover never takes the mouse */
 #cardZoomBox.hover{pointer-events:none;z-index:10070;}   /* 2.80: over the live suggestions too */
 /* PC cursors (1.102): Stef's Deckhand hands, crisp (32 px, 64 px on sharp
@@ -9850,25 +9864,23 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.80';
+const APP_VERSION = '2.81';
 const CHANGELOG_NOTES = {
   en: [
-    "PC: tab cards six to a row",
-    "PC: tabs show decks and %",
-    "PC: click beside folds a tab to a bar",
-    "PC: back passes the tabs by",
-    "Suggestions show the cheapest price",
-    "Suggestion cards show their marks",
-    "PC: zoom shows over suggestions"
+    "Add a card: no stray bar left behind",
+    "PC: hold the credits for diagnostics",
+    "PC: zoomed cards show their marks",
+    "Suggestions: GC corner fits the card",
+    "PC tabs: decks info on every card",
+    "PC: tabs sit flush under the bar"
   ],
   nl: [
-    "Pc: tabkaarten zes naast elkaar",
-    "Pc: tabs tonen decks en %",
-    "Pc: klik ernaast klapt tab in",
-    "Pc: terug slaat de tabs over",
-    "Suggesties tonen laagste prijs",
-    "Suggestiekaarten tonen markeringen",
-    "Pc: zoom boven de suggesties"
+    "Kaart toevoegen: geen los balkje meer",
+    "Pc: credits ingedrukt voor diagnose",
+    "Pc: zoomkaart toont markeringen",
+    "Suggesties: GC-hoekje past beter",
+    "Pc-tabs: decks-info bij elke kaart",
+    "Pc: tabs strak onder de balk"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9878,6 +9890,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-10';
 const CHANGELOG_HISTORY = [
+  { v: '2.80', d: '2026-12-10',
+    en: ["PC: tab cards six to a row", "PC: tabs show decks and %", "PC: click beside folds a tab to a bar", "PC: back passes the tabs by", "Suggestions show the cheapest price", "Suggestion cards show their marks", "PC: zoom shows over suggestions"],
+    nl: ["Pc: tabkaarten zes naast elkaar", "Pc: tabs tonen decks en %", "Pc: klik ernaast klapt tab in", "Pc: terug slaat de tabs over", "Suggesties tonen laagste prijs", "Suggestiekaarten tonen markeringen", "Pc: zoom boven de suggesties"] },
   { v: '2.79', d: '2026-12-10',
     en: ["PC: 1-2 matches show as cards", "History: deck count updates at once"],
     nl: ["Pc: 1-2 treffers als kaartplaatje", "Geschiedenis: decktelling meteen goed"] },
@@ -22710,7 +22725,7 @@ function wireDeskAddField(d){
   const inp = document.getElementById('dkAddQ'), list = document.getElementById('dkAddList');
   if(!inp || !list) return;
   let names = [], on = 0, t = null, seq = 0;
-  const close = ()=>{ list.hidden = true; list.innerHTML = ''; names = []; };
+  const close = ()=>{ list.hidden = true; list.innerHTML = ''; names = []; list.classList.remove('dk-add-cards'); };   // 2.81: no empty frame left behind
   const paint = ()=>{
     if(!names.length){ close(); return; }
     // 2.31 phone: two matches or fewer show as the cards themselves
@@ -31196,6 +31211,11 @@ function dkTabSync(){
     _dkTabOpen = nowOpen;
     const de = document.documentElement;
     if(!any) state._dkTabMin = false;
+    if(any){   // 2.81: flush under the deck's bar
+      const dock = document.querySelector('.deck-dock.dk-desk');
+      const b = dock ? Math.round(dock.getBoundingClientRect().bottom) : 0;
+      if(b > 0){ const v = b + 'px'; if(de.style.getPropertyValue('--dk-tab-top') !== v) de.style.setProperty('--dk-tab-top', v); }
+    }
     de.classList.toggle('dk-tab-min', any && !!state._dkTabMin);
     de.classList.toggle('dk-tab-on', any);
     de.classList.toggle('ov-lock', isDesk() && !!document.querySelector('body > .overlay:not(.cs-pop):not(.swipe-leaving):not(.dk-tab)'));
@@ -31265,6 +31285,7 @@ function dkTabsOnly(){
 }
 document.addEventListener('input', (e)=>{ if(e.target && e.target.id === 'dkAddQ' && state._dkTabMin) dkTabFold(false); }, true);
 try{ new MutationObserver(()=>dkTabSync()).observe(document.body, { childList: true }); }catch(e){}
+window.addEventListener('resize', ()=>{ try{ dkTabSync(); }catch(e){} });
 /* 2.30 PC: the deck bar's tools drop their words when "Add a card" would
    get less than 260px (measured with the words on) */
 {
@@ -35159,21 +35180,32 @@ function deckInclPaint(d){
   if(!d || !isDesk() || state.screen !== 'decklist') return;
   deckInclStats(d).then(st=>{
     if(!st || !isDesk() || state.screen !== 'decklist') return;
-    document.querySelectorAll('#dkAddRes, #similarOverlay, #cardRecoOverlay, #budgetOverlay').forEach(r=>{ try{ addInclToTiles(r, st); }catch(e){} });
+    document.querySelectorAll('#dkAddRes, #similarOverlay, #cardRecoOverlay, #budgetOverlay').forEach(r=>{ try{ addInclToTiles(r, st, true); }catch(e){} });
   }).catch(()=>{});
 }
-function addInclToTiles(root, st){
+function addInclToTiles(root, st, fill){
   if(!root || !st) return;
   root.querySelectorAll('.sr-tile[data-name]').forEach(t=>{
     const body = t.querySelector(':scope > .st-body');
     const row = body && body.querySelector(':scope > .st-meta-row');
-    if(!row || body.querySelector('.st-incl')) return;
+    if(!row) return;
     let nm = t.dataset.name; try{ nm = decodeURIComponent(nm); }catch(e){}
     const i = inclOf(st, nm);
-    if(!i) return;
+    const had = body.querySelector('.st-incl');
+    if(had && !(i && had.classList.contains('st-incl-none'))) return;
+    if(had) had.remove();
+    const h = i ? inclChipHtml(i) : (fill ? inclNoneHtml() : '');
+    if(!h) return;
     const btns = row.querySelector(':scope > span');
-    if(btns) btns.insertAdjacentHTML('beforebegin', inclChipHtml(i)); else row.insertAdjacentHTML('beforeend', inclChipHtml(i));
+    if(btns) btns.insertAdjacentHTML('beforebegin', h); else row.insertAdjacentHTML('beforeend', h);
   });
+}
+/* 2.81: a card the commander's EDHREC page does not list -- (almost) no deck plays it */
+function inclNoneHtml(){
+  const nl = appLang() === 'nl';
+  const tip = escapeHtml(nl ? 'EDHREC noemt deze kaart niet bij deze commander: hij zit in (bijna) geen van die decks.'
+                            : 'EDHREC does not list this card for this commander: (almost) none of its decks play it.');
+  return `<button type="button" class="st-incl st-incl-none" data-tip="${tip}" title="${tip}"><span>— decks</span><span>&lt;1%</span></button>`;
 }
 function decksNoteHtml(n){
   if(typeof n !== 'number') return '';
@@ -38714,7 +38746,15 @@ function wireSettingsPage(){
     if(main){ new MutationObserver(()=>{ try{ xtSync(); }catch(e){} }).observe(main, { subtree: true, attributes: true, attributeFilter: ['hidden'] }); xtSync(); } }
   // A long press on the credits copies the diagnostics (no button needed).
   { const fn = document.getElementById('appFootNote');
-    if(fn) wireTapHold(fn, ()=>{}, ()=>{ copyDiagnostics(); }, 900); }
+    if(fn) wireTapHold(fn, ()=>{}, ()=>{ copyDiagnostics(); }, 900);
+    // 2.81 PC: the mouse held down on it does the same
+    if(fn){
+      let mt = null, held = 0;
+      const stop = ()=>{ clearTimeout(mt); mt = null; };
+      fn.addEventListener('mousedown', (e)=>{ if(e.button !== 0) return; stop(); mt = setTimeout(()=>{ mt = null; held = Date.now(); copyDiagnostics(); }, 900); });
+      ['mouseup', 'mouseleave', 'dragstart'].forEach(ev=>fn.addEventListener(ev, stop));
+      fn.addEventListener('click', (e)=>{ if(Date.now() - held < 1500){ e.preventDefault(); e.stopPropagation(); } }, true);
+    } }
   document.getElementById('diagCopy')?.addEventListener('click', async ()=>{
     try{
       await navigator.clipboard.writeText(
@@ -42954,6 +42994,13 @@ const cardZoom = (function(){
     box.querySelectorAll(':scope > .dfc-flip-box').forEach(x=>x.remove());
     im.style.transform = ''; im.style.transition = '';
     if(card){ try{ const fh = dfcFlipHtml(card); if(fh) box.insertAdjacentHTML('beforeend', fh); }catch(e){} }
+    // 2.81: the marks (Game Changer, owned, spoiler, UB) on the big card too
+    box.querySelectorAll(':scope > .gc-mark, :scope > .card-badges').forEach(x=>x.remove());
+    try{
+      const nm = name || (card && card.name) || '';
+      const mc = card || (nm && ((typeof _tileCards !== 'undefined' && _tileCards.get(nm)) || sugCardish(nm)));
+      if(mc){ const mh = cardMarksHtml(mc); if(mh) box.insertAdjacentHTML('beforeend', mh); }
+    }catch(e){}
     open = true;
   };
   document.addEventListener('mousedown', (e)=>{
@@ -42967,8 +43014,28 @@ const cardZoom = (function(){
   window.addEventListener('resize', ()=>{ if(open) hide(); });
   document.addEventListener('keydown', (e)=>{ if(open && e.key === 'Escape') hide(); }, true);
   const price = (txt)=>{ const pr = box && box.querySelector('.cz-price'); if(!pr) return; pr.textContent = txt || ''; pr.hidden = !txt; };
-  return { show, hide, price, isOpen: ()=>open };
+  const marks = (c)=>{   // 2.81: the card the mouse rests on, when show() could not tell
+    if(!box || !c || box.querySelector(':scope > .gc-mark, :scope > .card-badges')) return;
+    try{ const mh = cardMarksHtml(c); if(mh) box.insertAdjacentHTML('beforeend', mh); }catch(e){}
+  };
+  return { show, hide, price, marks, isOpen: ()=>open };
 })();
+/* 2.81 PC: which card the big card is (for its marks) */
+function zoomCardOf(el){
+  try{
+    const tile = el.closest('.sr-tile, .sc-tile, .vg-card, .col-tile, .pair-cell, [data-name]');
+    if(tile && tile.matches('.vg-card[data-loc]') && state.screen === 'decklist'){
+      const dd = getDeck(state.activeDeckId), lc = tile.dataset.loc, ix = parseInt(tile.dataset.idx, 10);
+      const c = !dd ? null : lc === 'admiral' ? dd.admiral : lc === 'partner' ? dd.partner : lc === 'maybe' ? (dd.maybeboard || [])[ix] : (dd.cards || [])[ix];
+      if(c) return c;
+    }
+    let nm = el.tagName === 'IMG' ? (el.getAttribute('alt') || '') : '';
+    if(!nm && tile){ const im = tile.querySelector('img[alt]'); nm = im ? im.getAttribute('alt') : ''; }
+    if(!nm && tile && tile.dataset.name){ try{ nm = decodeURIComponent(tile.dataset.name); }catch(e){ nm = tile.dataset.name; } }
+    if(!nm) return null;
+    return (typeof _tileCards !== 'undefined' && _tileCards.get(nm)) || sugCardish(nm);
+  }catch(e){ return null; }
+}
 /* 1.103 PC: the price the big card shows -- the tile's own price when it
    shows one, else the remembered printing's, else today's cheapest */
 function zoomPriceText(el){
@@ -43329,6 +43396,7 @@ const HOVER_ZOOM_MS = 600;   // 1.130: a little later (was 350)
       cardZoom.show(src, mx, my, null, el.tagName === 'IMG' ? (el.getAttribute('alt') || '') : (el.closest('.vg-card')?.querySelector('.vr-n')?.textContent || ''));
       document.getElementById('cardZoomBox')?.classList.add('hover');
       try{ cardZoom.price(zoomPriceText(el)); }catch(e){}
+      try{ cardZoom.marks(zoomCardOf(el)); }catch(e){}   // 2.81
     }, HOVER_ZOOM_MS);
   }, true);
   document.addEventListener('mouseout', (e)=>{
