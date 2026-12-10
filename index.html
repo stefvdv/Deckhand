@@ -3827,6 +3827,10 @@ html.desk :is(.sr-tile, .sc-tile, .vg-card, .col-tile) img{cursor:zoom-in;}
 .llay{background:rgba(255,255,255,0.05);border:2px solid rgba(255,255,255,0.22);border-radius:12px;padding:7px;transition:transform .12s;}
 .llay.on{border:3px solid var(--gold);background:color-mix(in srgb, var(--gold) 22%, transparent);box-shadow:0 0 0 2px color-mix(in srgb, var(--gold) 35%, transparent), 0 6px 16px rgba(0,0,0,0.45);transform:scale(1.06);}
 .llay-grid{width:70px;}
+.lrot-box{padding:9px 0;border-bottom:2px solid var(--line);font-size:13.5px;}
+.lrot-map{display:grid;gap:4px;margin:10px auto 8px;grid-auto-rows:1fr;grid-auto-columns:1fr;}
+.lrot-cell{border:0;border-radius:8px;padding:0;display:flex;align-items:center;justify-content:center;min-width:0;min-height:0;overflow:hidden;cursor:pointer;color:#fff;}
+.lrot-cell b{display:inline-block;font-size:11px;font-weight:700;padding:0 2px 3px;border-bottom:3px solid #fff;white-space:nowrap;transition:transform .2s;}
 /* ===== 2.89 life counter Pro ===== */
 .life-card-v2.pro{touch-action:none;}
 .life-card-v2.pro .life-face.front{padding-bottom:64px;}
@@ -9973,29 +9977,19 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.89';
+const APP_VERSION = '2.90';
 const CHANGELOG_NOTES = {
   en: [
-    "Life counter: Pro or Casual mode",
-    "Pro: pick a commander per player",
-    "Pro: mulligans with animation",
-    "Pro: drag to deal damage",
-    "Pro: double tap to gain life",
-    "Pro: pass turn, timer and rounds",
-    "Pro games logged with analysis",
-    "Share a played game by link",
-    "PC: deck menu order mirrored"
+    "Pro: commander buttons react again",
+    "Pro games sync across devices",
+    "Life counter: turn tiles per device",
+    "Tablet sideways: the table turns too"
   ],
   nl: [
-    "Life counter: Pro of Casual",
-    "Pro: commander per speler kiezen",
-    "Pro: mulligans met animatie",
-    "Pro: slepen voor schade",
-    "Pro: dubbeltik voor levens",
-    "Pro: beurt doorgeven, klok, rondes",
-    "Pro-potjes in decklog met analyse",
-    "Gespeeld potje delen via link",
-    "Pc: deckmenu gespiegeld"
+    "Pro: commanderknoppen werken weer",
+    "Pro-potjes gaan mee met sync",
+    "Life counter: tegels draaien per toestel",
+    "Tablet liggend: tafel draait mee"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -10005,6 +9999,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-10';
 const CHANGELOG_HISTORY = [
+  { v: '2.89', d: '2026-12-10',
+    en: ["Life counter: Pro or Casual mode", "Pro: pick a commander per player", "Pro: mulligans with animation", "Pro: drag to deal damage", "Pro: double tap to gain life", "Pro: pass turn, timer and rounds", "Pro games logged with analysis", "Share a played game by link", "PC: deck menu order mirrored"],
+    nl: ["Life counter: Pro of Casual", "Pro: commander per speler kiezen", "Pro: mulligans met animatie", "Pro: slepen voor schade", "Pro: dubbeltik voor levens", "Pro: beurt doorgeven, klok, rondes", "Pro-potjes in decklog met analyse", "Gespeeld potje delen via link", "Pc: deckmenu gespiegeld"] },
   { v: '2.88', d: '2026-12-10',
     en: ["Feedback can include diagnostics", "Maker panel lists hidden features", "Shared decks in privacy notice", "Fan Content notice added", "Cleanup and small fixes"],
     nl: ["Feedback kan diagnose meesturen", "Makerspaneel toont verborgen functies", "Gedeelde decks in privacytekst", "Fan Content-vermelding toegevoegd", "Opruiming en kleine fixes"] },
@@ -38472,7 +38469,7 @@ function banPillarsHtml(){
    device last changed it; the newest change wins, piece by piece.
    A probe every few minutes costs a few bytes; data only moves when
    something changed. Caches, prices and device-only switches never sync. */
-const SYNC_KEYS = new Set(['packages', 'collection', 'folders', 'globalTags', 'printPrefs', 'printPrefsPlaced', 'trade', 'priceWatch', 'draftNames', 'authorName', 'lang', 'settings:app', 'budgetFloor', 'lifeFmt', 'logEndings']);
+const SYNC_KEYS = new Set(['packages', 'collection', 'folders', 'globalTags', 'printPrefs', 'printPrefsPlaced', 'trade', 'priceWatch', 'draftNames', 'authorName', 'lang', 'settings:app', 'budgetFloor', 'lifeFmt', 'logEndings', 'lifeGames']);
 const SYNC_URL = '/.netlify/functions/sync';
 let _syncQuiet = 0, _syncTimer = null, _syncBusy = false, _syncMetaT = null;
 const _lsSetRaw = Storage.prototype.setItem, _lsDelRaw = Storage.prototype.removeItem;
@@ -38564,11 +38561,20 @@ function syncSeed(t){
 }
 async function syncApply(changes){
   const m = syncMeta(), keys = Object.keys(changes || {});
-  let decks = 0, other = new Set();
+  let decks = 0, other = new Set(), resend = false;
   _syncQuiet++;
   try{
     for(const k of keys){
       const c = changes[k];
+      if(k === 'lifeGames' && !c.del){                     // 2.90: games merge, they never overwrite
+        let inc = []; try{ inc = JSON.parse(c.v) || []; }catch(e){}
+        const mine = proGamesRaw(), merged = JSON.stringify(proGamesMerge(mine, inc));
+        if(merged !== JSON.stringify(mine)){ try{ localStorage.setItem(LS_PREFIX + k, merged); }catch(e){} other.add(k); }
+        const st = syncState(); if(st){ st.sent = st.sent || {}; st.sent[k] = Math.max(c.t, (st.sent[k] || 0)); }
+        if(merged !== c.v){ m[k] = { t: Math.max(Date.now(), c.t + 1) }; resend = true; }
+        else m[k] = { t: c.t };
+        continue;
+      }
       if(m[k] && !(c.t > m[k].t)) continue;               // ours is as new or newer
       if(k.indexOf('deck:') === 0){
         const id = k.slice(5);
@@ -38596,6 +38602,7 @@ async function syncApply(changes){
     }
   }finally{ _syncQuiet--; }
   syncSaveMeta();
+  if(resend) syncSoon(4000);
   if(!decks && !other.size) return 0;
   // the app's memory follows its storage
   try{ if(other.has('collection')) state.collection = loadCollection(); }catch(e){}
@@ -41186,10 +41193,36 @@ const LIFE_LAYOUTS = [
   {id:'8q', count:8, areas:['a b','c d','e f','g h'],      rot:[90,270,90,270,90,270,90,270]},
   {id:'8e', count:8, areas:['a b','c d','e f','g h'],      rot:[180,180,90,270,90,270,0,0]}
 ];
-function lifeLayout(){
+function lifeLayoutBase(){
   const L = LIFE_LAYOUTS.find(x=>x.id===state.life.layout);
   if(L && L.count === state.life.count) return L;
   return LIFE_LAYOUTS.find(x=>x.count === state.life.count) || LIFE_LAYOUTS.find(x=>x.id==='4q');
+}
+/* 2.90: a tablet (or any screen) lying sideways: the whole table turns a
+   quarter clockwise -- the long sides stay the sides people sit at, and the
+   seats keep their order around the table. */
+function lifeWide(){ try{ return window.innerWidth > window.innerHeight * 1.05; }catch(e){ return false; } }
+function lifeLayout(){
+  const base = lifeLayoutBase();
+  if(!lifeWide()) return base;
+  const rows = base.areas.map(r=>r.split(' ')), R = rows.length, C = rows[0].length;
+  const areas = Array.from({ length: C }, (_, c)=>Array.from({ length: R }, (_, j)=>rows[R - 1 - j][c]).join(' '));
+  return Object.assign({}, base, { id: base.id + '-w', areas, rot: base.rot.map(r=>(r + 90) % 360) });
+}
+/* 2.90: per device, a seat can be turned a quarter at a time (life counter
+   settings). Kept per arrangement, on this device only. */
+function lifeRotDev(){ try{ const o = JSON.parse(localStorage.getItem(LS_PREFIX + 'lifeRotDev') || '{}'); return o && typeof o === 'object' ? o : {}; }catch(e){ return {}; } }
+function lifeRotOff(idx){ const a = lifeRotDev()[lifeLayout().id]; return Array.isArray(a) ? ((+a[idx] || 0) % 360 + 360) % 360 : 0; }
+function lifeSeatRot(idx, count){
+  const base = state.life.rotate ? (lifeLayout().rot[idx] ?? seatRotation(idx, count)) : 0;
+  return (base + lifeRotOff(idx)) % 360;
+}
+function lifeRotSet(fn){
+  const o = lifeRotDev(), id = lifeLayout().id, n = lifeLayout().count;
+  const a = Array.from({ length: n }, (_, i)=>(Array.isArray(o[id]) ? +o[id][i] || 0 : 0));
+  fn(a);
+  if(a.every(v=>!(v % 360))) delete o[id]; else o[id] = a.map(v=>((v % 360) + 360) % 360);
+  try{ localStorage.setItem(LS_PREFIX + 'lifeRotDev', JSON.stringify(o)); }catch(e){}
 }
 function seatRotation(i, count){
   // With the phone lying flat in the middle of the table: two players facing
@@ -41664,6 +41697,22 @@ function deskCapFit(){
   try{ new MutationObserver(go).observe(document.body, { childList: true }); }catch(e){}
   try{ const a = document.querySelector('.app'); if(a) new MutationObserver(go).observe(a, { childList: true }); }catch(e){}
   setTimeout(go, 300); }
+/* 2.90: the table in miniature -- tap a seat to turn its tile a quarter.
+   Remembered on this device, for this arrangement. */
+function lifeRotMapHtml(){
+  const nl = appLang() === 'nl', lay = lifeLayout(), ps = ensureLifePlayers();
+  const g = document.getElementById('lifeGrid'), r = g ? g.getBoundingClientRect() : null;
+  const ar = r && r.width && r.height ? (r.width / r.height) : 0.5;
+  const H = 150, W = Math.round(Math.max(60, Math.min(260, H * ar)));
+  const any = (()=>{ const a = lifeRotDev()[lay.id]; return Array.isArray(a) && a.some(v=>v % 360); })();
+  const cells = ps.slice(0, lay.count).map((p, i)=>{
+    const col = PLAYER_COLORS[i % PLAYER_COLORS.length];
+    return `<button type="button" class="lrot-cell" data-lrot="${i}" style="grid-area:${'abcdefgh'[i]};background:${col.base};"><b style="transform:rotate(${lifeSeatRot(i, lay.count)}deg);">${escapeHtml(String(p.name || ('P' + (i + 1))).slice(0, 9))}</b></button>`;
+  }).join('');
+  return `<div class="lrot-box"><div><div>${nl ? 'Tegels draaien' : 'Turn the tiles'}</div><div style="color:var(--sub-text);font-size:11.5px;margin-top:2px;">${nl ? 'Tik op een plek om die tegel een kwartslag te draaien. De streep wijst naar de speler. Onthouden op dit toestel.' : 'Tap a seat to turn its tile a quarter. The line points at the player. Remembered on this device.'}</div></div>
+    <div class="lrot-map" style="width:${W}px;height:${H}px;grid-template-areas:${lay.areas.map(a=>`'${a}'`).join(' ')};">${cells}</div>
+    <div class="life-set-pair"><button type="button" class="ghost-btn" id="lifeRotAll" style="flex:1;">${nl ? 'Alles omdraaien' : 'Flip all'}</button>${any ? `<button type="button" class="ghost-btn" id="lifeRotReset" style="flex:1;">${nl ? 'Terugzetten' : 'Reset'}</button>` : ''}</div></div>`;
+}
 function renderSettingsPanel(){
   const box = document.getElementById('lifeSettingsPanel');
   if(!box) return;
@@ -41681,6 +41730,7 @@ function renderSettingsPanel(){
   box.innerHTML = `<div class="life-panel"><h4>Settings</h4>
     ${rows.map(r=>`<div class="toggle-row"><div><div>${r.label}</div><div style="color:var(--sub-text);font-size:11.5px;margin-top:2px;">${r.sub}</div></div><label class="toggle-switch"><input type="checkbox" data-lset="${r.key}" ${S[r.key]?'checked':''}><span class="track"></span><span class="knob"></span></label></div>`).join('')}
     <div class="toggle-row"><div><div>Rotate for Pass-and-Play</div><div style="color:var(--sub-text);font-size:11.5px;margin-top:2px;">Flip cards to face each seat around the table</div></div><label class="toggle-switch"><input type="checkbox" id="rotateToggle" ${state.life.rotate?'checked':''}><span class="track"></span><span class="knob"></span></label></div>
+    ${lifeRotMapHtml()}
     ${canSetLifeBright() ? `<div class="toggle-row life-bright"><div style="flex:1;min-width:0;"><div>${_lnl ? 'Helderheid' : 'Brightness'} <b id="lifeBrightVal">${lifeBrightLabel(lifeBrightPct())}</b></div><div style="color:var(--sub-text);font-size:11.5px;margin-top:2px;">${_lnl ? 'Helemaal links: je telefoon bepaalt. Verder: vast op die stand zolang de life counter open is, en onthouden.' : 'All the way left: your phone decides. Further: locked at that level while the life counter is open, and remembered.'}</div><input type="range" id="lifeBrightRange" min="0" max="100" step="5" value="${lifeBrightPct()}" style="width:100%;margin-top:8px;accent-color:var(--brass);"></div></div>` : ''}
     <div class="toggle-row"><div><div>Planechase</div><div style="color:var(--sub-text);font-size:11.5px;margin-top:2px;">${_lnl ? 'Speel met planes en de planar die' : 'Play with planes and the planar die'}</div></div><label class="toggle-switch"><input type="checkbox" id="pcToggle" ${S.planechase?'checked':''}><span class="track"></span><span class="knob"></span></label></div>
     ${S.planechase ? `<button class="ghost-btn" id="pcDeckBtn" style="width:100%;margin-top:8px;">${_lnl ? 'Planar deck aanpassen' : 'Edit the planar deck'}</button>` : ''}
@@ -41699,7 +41749,10 @@ function renderSettingsPanel(){
   document.querySelectorAll('[data-lset]').forEach(chk=>{
     chk.addEventListener('change', ()=>{ state.life.settings[chk.dataset.lset] = chk.checked; });
   });
-  document.getElementById('rotateToggle').addEventListener('change', e=>{ state.life.rotate = e.target.checked; renderLifeGrid(); });
+  document.getElementById('rotateToggle').addEventListener('change', e=>{ state.life.rotate = e.target.checked; renderLifeGrid(); renderSettingsPanel(); });
+  box.querySelectorAll('[data-lrot]').forEach(b=>b.addEventListener('click', ()=>{ const i = +b.dataset.lrot; lifeRotSet(a=>{ a[i] = (a[i] || 0) + 90; }); renderLifeGrid(); renderSettingsPanel(); }));
+  document.getElementById('lifeRotAll')?.addEventListener('click', ()=>{ lifeRotSet(a=>{ a.forEach((v, i)=>{ a[i] = v + 180; }); }); renderLifeGrid(); renderSettingsPanel(); });
+  document.getElementById('lifeRotReset')?.addEventListener('click', ()=>{ lifeRotSet(a=>{ a.fill(0); }); renderLifeGrid(); renderSettingsPanel(); });
   document.getElementById('restartLifeBtn').addEventListener('click', restartLife);
   document.getElementById('lifeJudgeBtn')?.addEventListener('click', openJudgePopup);
   document.getElementById('lifeRestoreBtn')?.addEventListener('click', openLifeRestore);
@@ -41748,7 +41801,7 @@ function ldeltaHtml(v, fresh, plusSide){
 }
 function lifeCardHtml(p, idx, count){
   if(proOn() && state.life.expandedIdx === null) return proCardHtml(p, idx, count);   // 2.89
-  const rot = state.life.rotate ? ((lifeLayout().rot[idx] ?? seatRotation(idx, count))) : 0;
+  const rot = lifeSeatRot(idx, count);
   const open = state.life.expandedIdx === idx;
   const col = PLAYER_COLORS[idx % PLAYER_COLORS.length];
   const players = ensureLifePlayers();
@@ -41823,6 +41876,7 @@ function renderLifeGrid(){
   if(!box) return;
   const players = ensureLifePlayers();
   const lay = lifeLayout();
+  _lifeWideWas = lifeWide();   // 2.90
   const cols = lay.areas[0].split(' ').length;
   box.className = 'life-grid-v2';
   box.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
@@ -41951,7 +42005,14 @@ function layoutLifeCards(){
     }
   });
 }
-window.addEventListener('resize', ()=>{ if(state.lifeOpen) layoutLifeCards(); });
+let _lifeWideWas = null;
+window.addEventListener('resize', ()=>{
+  if(!state.lifeOpen) return;
+  const w = lifeWide();
+  if(_lifeWideWas !== null && w !== _lifeWideWas){ _lifeWideWas = w; try{ renderLifeGrid(); }catch(e){} try{ if(state.life.settingsOpen) renderSettingsPanel(); }catch(e){} return; }   // 2.90: turned sideways or back
+  _lifeWideWas = w;
+  layoutLifeCards();
+});
 function wireTapHold(el, onTap, onHold, holdMs, repeatMs){
   holdMs = holdMs || 550;
   let timer=null, rep=null, moved=false, startX=0, startY=0, held=false;
@@ -42291,7 +42352,7 @@ function proMenuHtml(p, idx){
 }
 function proCardHtml(p, idx, count){
   const L = state.life, st = L.pro.stage, nl = proNL();
-  const rot = L.rotate ? ((lifeLayout().rot[idx] ?? seatRotation(idx, count))) : 0;
+  const rot = lifeSeatRot(idx, count);
   const col = PLAYER_COLORS[idx % PLAYER_COLORS.length];
   const art = p.cmdr ? proSafeArt(p.cmdr.art) : '';
   const bg = art ? `background:linear-gradient(160deg, rgba(0,0,0,0.28), rgba(0,0,0,0.66)), url('${art}') center 28%/cover no-repeat, ${col.dark};box-shadow:inset 0 0 0 5px ${col.base};`
@@ -42328,6 +42389,15 @@ function proCardHtml(p, idx, count){
   </div></div>`;
 }
 /* ---- pressing: a tap, or a held finger that repeats ---- */
+/* 2.90: on a phone the click of a tap comes after pointerup -- by then a
+   sheet may have opened under the finger, and that click would land on its
+   backdrop and shut it at once. The click of this one tap is eaten. */
+function proEatClick(){
+  const f = (e)=>{ e.stopPropagation(); e.preventDefault(); off(); };
+  const off = ()=>{ clearTimeout(t); document.removeEventListener('click', f, true); };
+  const t = setTimeout(off, 350);
+  document.addEventListener('click', f, true);
+}
 function proPress(el, onTap, onHold, holdMs, repeatMs){
   let tm = null, rp = null, held = false, down = false, sx = 0, sy = 0;
   const stop = ()=>{ clearTimeout(tm); clearInterval(rp); tm = rp = null; };
@@ -42338,7 +42408,7 @@ function proPress(el, onTap, onHold, holdMs, repeatMs){
     if(onHold) tm = setTimeout(()=>{ held = true; onHold(); try{ navigator.vibrate && navigator.vibrate(20); }catch(_){} if(repeatMs) rp = setInterval(onHold, repeatMs); }, holdMs || 500);
   });
   el.addEventListener('pointermove', (e)=>{ if(down && Math.hypot(e.clientX - sx, e.clientY - sy) > 14){ stop(); down = false; } });
-  el.addEventListener('pointerup', (e)=>{ e.stopPropagation(); stop(); const was = down && !held; down = false; if(was) onTap(); });
+  el.addEventListener('pointerup', (e)=>{ e.stopPropagation(); stop(); const was = down && !held, wasHeld = down && held; down = false; if(was || wasHeld) proEatClick(); if(was) onTap(); });
   el.addEventListener('pointercancel', ()=>{ stop(); down = false; });
   el.addEventListener('contextmenu', (e)=>e.preventDefault());
   el.addEventListener('click', (e)=>e.stopPropagation());
@@ -42766,9 +42836,30 @@ async function proImportDeck(u){
 }
 /* ---- the end of the game ---- */
 function proGamesAll(){ try{ const a = JSON.parse(localStorage.getItem(LS_PREFIX + LIFE_GAMES_KEY) || '[]'); return Array.isArray(a) ? a.filter(g=>g && g.id && Array.isArray(g.players)) : []; }catch(e){ return []; } }
-function proGamesSave(a){ try{ localStorage.setItem(LS_PREFIX + LIFE_GAMES_KEY, JSON.stringify(a.slice(0, 100))); }catch(e){} }
+function proGamesRaw(){ try{ const a = JSON.parse(localStorage.getItem(LS_PREFIX + LIFE_GAMES_KEY) || '[]'); return Array.isArray(a) ? a.filter(g=>g && g.id) : []; }catch(e){ return []; } }
+/* 2.90: the games travel with sync. A deleted game leaves a small marker
+   (id + time) so another device does not bring it back; per game the newest
+   version wins. */
+function proGamesPack(live, tombs){
+  const ids = new Set(live.map(g=>g.id));
+  const t = tombs.filter(x=>!ids.has(x.id)).sort((a, b)=>(b.t || 0) - (a.t || 0)).slice(0, 200);
+  return live.slice().sort((x, y)=>(y.t || 0) - (x.t || 0)).slice(0, 100).concat(t);
+}
+function proGamesSave(a){ try{ localStorage.setItem(LS_PREFIX + LIFE_GAMES_KEY, JSON.stringify(proGamesPack(a, proGamesRaw().filter(x=>x.del)))); }catch(e){} }
+function proGameDel(id){
+  const raw = proGamesRaw().filter(g=>g.id !== id);
+  raw.push({ id, del: 1, t: Date.now() });
+  try{ localStorage.setItem(LS_PREFIX + LIFE_GAMES_KEY, JSON.stringify(proGamesPack(raw.filter(x=>!x.del && Array.isArray(x.players)), raw.filter(x=>x.del)))); }catch(e){}
+}
+function proGamesMerge(a, b){
+  const at = (g)=>g.del ? (g.t || 0) : (g.upd || g.t || 0);
+  const m = new Map();
+  [].concat(a || [], b || []).forEach(g=>{ if(!g || !g.id || (!g.del && !Array.isArray(g.players))) return; const o = m.get(g.id); if(!o || at(g) > at(o)) m.set(g.id, g); });
+  const all = [...m.values()];
+  return proGamesPack(all.filter(g=>!g.del), all.filter(g=>g.del));
+}
 function proGameGet(id){ return proGamesAll().find(g=>g.id === id) || null; }
-function proGamePut(rec){ const a = proGamesAll().filter(g=>g.id !== rec.id); a.unshift(rec); a.sort((x, y)=>(y.t || 0) - (x.t || 0)); proGamesSave(a); }
+function proGamePut(rec){ rec.upd = Date.now(); const a = proGamesAll().filter(g=>g.id !== rec.id); a.unshift(rec); a.sort((x, y)=>(y.t || 0) - (x.t || 0)); proGamesSave(a); }
 function proPendAll(){ try{ const a = JSON.parse(localStorage.getItem(LS_PREFIX + LIFE_PEND_KEY) || '[]'); return Array.isArray(a) ? a : []; }catch(e){ return []; } }
 function proPendSet(a){ try{ localStorage.setItem(LS_PREFIX + LIFE_PEND_KEY, JSON.stringify(a.slice(0, 20))); }catch(e){} }
 function proBuildRecord(w){
@@ -42821,7 +42912,7 @@ function proGameOver(w){
 }
 function proUndoEnd(id){
   const L = state.life;
-  proGamesSave(proGamesAll().filter(g=>g.id !== id));
+  proGameDel(id);
   (state.decksIndex || []).forEach(d=>{ if(d.playLog && d.playLog.some(e=>e.gid === id)){ d.playLog = d.playLog.filter(e=>e.gid !== id); scheduleSave(d); } });
   if(L.pro){ L.pro.stage = 'play'; L.pro.turnT0 = Date.now(); }
   L._winLogged = null;
@@ -43007,7 +43098,7 @@ function openProGame(id){
   let next = null;
   m.querySelector('#pgInfo').addEventListener('click', ()=>{ next = 'info'; brSheetClose('proGameSheet'); });
   m.querySelector('#pgShare').addEventListener('click', ()=>proShareGame(id));
-  m.querySelector('#pgDel').addEventListener('click', ()=>openInAppConfirm(nl ? 'Dit potje verwijderen? Het blijft in de decklogs staan.' : 'Delete this game? It stays in the deck logs.', (ok)=>{ if(!ok) return; proGamesSave(proGamesAll().filter(x=>x.id !== id)); proPendSet(proPendAll().filter(x=>x.id !== id)); brSheetClose('proGameSheet'); try{ renderSettingsPanel(); }catch(e){} }, { danger: true, ok: nl ? 'Verwijderen' : 'Delete' }));
+  m.querySelector('#pgDel').addEventListener('click', ()=>openInAppConfirm(nl ? 'Dit potje verwijderen? Het blijft in de decklogs staan.' : 'Delete this game? It stays in the deck logs.', (ok)=>{ if(!ok) return; proGameDel(id); proPendSet(proPendAll().filter(x=>x.id !== id)); brSheetClose('proGameSheet'); try{ renderSettingsPanel(); }catch(e){} }, { danger: true, ok: nl ? 'Verwijderen' : 'Delete' }));
   m.addEventListener('click', (e)=>{ if(e.target === m) brSheetClose('proGameSheet'); });
   brSheetOpen(m, 'proGameSheet', ()=>{ if(next === 'info') setTimeout(()=>openProGameInfo(id), 0); });
 }
