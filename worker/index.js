@@ -146,6 +146,15 @@ export default {
       if(path === '/.netlify/functions/move') return onMove(req, env);
       if(path === '/api/deck' || path.startsWith('/api/deck/')) return onDeckApi(req, env, path, json, underLimit);
       if(path.startsWith('/d/') && (req.method === 'GET' || req.method === 'HEAD')) return onDeckPage(req, env, path, site(env, req));
+      if(path === '/.well-known/assetlinks.json'){
+        // Android App Links: a deck link (/d/...) opens in the Deckhand app
+        // when it is installed (APK 1.5+), else in the browser as before.
+        return new Response(JSON.stringify([{
+          relation: ['delegate_permission/common.handle_all_urls'],
+          target: { namespace: 'android_app', package_name: 'app.deckhand.companion',
+            sha256_cert_fingerprints: ['85:EA:59:F3:EE:44:A5:23:D4:1F:0B:49:E7:15:AE:04:70:E0:6B:FA:1A:06:58:3F:11:F7:F3:0C:16:EA:3B:B0'] }
+        }]), { headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=3600' } });
+      }
       if(path === '/.netlify/functions/push-subscribe'){
         // Web push is not on the Cloudflare side (yet): the Android app checks for itself.
         return json({ ok: false, error: 'off' }, 501);
