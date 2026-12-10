@@ -13,6 +13,7 @@ import newsFn from '../netlify/functions/news.js';
 import { syncHandle } from './sync.js';
 import { kvStore } from './store.js';
 import { sendMail } from './mail.js';
+import { onDeckApi, onDeckPage } from './decks.js';   // 2.83: short deck links
 
 const DATA_FILES = new Set(['oracle-slim.jsonl.gz', 'rulings-slim.jsonl.gz', 'bulk-meta.json', 'tags-slim.jsonl.gz', 'tags-index.json',
   'combos-slim.jsonl.gz', 'prices-slim.tsv.gz', 'prices-meta.json', 'arthash.tsv.gz', 'arthash-meta.json', 'meta.json', 'edhrec-slim.json.gz', 'edhrec-meta.json']);
@@ -107,7 +108,7 @@ async function onData(name, req){
 export default {
   async fetch(req, env, ctx){
     const url = new URL(req.url), path = url.pathname;
-    if(req.method === 'OPTIONS' && path.startsWith('/.netlify/functions/')) return new Response(null, { status: 204, headers: CORS });
+    if(req.method === 'OPTIONS' && (path.startsWith('/.netlify/functions/') || path.startsWith('/api/'))) return new Response(null, { status: 204, headers: CORS });
     try{
       if(path === '/.netlify/functions/judge'){
         if(req.method !== 'POST') return json({ ok: false }, 405);
@@ -143,6 +144,8 @@ export default {
         return new Response(r.body, { status: r.statusCode || 200, headers: Object.assign({}, r.headers || {}, CORS) });
       }
       if(path === '/.netlify/functions/move') return onMove(req, env);
+      if(path === '/api/deck' || path.startsWith('/api/deck/')) return onDeckApi(req, env, path, json, underLimit);
+      if(path.startsWith('/d/') && (req.method === 'GET' || req.method === 'HEAD')) return onDeckPage(req, env, path, site(env, req));
       if(path === '/.netlify/functions/push-subscribe'){
         // Web push is not on the Cloudflare side (yet): the Android app checks for itself.
         return json({ ok: false, error: 'off' }, 501);

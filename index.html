@@ -9875,21 +9875,19 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.82';
+const APP_VERSION = '2.83';
 const CHANGELOG_NOTES = {
   en: [
-    "PC: played vs rarely played at a glance",
-    "PC: bigger decks info in tabs",
-    "GC letters sit on their corner",
-    "PC: scroll follows the mouse off a tab",
-    "PC: no deck rim beside a tab"
+    "Share decks with a short link",
+    "Deck page for people without the app",
+    "Copy shared decks to Moxfield/Archidekt",
+    "Shared page shows stats and deck log"
   ],
   nl: [
-    "Pc: gespeeld of zelden, meteen te zien",
-    "Pc: grotere decks-info in tabs",
-    "GC-letters staan op hun hoekje",
-    "Pc: scrollen volgt de muis uit een tab",
-    "Pc: geen deckrandje naast een tab"
+    "Decks delen met een korte link",
+    "Deckpagina voor mensen zonder app",
+    "Gedeeld deck naar Moxfield/Archidekt",
+    "Gedeelde pagina toont stats en decklog"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9899,6 +9897,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-10';
 const CHANGELOG_HISTORY = [
+  { v: '2.82', d: '2026-12-10',
+    en: ["PC: played vs rarely played at a glance", "PC: bigger decks info in tabs", "GC letters sit on their corner", "PC: scroll follows the mouse off a tab", "PC: no deck rim beside a tab"],
+    nl: ["Pc: gespeeld of zelden, meteen te zien", "Pc: grotere decks-info in tabs", "GC-letters staan op hun hoekje", "Pc: scrollen volgt de muis uit een tab", "Pc: geen deckrandje naast een tab"] },
   { v: '2.81', d: '2026-12-10',
     en: ["Add a card: no stray bar left behind", "PC: hold the credits for diagnostics", "PC: zoomed cards show their marks", "Suggestions: GC corner fits the card", "PC tabs: decks info on every card", "PC: tabs sit flush under the bar"],
     nl: ["Kaart toevoegen: geen los balkje meer", "Pc: credits ingedrukt voor diagnose", "Pc: zoomkaart toont markeringen", "Suggesties: GC-hoekje past beter", "Pc-tabs: decks-info bij elke kaart", "Pc: tabs strak onder de balk"] },
@@ -18765,6 +18766,7 @@ async function openShareQr(d, url, text){
   // 1.64: the full deck if it fits; else without the maybeboard; else also
   // without primer and description. The shared link stays complete.
   let svg = qrSvg(url), note = '';
+  const short = /\/d\/[A-Za-z0-9]{8}$/.test(url);   // 2.83
   if(!svg && (d.maybeboard || []).length){ try{ svg = qrSvg(await buildShareUrl(d, { noMaybe: true })); if(svg) note = T('De QR-code is zonder maybeboard \u2014 de link heeft alles.', 'The QR code leaves out the maybeboard \u2014 the link has everything.'); }catch(e){} }
   if(!svg){ try{ svg = qrSvg(await buildShareUrl(d, { noMaybe: true, lean: true })); if(svg) note = T('De QR-code is zonder maybeboard en primer \u2014 de link heeft alles.', 'The QR code leaves out the maybeboard and primer \u2014 the link has everything.'); }catch(e){} }
   const m = document.createElement('div');
@@ -18772,7 +18774,8 @@ async function openShareQr(d, url, text){
   m.innerHTML = `<div class="deckpick bc-sheet">
     <div class="px-quick"><button type="button" class="primary-btn" id="sqShare" style="flex:1;margin:0;">${T('Deel link', 'Share link')}</button><button type="button" class="ghost-btn" id="sqCopy" style="flex:1;margin:0;">${T('Kopieer', 'Copy')}</button></div>
     ${svg ? `<div class="qr-box">${svg}</div>` : `<div class="empty-note">${T('Dit deck is te groot voor een QR-code \u2014 deel de link.', 'This deck is too big for a QR code \u2014 share the link.')}</div>`}
-    <div class="bc-head"><div><b>${escapeHtml(d.name)}</b><span>${T('Laat iemand deze code scannen met de camera.', 'Let someone scan this code with their camera.')}${note ? '<br>' + note : ''}</span></div></div>
+    <div class="bc-head"><div><b>${escapeHtml(d.name)}</b><span>${short ? T('Iedereen met de link ziet het deck, de stats en de decklog \u2014 ook zonder app \u2014 en kan het naar Moxfield of Archidekt kopi\u00ebren. Deel je opnieuw, dan wordt deze pagina bijgewerkt.', 'Anyone with the link sees the deck, its stats and its deck log \u2014 no app needed \u2014 and can copy it to Moxfield or Archidekt. Sharing again updates this page.') : T('Laat iemand deze code scannen met de camera.', 'Let someone scan this code with their camera.')}${note ? '<br>' + note : ''}</span></div></div>
+    ${short ? `<div class="px-quick"><a class="ghost-btn" id="sqOpen" href="${escapeHtml(url)}" target="_blank" rel="noopener" style="flex:1;margin:0;text-align:center;">${T('Bekijk de pagina', 'View the page')}</a><button type="button" class="ghost-btn" id="sqStop" style="flex:1;margin:0;">${T('Stop met delen', 'Stop sharing')}</button></div>` : ''}
   </div>`;
   m.addEventListener('click', (e)=>{ if(e.target === m) brSheetClose('shareQrSheet'); });
   brSheetOpen(m, 'shareQrSheet', ()=>{});
@@ -18781,7 +18784,116 @@ async function openShareQr(d, url, text){
     if(navigator.share){ try{ await navigator.share({ title: d.name, text, url }); return; }catch(e){ if(e && e.name === 'AbortError') return; } }
     try{ await navigator.clipboard.writeText(url); toast(T('Link gekopieerd.', 'Link copied.')); }catch(e){}
   });
+  m.querySelector('#sqStop')?.addEventListener('click', ()=>{
+    openInAppConfirm(T('Stoppen met delen? De link werkt daarna niet meer.', 'Stop sharing? The link will no longer work.'), async ok=>{
+      if(!ok) return;
+      const done = await revokeDeckShare(d);
+      toast(done ? T('De link werkt niet meer.', 'The link no longer works.') : T('Dat lukte niet \u2014 probeer het zo opnieuw.', 'That did not work \u2014 try again in a moment.'));
+      if(done) brSheetClose('shareQrSheet');
+    });
+  });
   m.querySelector('#sqCopy').addEventListener('click', async ()=>{ try{ await navigator.clipboard.writeText(url); toast(T('Link gekopieerd.', 'Link copied.')); }catch(e){ toast(T('Kopi\u00ebren lukte niet.', 'Could not copy.')); } });
+}
+/* 2.83: short deck links. The deck goes to Deckhand's server once; the link
+   /d/<code> is a public page (no app needed) with copy buttons for Moxfield
+   and Archidekt, the stats and the deck log. Sharing again updates it. */
+const DECK_SHARE_KEY = LS_PREFIX + 'deckShareKey';
+function deckShareKey(){
+  let k = '';
+  try{ k = localStorage.getItem(DECK_SHARE_KEY) || ''; }catch(e){}
+  if(!/^[0-9a-f]{32}$/.test(k)){
+    const b = new Uint8Array(16); crypto.getRandomValues(b);
+    k = Array.from(b).map(x=>x.toString(16).padStart(2, '0')).join('');
+    try{ localStorage.setItem(DECK_SHARE_KEY, k); }catch(e){}
+  }
+  return k;
+}
+function deckShareBase(){ return DECKHAND_SITE.replace(/\/$/, ''); }
+function shareCardEur(c){
+  try{
+    if(c.pin){ const pe = printEur(c); if(pe != null && !isNaN(pe)) return Math.round(pe * 100) / 100; }
+    const hit = state.priceCache && state.priceCache[c.name];
+    if(hit && typeof hit.v === 'number') return Math.round(hit.v * 100) / 100;
+    const b = bulkEurFor(c.name);
+    return (typeof b === 'number' && isFinite(b)) ? Math.round(b * 100) / 100 : null;
+  }catch(e){ return null; }
+}
+async function deckSharePayload(d){
+  const nl = appLang() === 'nl';
+  const isLand = (c)=>/\bLand\b/.test(frontFace(c).type_line || '');
+  const slim = (c, q)=>{ const o = { n: c.name, q: q || 1, mc: frontFace(c).mana_cost || c.mana_cost || '' };
+    const p = shareCardEur(c); if(p != null) o.p = p;
+    try{ const im = cardImageMed(c); if(im) o.img = im; }catch(e){}
+    try{ if(isGameChanger(c)) o.gc = 1; }catch(e){}
+    return o; };
+  const stack = (arr)=>{ const m = new Map(); arr.forEach(c=>{ const e = m.get(c.name); if(e) e.q += (c.qty || 1); else m.set(c.name, { c, q: c.qty || 1 }); }); return Array.from(m.values()); };
+  const G = [['creature', 'Creatures', 'Wezens'], ['planeswalker', 'Planeswalkers', 'Planeswalkers'], ['instant', 'Instants', 'Instants'], ['sorcery', 'Sorceries', 'Sorceries'],
+             ['artifact', 'Artifacts', 'Artefacten'], ['enchantment', 'Enchantments', 'Enchantments'], ['battle', 'Battles', 'Battles'], ['land', 'Lands', 'Landen'], ['', 'Other', 'Overig']];
+  const by = {};
+  stack(d.cards || []).forEach(({ c, q })=>{ const k = isLand(c) ? 'land' : primaryTypeOf(c); (by[k] = by[k] || []).push(slim(c, q)); });
+  const groups = G.filter(g=>by[g[0]]).map(g=>({ t: nl ? g[2] : g[1], cards: by[g[0]].sort((a, b)=>a.n.localeCompare(b.n)) }));
+  const leaders = deckLeaders(d).map(c=>slim(c, 1));
+  // stats, as the deck page shows them
+  const all = deckLeaders(d).concat(d.cards || []), q = (c)=>c.qty || 1;
+  const total = all.reduce((a, c)=>a + q(c), 0), lands = all.filter(isLand).reduce((a, c)=>a + q(c), 0);
+  const pool = all.filter(c=>!isLand(c));
+  const avg = pool.length ? Math.round(100 * pool.reduce((a, c)=>a + (c.cmc || 0), 0) / pool.length) / 100 : 0;
+  const curve = [0, 0, 0, 0, 0, 0, 0, 0];
+  (d.cards || []).forEach(c=>{ if(countsForCurve(c)) curve[Math.min(Math.round(c.cmc || 0), 7)] += q(c); });
+  const types = groups.map(g=>[g.t, g.cards.reduce((a, c)=>a + c.q, 0)]);
+  let price = 0; try{ const dv = deckPriceFromCache(d); price = dv && dv.total > 0 ? Math.round(dv.total * 100) / 100 : 0; }catch(e){}
+  let br = null; try{ br = bracketEstimate(d, null); }catch(e){}
+  const stats = { cards: total, lands, avg, curve, types, price, gc: br ? br.gc : 0 };
+  if(!deckIsConstructed(d) && br) stats.bracket = br.b;
+  // the deck log: games played and the changes
+  const day = (t)=>{ try{ const x = new Date(t); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); }catch(e){ return ''; } };
+  let games = null;
+  const ls = logStatsFor(d);
+  if(ls){
+    games = { n: ls.games, w: ls.wins, turns: ls.avgTurns, mvp: ls.topMvp, weak: ls.topWeak,
+      list: (d.playLog || []).slice(-25).reverse().map(g=>({ d: day(g.t), res: g.res, by: g.by || '', turns: g.turns, pod: g.pod, note: g.note || '' })) };
+  }
+  const verb = (e)=>{
+    const A = nl ? 'Toegevoegd' : 'Added', R = nl ? 'Verwijderd' : 'Removed', M = nl ? 'naar' : 'to';
+    switch(e.type){
+      case 'add': return ['add', A]; case 'remove': return ['rem', R];
+      case 'addMaybe': return ['add', A + ' (Maybeboard)']; case 'removeMaybe': return ['rem', R + ' (Maybeboard)'];
+      case 'toMaybe': return ['mov', M + ' Maybeboard']; case 'toMain': return ['mov', M + ' Main deck'];
+      case 'admiral': return ['mov', 'Commander']; case 'bulk': return ['mov', nl ? 'Bulk' : 'Bulk'];
+      default: return null;
+    }
+  };
+  const log = (d.changelog || []).filter(e=>!e.undone && !e.viaUndo).slice(0, 60).map(e=>{ const v = verb(e); return v ? { d: day(e.ts), k: v[0], a: v[1], n: e.name || '' } : null; }).filter(Boolean);
+  // what "Open in Deckhand" imports (the same as the long links carry)
+  const x = { n: d.name, a: d.admiral ? d.admiral.name : null, a2: d.partner ? d.partner.name : null,
+    c: (d.cards || []).map(c=>c.name), m: (d.maybeboard || []).map(c=>c.name), p: d.primer || '', ds: d.description || '',
+    wr: ls ? { w: ls.wins, l: ls.losses } : null, by: d.author || '', f: deckFormat(d) };
+  return { v: 1, lang: nl ? 'nl' : 'en', name: d.name, by: d.author || '', fmt: fmtLabelOf(deckFormat(d)), ci: deckColorIdentity(d).join(''),
+    leaders, groups, maybe: stack(d.maybeboard || []).map(({ c, q })=>slim(c, q)).sort((a, b)=>a.n.localeCompare(b.n)),
+    stats, games, log, desc: d.description || '', primer: d.primer || '', x };
+}
+async function publishDeckShare(d){
+  const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const tm = setTimeout(()=>{ try{ ctl && ctl.abort(); }catch(e){} }, 9000);
+  try{
+    const deck = await deckSharePayload(d);
+    const r = await fetch(deckShareBase() + '/api/deck', { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ key: deckShareKey(), id: d.shareId || '', deck }), signal: ctl ? ctl.signal : undefined });
+    const j = await r.json().catch(()=>null);
+    if(!r.ok || !j || !j.ok || !j.id) return null;
+    if(d.shareId !== j.id){ d.shareId = j.id; persistDeck(d); }
+    return deckShareBase() + '/d/' + j.id;
+  }catch(e){ return null; }
+  finally{ clearTimeout(tm); }
+}
+async function revokeDeckShare(d){
+  try{
+    const r = await fetch(deckShareBase() + '/api/deck', { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ key: deckShareKey(), id: d.shareId || '', revoke: true }) });
+    if(!r.ok) return false;
+    delete d.shareId; persistDeck(d);
+    return true;
+  }catch(e){ return false; }
 }
 async function shareDeck(d){
   // A share *link* only exists if this app itself lives at a real web address.
@@ -18816,9 +18928,13 @@ async function shareDeck(d){
     if(d.author){ try{ localStorage.setItem(LS_PREFIX+'authorName', d.author); }catch(e){} }
     persistDeck(d);
   }
-  let url;
-  try{ url = await buildShareUrl(d); }
-  catch(e){ console.error('share encode failed', e); toast('Could not build a share link for this deck.'); return; }
+  let url = null;
+  // 2.83: a short link with a public deck page; the long link when offline
+  try{ toast(appLang() === 'nl' ? 'Deck-link maken\u2026' : 'Making the deck link\u2026', 1500); url = await publishDeckShare(d); }catch(e){ url = null; }
+  if(!url){
+    try{ url = await buildShareUrl(d); }
+    catch(e){ console.error('share encode failed', e); toast('Could not build a share link for this deck.'); return; }
+  }
   const isLocalFile = location.protocol === 'file:' || location.protocol === 'content:';
   const text = `${d.name} — ${fmtLabelOf(deckFormat(d))} format decklist`;
   // 1.63: a sheet with the QR code first; Share link / Copy from there
@@ -18838,6 +18954,8 @@ function pendingShareToken(){
   try{
     const q = new URL(location.href).searchParams.get('deck');
     if(q) return q;
+    const ds = new URL(location.href).searchParams.get('ds');   // 2.83: a short deck link
+    if(ds && /^[A-Za-z0-9]{8}$/.test(ds)) return 'ds:' + ds;
   }catch(e){}
   const h = location.hash || '';
   if(h.startsWith('#deck=')) return h.slice(6);   // legacy links keep working
@@ -18848,6 +18966,15 @@ async function checkShareLink(){
   if(!token) return false;
   history.replaceState({screen:'home'}, '', location.pathname); // don't re-import on refresh
   let payload;
+  if(token.indexOf('ds:') === 0){   // 2.83
+    try{
+      const r = await fetch(deckShareBase() + '/api/deck/' + token.slice(3));
+      const j = await r.json();
+      if(!j || !j.ok || !j.deck || !j.deck.x) throw new Error('gone');
+      openShowcase(j.deck.x, { fromLink: true });
+      return true;
+    }catch(e){ appReady(); toast(appLang() === 'nl' ? 'Dit deck wordt niet meer gedeeld.' : 'This deck is no longer shared.', 4000); return false; }
+  }
   try{ payload = await decodeShareToken(token); }
   catch(e){ console.error('share decode failed', e); appReady(); toast('This deck link arrived incomplete — messaging apps sometimes cut long links. Ask the sender to copy the link (Share → copy) and send it as-is.', 5000); return false; }
   openShowcase(payload, {fromLink:true});

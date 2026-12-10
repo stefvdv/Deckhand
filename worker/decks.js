@@ -1,0 +1,189 @@
+/* Deckhand 2.83: short deck links.
+   The app sends a deck here once (POST /api/deck) and gets a short code; the
+   link /d/<code> is a public deck page -- no app, no invitation needed --
+   with copy buttons for Moxfield / Archidekt, the stats and the deck log.
+   GET /api/deck/<code> gives the app the deck back ("Open in Deckhand").
+   Sharing the same deck again updates the same link: the device proves it
+   is the one that made it with its own secret key (only a hash is kept). */
+import { kvStore } from './store.js';
+
+const MAX = 400_000;                       // characters of one shared deck
+const ID_RE = /^[A-Za-z0-9]{8}$/;
+const esc = (s)=>String(s == null ? '' : s).replace(/[&<>"']/g, c=>({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const sha = async (s)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))).map(b=>b.toString(16).padStart(2, '0')).join('');
+const newId = ()=>{
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789', b = new Uint8Array(8);
+  crypto.getRandomValues(b);
+  return Array.from(b).map(x=>A[x % A.length]).join('');
+};
+
+/* POST /api/deck  { key, id?, deck }      -> { ok, id }
+   POST /api/deck  { key, id, revoke:true } -> { ok }
+   GET  /api/deck/<id>                      -> the deck */
+export async function onDeckApi(req, env, path, json, underLimit){
+  const db = env.DB;
+  if(!db) return json({ ok: false, error: 'store' }, 503);
+  const st = kvStore(db, 'deck');
+  if(req.method === 'GET'){
+    const id = path.split('/')[3] || '';
+    if(!ID_RE.test(id)) return json({ ok: false, error: 'id' }, 400);
+    const rec = await st.get(id, { type: 'json' });
+    if(!rec || !rec.d) return json({ ok: false, error: 'gone' }, 404);
+    return json({ ok: true, id, deck: rec.d });
+  }
+  if(req.method !== 'POST') return json({ ok: false }, 405);
+  const text = await req.text();
+  if(!text || text.length > MAX + 2000) return json({ ok: false, error: 'size' }, 413);
+  let body; try{ body = JSON.parse(text); }catch(e){ return json({ ok: false, error: 'json' }, 400); }
+  const key = String(body.key || '');
+  if(!/^[0-9a-f]{32,64}$/.test(key)) return json({ ok: false, error: 'key' }, 400);
+  const owner = await sha('deck|' + key);
+  let id = String(body.id || '');
+  if(id && !ID_RE.test(id)) id = '';
+  const old = id ? await st.get(id, { type: 'json' }) : null;
+  if(old && old.o !== owner) id = '';                       // not this device's link: a new one
+  if(body.revoke){
+    if(id && old){ await st.delete(id); }
+    return json({ ok: true });
+  }
+  const deck = body.deck;
+  if(!deck || typeof deck !== 'object' || !deck.name) return json({ ok: false, error: 'deck' }, 400);
+  const ip = req.headers.get('cf-connecting-ip') || '';
+  if(!(await underLimit(db, 'dk|' + await sha(ip), 120)) || !(await underLimit(db, 'dk|all', 5000))) return json({ ok: false, error: 'limit' }, 429);
+  if(!id || !old){ for(let i = 0; i < 5; i++){ id = newId(); if(!(await st.get(id))) break; } }
+  deck.t = Date.now();
+  await st.setJSON(id, { o: owner, d: deck });
+  return json({ ok: true, id });
+}
+
+/* ---------- the public deck page ---------- */
+const COLORS = { W: '#f8f1d2', U: '#7ab8e6', B: '#a99bb0', R: '#e8846b', G: '#7fc08a' };
+const num = (v)=>{ const n = Number(v); return isFinite(n) ? Math.round(n * 100) / 100 : 0; };
+const img = (u)=>/^https:\/\/[a-z0-9.-]+\/[^'"()<>\s\\]*$/i.test(String(u || '')) ? String(u) : '';
+const eur = (v)=>typeof v === 'number' && isFinite(v) ? '€' + v.toFixed(2) : '';
+const sym = (mc)=>String(mc || '').replace(/\{([^}]{1,6})\}/g, (m, x)=>`<img class="ms" src="https://svgs.scryfall.io/card-symbols/${encodeURIComponent(x.replace(/\//g, ''))}.svg" alt="${esc(m)}">`).replace(/[^<>]+(?=<|$)/g, t=>esc(t));
+
+const arr = (a)=>Array.isArray(a) ? a.filter(c=>c && typeof c.n === 'string') : [];
+const cardsOf = (d)=>(Array.isArray(d.groups) ? d.groups : []).flatMap(g=>arr(g && g.cards));
+const qn = (c)=>Math.max(1, Math.min(99, Math.round(Number(c.q) || 1)));
+function moxText(d){
+  const out = [];
+  if(arr(d.leaders).length){ out.push('Commander'); arr(d.leaders).forEach(c=>out.push('1 ' + c.n)); out.push(''); }
+  out.push('Deck');
+  cardsOf(d).forEach(c=>out.push(qn(c) + ' ' + c.n));
+  return out.join('\n');
+}
+function archText(d){
+  const out = [];
+  arr(d.leaders).forEach(c=>out.push('1x ' + c.n + ' [Commander{top}]'));
+  cardsOf(d).forEach(c=>out.push(qn(c) + 'x ' + c.n));
+  arr(d.maybe).forEach(c=>out.push(qn(c) + 'x ' + c.n + ' [Maybeboard{noDeck}{noPrice}]'));
+  return out.join('\n');
+}
+function plainText(d){
+  const out = [];
+  arr(d.leaders).forEach(c=>out.push('1 ' + c.n));
+  cardsOf(d).forEach(c=>out.push(qn(c) + ' ' + c.n));
+  return out.join('\n');
+}
+
+export function deckPageHtml(d, id, site){
+  const nl = d.lang === 'nl';
+  const T = (a, b)=>nl ? a : b;
+  const L = (Array.isArray(d.leaders) ? d.leaders : []).filter(c=>c && c.n), st = d.stats || {}, g = d.games && typeof d.games === 'object' ? d.games : null;
+  const title = esc(d.name) + ' — Deckhand';
+  const hero = L[0] && img(L[0].img) ? img(L[0].img).replace('/normal/', '/art_crop/') : '';
+  const pips = String(d.ci || '').split('').filter(c=>COLORS[c]).map(c=>`<i class="pip" style="background:${COLORS[c]}" title="${c}"></i>`).join('');
+  const curve = Array.isArray(st.curve) ? st.curve.slice(0, 12).map(num) : [];
+  const cmax = Math.max(1, ...curve);
+  const row = (c)=>`<li${img(c.img) ? ` data-img="${esc(img(c.img))}"` : ''}><span class="q">${num(c.q) || 1}</span><a class="n" href="https://scryfall.com/search?q=${encodeURIComponent('!"' + c.n + '"')}" target="_blank" rel="noopener">${esc(c.n)}</a>${c.gc ? '<span class="gc" title="Game Changer">GC</span>' : ''}<span class="mc">${sym(c.mc)}</span><span class="p">${eur(c.p)}</span></li>`;
+  const groups = (Array.isArray(d.groups) ? d.groups : []).filter(gr=>gr && Array.isArray(gr.cards)).map(gr=>`<section class="grp"><h3>${esc(gr.t)} <span>${gr.cards.reduce((a, c)=>a + (num(c.q) || 1), 0)}</span></h3><ul>${gr.cards.map(row).join('')}</ul></section>`).join('');
+  if(!Array.isArray(d.maybe)) d.maybe = [];
+  const maybe = d.maybe.length ? `<section class="grp"><h3>Maybeboard <span>${d.maybe.length}</span></h3><ul>${d.maybe.map(row).join('')}</ul></section>` : '';
+  const leaders = L.map(c=>`<a class="lead" href="https://scryfall.com/search?q=${encodeURIComponent('!"' + c.n + '"')}" target="_blank" rel="noopener">${img(c.img) ? `<img src="${esc(img(c.img))}" alt="${esc(c.n)}">` : esc(c.n)}</a>`).join('');
+  const types = (Array.isArray(st.types) ? st.types : []).map(x=>Array.isArray(x) ? `<span><b>${num(x[1])}</b> ${esc(x[0])}</span>` : '').join('');
+  if(g){ g.n = num(g.n); g.w = num(g.w); g.turns = num(g.turns); }
+  const pairs = (a)=>(Array.isArray(a) ? a : []).filter(Array.isArray).map(([n, k])=>`${esc(n)} ×${num(k)}`).join(', ');
+  const games = g && g.n ? `<section class="box"><h2>${T('Gespeelde potjes', 'Games played')}</h2>
+      <div class="kpis"><span><b>${g.n}</b> ${T('potjes', 'games')}</span><span><b>${g.w}–${g.n - g.w}</b> ${T('gewonnen–verloren', 'won–lost')}</span><span><b>${Math.round(100 * g.w / g.n)}%</b> winrate</span>${g.turns ? `<span><b>${g.turns}</b> ${T('beurten gem.', 'turns avg')}</span>` : ''}</div>
+      ${pairs(g.mvp) ? `<p class="sub">MVP: ${pairs(g.mvp)}</p>` : ''}
+      ${pairs(g.weak) ? `<p class="sub">${T('Zwakste kaart', 'Weakest card')}: ${pairs(g.weak)}</p>` : ''}
+      <ul class="games">${(Array.isArray(g.list) ? g.list : []).map(x=>`<li><span class="res ${x.res === 'W' ? 'w' : 'l'}">${x.res === 'W' ? T('W', 'W') : T('V', 'L')}</span><span class="d">${esc(x.d)}</span><span>${esc(x.by || '')}${num(x.turns) ? ' · ' + T('beurt ', 'turn ') + num(x.turns) : ''}${num(x.pod) ? ' · ' + num(x.pod) + 'p' : ''}</span>${x.note ? `<span class="note">${esc(x.note)}</span>` : ''}</li>`).join('')}</ul></section>` : '';
+  const log = Array.isArray(d.log) && d.log.length ? `<section class="box"><h2>${T('Wijzigingen', 'Changes')}</h2><ul class="log">${d.log.map(e=>`<li><span class="d">${esc(e.d)}</span><span class="a ${esc(e.k)}">${esc(e.a)}</span> ${esc(e.n)}</li>`).join('')}</ul></section>` : '';
+  const desc = d.desc ? `<section class="box"><h2>${T('Over dit deck', 'About this deck')}</h2><p class="pre">${esc(d.desc)}</p></section>` : '';
+  const primer = d.primer ? `<section class="box"><h2>Primer</h2><p class="pre">${esc(d.primer)}</p></section>` : '';
+  const texts = { mox: moxText(d), arch: archText(d), txt: plainText(d) };
+  const openUrl = site + '/?ds=' + id;
+  let updated = ''; try{ updated = d.t ? new Date(num(d.t)).toISOString().slice(0, 10) : ''; }catch(e){}
+  return `<!doctype html><html lang="${nl ? 'nl' : 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${title}</title>
+<meta property="og:title" content="${esc(d.name)}"><meta property="og:description" content="${esc(T('MTG-deck', 'MTG deck') + (L.length ? ' · ' + L.map(c=>c.n).join(' & ') : '') + ' · ' + num(st.cards) + ' ' + T('kaarten', 'cards'))}">${hero ? `<meta property="og:image" content="${esc(hero)}">` : ''}
+<link rel="icon" href="${site}/icon-192.png">
+<style>
+:root{--bg:#0f1b26;--panel:#162634;--line:#26394a;--ink:#e6edf3;--sub:#9fb3c4;--brass:#e8be58;--w:#5cc489;--l:#e07a6a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+a{color:inherit}.wrap{max-width:1100px;margin:0 auto;padding:0 16px 40px}
+.hero{position:relative;min-height:220px;background:#000 center/cover no-repeat;${hero ? `background-image:linear-gradient(180deg,rgba(15,27,38,.15),var(--bg) 92%),url('${esc(hero)}')` : ''}}
+.hero .wrap{display:flex;align-items:flex-end;gap:16px;min-height:220px;padding-top:24px}
+h1{font-family:Georgia,'Times New Roman',serif;color:var(--brass);font-size:clamp(26px,5vw,40px);margin:0 0 4px;line-height:1.1}
+.meta{color:var(--sub);display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}.pip{display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:3px;vertical-align:-2px;box-shadow:0 0 0 1px rgba(0,0,0,.4)}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0}
+.btn{appearance:none;border:1.5px solid var(--brass);background:transparent;color:var(--brass);border-radius:10px;padding:10px 14px;font:600 14px Inter,system-ui,sans-serif;cursor:pointer;text-decoration:none}
+.btn.main{background:var(--brass);color:#1a1405}.btn:active{transform:translateY(1px)}
+.cols{display:grid;grid-template-columns:260px 1fr;gap:20px}@media(max-width:760px){.cols{grid-template-columns:1fr}}
+.lead img{width:100%;border-radius:4.75%/3.5%;display:block;box-shadow:0 10px 30px rgba(0,0,0,.5)}.lead{display:block;margin-bottom:12px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:16px}
+h2{font-family:Georgia,serif;color:var(--brass);font-size:18px;margin:0 0 10px;font-weight:600}
+.kpis{display:flex;flex-wrap:wrap;gap:8px 18px;color:var(--sub)}.kpis b{color:var(--ink);font-size:17px}
+.curve{display:flex;align-items:flex-end;gap:6px;height:90px;margin:14px 0 4px}.curve div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;color:var(--sub);font-size:12px}
+.curve i{display:block;width:100%;background:var(--brass);border-radius:4px 4px 0 0;min-height:2px}.curve s{text-decoration:none;color:var(--ink);font-size:11px;margin-bottom:2px}
+.grps{columns:2 300px;column-gap:20px}.grp{break-inside:avoid;margin-bottom:16px}
+h3{font-family:Georgia,serif;color:var(--brass);font-weight:600;font-size:16px;margin:0 0 6px;border-bottom:1px solid var(--line);padding-bottom:4px}h3 span{color:var(--sub);font-family:Inter,sans-serif;font-size:13px}
+ul{list-style:none;margin:0;padding:0}.grp li{display:flex;gap:8px;align-items:baseline;padding:3px 0;position:relative}
+.q{color:var(--sub);min-width:18px;text-align:right}.n{text-decoration:none;flex:1;min-width:0}.n:hover{color:var(--brass)}
+.mc{color:var(--sub);font-size:12px;white-space:nowrap}.ms{width:14px;height:14px;vertical-align:-2px;margin-left:1px}.p{color:var(--brass);font:12px ui-monospace,Menlo,monospace;min-width:52px;text-align:right}
+.gc{background:#e07818;color:#fff;font-size:9px;font-weight:800;border-radius:4px;padding:1px 4px}
+.sub{color:var(--sub);margin:6px 0}.pre{white-space:pre-wrap;margin:0}
+.games li,.log li{display:flex;flex-wrap:wrap;gap:4px 10px;padding:6px 0;border-top:1px solid var(--line);color:var(--sub)}.games li:first-child,.log li:first-child{border-top:none}
+.res{font-weight:800;width:20px;text-align:center;border-radius:5px;color:#0f1b26}.res.w{background:var(--w)}.res.l{background:var(--l)}
+.d{min-width:84px;font-variant-numeric:tabular-nums}.note{flex-basis:100%;color:var(--ink);padding-left:114px}
+.a{font-weight:700}.a.add{color:var(--w)}.a.rem{color:var(--l)}.a.mov{color:var(--brass)}
+#pv{position:fixed;width:240px;pointer-events:none;border-radius:4.75%/3.5%;box-shadow:0 14px 40px rgba(0,0,0,.6);display:none;z-index:10}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--panel);border:1px solid var(--brass);color:var(--ink);padding:10px 16px;border-radius:10px;display:none}
+footer{color:var(--sub);font-size:12px;text-align:center;margin-top:20px}footer a{color:var(--brass)}
+</style></head><body>
+<header class="hero"><div class="wrap"><div><h1>${esc(d.name)}</h1>
+<div class="meta">${pips ? `<span>${pips}</span>` : ''}<span>${esc(d.fmt || '')}</span>${L.length ? `<span>${L.map(c=>esc(c.n)).join(' &amp; ')}</span>` : ''}${d.by ? `<span>${T('door', 'by')} ${esc(d.by)}</span>` : ''}${updated ? `<span>${T('bijgewerkt', 'updated')} ${updated}</span>` : ''}</div></div></div></header>
+<div class="wrap">
+<div class="btns">
+<a class="btn main" href="${esc(openUrl)}">${T('Open in Deckhand', 'Open in Deckhand')}</a>
+<button class="btn" data-copy="mox">${T('Kopieer voor Moxfield', 'Copy for Moxfield')}</button>
+<button class="btn" data-copy="arch">${T('Kopieer voor Archidekt', 'Copy for Archidekt')}</button>
+<button class="btn" data-copy="txt">${T('Kopieer lijst', 'Copy list')}</button>
+<button class="btn" id="dl">${T('Download .txt', 'Download .txt')}</button>
+</div>
+<div class="cols"><aside>${leaders}
+<section class="box"><h2>Stats</h2><div class="kpis">
+<span><b>${num(st.cards)}</b> ${T('kaarten', 'cards')}</span><span><b>${num(st.lands)}</b> lands</span><span><b>${typeof st.avg === 'number' ? st.avg.toFixed(2) : '–'}</b> ${T('gem. MV', 'avg MV')}</span>${num(st.price) ? `<span><b>${eur(num(st.price))}</b></span>` : ''}${num(st.bracket) ? `<span>Bracket <b>~${num(st.bracket)}</b></span>` : ''}<span><b>${num(st.gc)}</b> GC</span></div>
+${curve.length ? `<div class="curve">${curve.map((n, i)=>`<div><s>${n || ''}</s><i style="height:${Math.round(100 * n / cmax)}%"></i>${i === curve.length - 1 ? i + '+' : i}</div>`).join('')}</div>` : ''}
+${types ? `<div class="kpis" style="margin-top:10px;font-size:13px">${types}</div>` : ''}</section>
+</aside><main>${desc}<div class="grps">${groups}${maybe}</div>${games}${log}${primer}</main></div>
+<footer>${T('Gemaakt met', 'Made with')} <a href="${esc(site)}/">Deckhand</a></footer>
+</div><img id="pv" alt=""><div class="toast" id="toast"></div>
+<script>
+var T=${JSON.stringify(texts).replace(/</g, '\\u003c')};
+var tt=document.getElementById('toast');function toast(s){tt.textContent=s;tt.style.display='block';clearTimeout(window._t);window._t=setTimeout(function(){tt.style.display='none'},2200)}
+document.querySelectorAll('[data-copy]').forEach(function(b){b.addEventListener('click',function(){var s=T[b.dataset.copy];(navigator.clipboard?navigator.clipboard.writeText(s):Promise.reject()).then(function(){toast(${JSON.stringify(T('Gekopieerd — plak het in de import van je site.', 'Copied — paste it into your site’s import.'))})},function(){prompt('',s)})})});
+document.getElementById('dl').addEventListener('click',function(){var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([T.txt],{type:'text/plain'}));a.download=${JSON.stringify(String(d.name || 'deck').replace(/[^\w\- ]+/g, '').trim() || 'deck')}+'.txt';a.click()});
+var pv=document.getElementById('pv');if(matchMedia('(hover:hover)').matches){document.querySelectorAll('li[data-img]').forEach(function(li){li.addEventListener('mouseenter',function(){pv.src=li.dataset.img;pv.style.display='block'});li.addEventListener('mouseleave',function(){pv.style.display='none'});li.addEventListener('mousemove',function(e){var x=e.clientX+24,y=Math.min(e.clientY-120,innerHeight-350);if(x+250>innerWidth)x=e.clientX-264;pv.style.left=x+'px';pv.style.top=Math.max(8,y)+'px'})})}
+</script></body></html>`;
+}
+
+export async function onDeckPage(req, env, path, site){
+  const id = path.split('/')[2] || '';
+  const notFound = (msg)=>new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Deckhand</title><body style="background:#0f1b26;color:#e6edf3;font:16px system-ui;text-align:center;padding:60px 20px">${msg}<p><a style="color:#e8be58" href="${site}/">Deckhand</a></p></body>`, { status: 404, headers: { 'content-type': 'text/html; charset=utf-8' } });
+  if(!ID_RE.test(id) || !env.DB) return notFound('Deze deck-link bestaat niet (meer). · This deck link does not exist (any more).');
+  const rec = await kvStore(env.DB, 'deck').get(id, { type: 'json' });
+  if(!rec || !rec.d) return notFound('Deze deck-link bestaat niet (meer). · This deck link does not exist (any more).');
+  return new Response(deckPageHtml(rec.d, id, site), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' } });
+}
