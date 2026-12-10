@@ -9777,19 +9777,19 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.74';
+const APP_VERSION = '2.75';
 const CHANGELOG_NOTES = {
   en: [
-    "Budget alternatives opens much faster",
-    "Card marks on every card list",
-    "Share: download the card image",
-    "Inspiration: funnel opens the themes"
+    "Recommendations: decks and % per card",
+    "Top Commanders loads much faster",
+    "Budget stops searching when closed",
+    "Inspiration retries when Scryfall busy"
   ],
   nl: [
-    "Budgetalternatieven veel sneller",
-    "Kaartmarkeringen in elke kaartlijst",
-    "Delen: kaartafbeelding downloaden",
-    "Inspiratie: trechter toont thema's"
+    "Recommendations: decks en % per kaart",
+    "Top Commanders laadt veel sneller",
+    "Budget stopt met zoeken na sluiten",
+    "Inspiratie probeert opnieuw bij drukte"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9799,6 +9799,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-10';
 const CHANGELOG_HISTORY = [
+  { v: '2.74', d: '2026-12-10',
+    en: ["Budget alternatives opens much faster", "Card marks on every card list", "Share: download the card image", "Inspiration: funnel opens the themes"],
+    nl: ["Budgetalternatieven veel sneller", "Kaartmarkeringen in elke kaartlijst", "Delen: kaartafbeelding downloaden", "Inspiratie: trechter toont thema's"] },
   { v: '2.73', d: '2026-12-10',
     en: ["Similar cards opens much faster"],
     nl: ["Similar cards opent veel sneller"] },
@@ -33995,7 +33998,14 @@ async function _inspFeedFetch(f, win, bg){
   if(winNames){
     try{
       const cards = [];
-      for(const chunk of chunkArr(winNames, 70)){
+      // 2.75: the phone's own database answers the period list first; only
+      // the names it does not know yet are asked of Scryfall.
+      let ask = winNames;
+      try{
+        const loc = namesFromLocalDb(winNames);
+        if(loc.size){ cards.push(...loc.values()); ask = winNames.filter(n=>!loc.has(n)); sfJournal('feed: ' + loc.size + ' from the local database, ' + ask.length + ' asked'); }
+      }catch(e){}
+      if(ask.length && cards.length < 8) for(const chunk of chunkArr(ask, 70)){
         const r = await postWithTimeout(`${SF_BASE}/cards/collection`, { identifiers: chunk.map(n=>({ name: n })) }, 6000);
         if(r.ok){ const d = await r.json(); cards.push(...(d.data || [])); }
       }
@@ -34368,6 +34378,7 @@ async function loadTypal(box, key, keepScroll){
 }
 
 async function loadBrowse(){ return asUserWork(()=>_loadBrowse()); }
+const _browseRetried = new Set();
 async function _loadBrowse(){
   const box = document.getElementById('browseResults');
   if(!box) return;
@@ -34450,9 +34461,21 @@ async function _loadBrowse(){
 
   if(error && !list.length){
     const l=document.getElementById('browseResults');
-    if(l) l.innerHTML = `<div class="error-note">Couldn't reach Scryfall. Check your connection and try again.</div>`;
+    // 2.75: one quiet second try first -- a busy moment at Scryfall is
+    // usually over by then; only then the note, which retries on a tap.
+    if(!_browseRetried.has(key)){
+      _browseRetried.add(key);
+      setTimeout(()=>{ if(key === browseKey() && document.getElementById('browseResults')) _loadBrowse(); }, 2500);
+      return;
+    }
+    _browseRetried.delete(key);
+    if(l){
+      l.innerHTML = `<div class="error-note" role="button" style="cursor:pointer;">${appLang() === 'nl' ? 'Scryfall antwoordt even niet. Tik om opnieuw te proberen.' : 'No answer from Scryfall just now. Tap to try again.'}</div>`;
+      l.querySelector('.error-note').addEventListener('click', ()=>{ l.innerHTML = `<div class="status"><div class="spinner"></div></div>`; _loadBrowse(); });
+    }
     return;
   }
+  _browseRetried.delete(key);
   filtered = list;
   filtered._complete = true;
   if(key !== browseKey()) return;
@@ -34833,6 +34856,16 @@ function pairPlayDecks(pr, edecks){
   if(!edecks) return undefined;
   const k1 = pr[0].name + ' // ' + pr[1].name, k2 = pr[1].name + ' // ' + pr[0].name;
   return edecks[k1] !== undefined ? edecks[k1] : edecks[k2];
+}
+/* 2.75: on a commander's recommendations, under each card: in how many of
+   that commander's decks EDHREC saw it, and what share of them that is. */
+function recoInclHtml(R, c){
+  const st = R && R.stats; if(!st || !c) return '';
+  const nm = String(c.name || '');
+  const e = st[nm.toLowerCase()] || (nm.indexOf(' // ') > 0 ? st[nm.split(' // ')[0].trim().toLowerCase()] : null);
+  if(!e || !(e[3] > 0) || typeof e[2] !== 'number') return '';
+  const n = e[2], pct = Math.round(1000 * n / e[3]) / 10;
+  return `<div class="st-decks">${n.toLocaleString()} deck${n === 1 ? '' : 's'} \u00b7 ${pct}%</div>`;
 }
 function decksNoteHtml(n){
   if(typeof n !== 'number') return '';
@@ -35784,8 +35817,11 @@ async function loadBudgetAlternatives(d){
     }
     try{ sfJournal('budget: ' + localPools.all.length + ' candidates from the local database'); }catch(e){}
   }
+  const _localTagsOk = !!(localPools && _bulkIdx && _bulkIdx.tagByOid && _bulkIdx.tagByOid.size);
   await runLimited(Array.from(tagUnion), async (tag)=>{
+    if(!alive()) return;
     if(tagPools[tag] && tagPools[tag].length) return;     // the phone already answered this one (2.74: any answer counts)
+    if(_localTagsOk) return;   // 2.75: the phone's tag file knows this tag has no card under the line -- Scryfall would say the same
     const ck = 'f' + BUDGET_FLOOR + '|' + idClause + '|' + tag;
     if(poolCache[ck]){ tagPools[tag] = poolCache[ck]; return; }
     try{
@@ -35796,7 +35832,7 @@ async function loadBudgetAlternatives(d){
   }, 4);
   Object.entries(tagPools).forEach(([tag, arr])=>arr.forEach(x=>{ (candTags[x.name] = candTags[x.name] || new Set()).add(tag); }));
   let landPool = (localPools && localPools.lands.length) ? localPools.lands.slice() : [];
-  if(landPriced.length && !landPool.length){   // 2.74: the phone's cheap lands are enough
+  if(landPriced.length && !landPool.length && !localPools){   // 2.74/2.75: the phone's cheap lands are the answer
     const ck = 'f' + BUDGET_FLOOR + '|' + idClause + '|land';
     if(poolCache[ck]) landPool = poolCache[ck];
     else try{
@@ -35840,7 +35876,8 @@ async function loadBudgetAlternatives(d){
         const ciSet = new Set((deckColorIdentity(d) || []).map(x=>String(x).toUpperCase()));
         const lp = simLocalPools(ix, { name: '' }, Array.from(want.values()), [], ciSet.size ? ciSet : null, BUDGET_FLOOR) || {};
         let hit = 0;
-        want.forEach((f, ck)=>{ const arr = (lp['txt:' + f.k] || []).filter(x=>!_bgBad(x) && underLine(x)); if(arr.length){ poolCache[ck] = arr; hit++; } });
+        // 2.75: the sweep read every card, so an empty pool IS the answer
+        want.forEach((f, ck)=>{ const arr = (lp['txt:' + f.k] || []).filter(x=>!_bgBad(x) && underLine(x)); poolCache[ck] = arr; if(arr.length) hit++; });
         sfJournal('budget: ' + hit + ' of ' + want.size + ' text pools from the local database');
       }
     }catch(e){}
@@ -36027,7 +36064,7 @@ async function loadBudgetAlternatives(d){
             const lp = deckKind(d) === 'admiral' ? null : localBudgetPools([tag], identList, BUDGET_FLOOR, deckNames);
             if(lp && lp.byTag[tag]) arr = lp.byTag[tag].filter(x=>!_bgBad(x));
           }catch(e){}
-          if(arr.length < 20){
+          if(arr.length < 20 && !(deckKind(d) !== 'admiral' && _bulkIdx && _bulkIdx.tagByOid && _bulkIdx.tagByOid.size)){   // 2.75: the phone's tags are the answer
             const ck = 'f' + BUDGET_FLOOR + '|' + idClause + '|' + tag;
             if(!poolCache[ck]){
               try{
@@ -36485,7 +36522,7 @@ function edhrecStatsFrom(data){
       if(!(pot > 0) || !isFinite(n)) continue;
       const k = String(cv.name).toLowerCase();
       if(out[k]) continue;
-      out[k] = [Math.max(0, Math.min(1, n / pot)), isFinite(Number(cv.synergy)) ? Number(cv.synergy) : 0];
+      out[k] = [Math.max(0, Math.min(1, n / pot)), isFinite(Number(cv.synergy)) ? Number(cv.synergy) : 0, n, pot];   // 2.75: + the counts, for the tiles
     }
   }
   return out;
@@ -36765,6 +36802,7 @@ async function _loadRecoPoolOnline(){
       if(!state.reco || state.reco !== R) return;
       R.themes = page.themes || [];
       R.sections = page.sections || [];
+      R.stats = page.stats || null;   // 2.75: decks and inclusion % under each tile
       mergeEdhrecTags(R.themes);
       paintRecoMenus();   // 1.1: choose a theme while the cards still load
       // Every card EDHREC lists, not the first 90: those ran out halfway
@@ -37017,6 +37055,7 @@ function renderRecoBody(){
           <div class="st-price st-price-lg" data-pricecard="${encodeURIComponent(c.name)}">…</div>
           <span style="display:flex;gap:6px;"><button class="add-btn add-btn-slim" data-name="${encodeURIComponent(c.name)}" data-w="1" title="Add to Deck">+</button></span>
         </div>
+        ${recoInclHtml(R, c)}
       </div>
     </div>`;
   };
