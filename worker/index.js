@@ -13,7 +13,8 @@ import newsFn from '../netlify/functions/news.js';
 import { syncHandle } from './sync.js';
 import { kvStore } from './store.js';
 import { sendMail } from './mail.js';
-import { onDeckApi, onDeckPage } from './decks.js';   // 2.83: short deck links
+import { onDeckApi, onDeckPage } from './decks.js';
+import { onSeen, onStats } from './maker.js';      // 2.87: user count for the maker   // 2.83: short deck links
 
 const DATA_FILES = new Set(['oracle-slim.jsonl.gz', 'rulings-slim.jsonl.gz', 'bulk-meta.json', 'tags-slim.jsonl.gz', 'tags-index.json',
   'combos-slim.jsonl.gz', 'prices-slim.tsv.gz', 'prices-meta.json', 'arthash.tsv.gz', 'arthash-meta.json', 'meta.json', 'edhrec-slim.json.gz', 'edhrec-meta.json']);
@@ -145,6 +146,8 @@ export default {
         return new Response(r.body, { status: r.statusCode || 200, headers: Object.assign({}, r.headers || {}, CORS) });
       }
       if(path === '/.netlify/functions/move') return onMove(req, env);
+      if(path === '/api/seen') return onSeen(req, env, json);
+      if(path === '/api/stats') return onStats(req, env, json);
       if(path === '/api/deck' || path.startsWith('/api/deck/')) return onDeckApi(req, env, path, json, underLimit);
       if(path.startsWith('/d/') && (req.method === 'GET' || req.method === 'HEAD')) return onDeckPage(req, env, path, site(env, req));
       if(path === '/.well-known/assetlinks.json'){
