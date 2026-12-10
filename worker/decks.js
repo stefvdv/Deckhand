@@ -249,7 +249,7 @@ footer{color:var(--sub);font-size:12px;text-align:center;margin-top:20px}footer 
 ${curve.length ? `<div class="curve">${curve.map((n, i)=>`<div><s>${n || ''}</s><i style="height:${Math.round(100 * n / cmax)}%"></i>${i === curve.length - 1 ? i + '+' : i}</div>`).join('')}</div>` : ''}
 ${types ? `<div class="kpis" style="margin-top:10px;font-size:13px">${types}</div>` : ''}</section>
 </aside><main>${primer}${desc}<div class="grps">${groups}</div>${maybe}${games}${log}</main></div>
-<footer>${T('Gemaakt met', 'Made with')} <a href="${esc(site)}/">Deckhand</a></footer>
+<footer>${T('Gemaakt met', 'Made with')} <a href="${esc(site)}/">Deckhand</a><br>${T('Onofficiële Fan Content, toegestaan onder het Fan Content-beleid. Niet goedgekeurd of ondersteund door Wizards. Delen van de materialen zijn eigendom van Wizards of the Coast. Kaartbeelden via Scryfall.', 'Unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. Card images via Scryfall.')}</footer>
 </div><img id="pv" alt=""><div class="toast" id="toast"></div>
 <script>
 var T=${JSON.stringify(texts).replace(/</g, '\\u003c')};
