@@ -7915,6 +7915,88 @@ function sfPauseToast(){
    Extras -> Copy diagnostics. When "nothing loads", this says why. */
 const _sfLog = [];
 function sfJournal(line){ try{ _sfLog.push(new Date().toISOString().slice(11, 19) + ' ' + line); if(_sfLog.length > 30) _sfLog.shift(); }catch(e){} }
+/* 2.72 THE STOPWATCH. Recommendations, Similar, Inspiration and search each
+   time themselves: when the first cards stood on screen, when everything
+   was quiet again, how long the network took (and the slowest address),
+   and how long the screen was frozen by work on the phone itself. One line
+   per run in Copy diagnostics, under "stopwatch". Measuring only. */
+const _swLog = [];
+let _swRun = null, _swPend = 0, _swLtOn = false;
+const _swLt = [];
+function _swInit(){
+  if(_swLtOn) return;
+  _swLtOn = true;
+  try{ performance.setResourceTimingBufferSize(1500); }catch(e){}
+  try{ new PerformanceObserver((l)=>{ l.getEntries().forEach(e=>{ _swLt.push([e.startTime, e.duration]); if(_swLt.length > 400) _swLt.shift(); }); }).observe({ type: 'longtask', buffered: true }); }catch(e){}
+  // requests still under way (a run is only finished once these are home)
+  try{
+    const f0 = window.fetch;
+    window.fetch = function(){ _swPend++; let p; try{ p = f0.apply(this, arguments); }catch(e){ _swPend--; throw e; } return p.then((r)=>{ _swPend--; return r; }, (e)=>{ _swPend--; throw e; }); };
+  }catch(e){}
+}
+function swStart(what){
+  try{
+    _swInit();
+    if(_swRun && !_swRun.done) _swFinish(_swRun, true);
+    try{ performance.clearResourceTimings(); }catch(e){}
+    const run = { what: String(what || '').slice(0, 60), t0: performance.now(), first: null, painted: null, done: false, last: performance.now() };
+    _swRun = run;
+    run.timer = setInterval(()=>{ try{ _swTick(run); }catch(e){} }, 400);
+    return run;
+  }catch(e){ return null; }
+}
+/* the first result is written to the page: the next frame shows it */
+function swFirst(prefix){
+  const run = _swRun;
+  if(!run || run.done || run.first != null) return;
+  if(prefix && run.what.indexOf(prefix) !== 0) return;
+  run.first = performance.now();
+  requestAnimationFrame(()=>setTimeout(()=>{ run.painted = performance.now(); run.last = run.painted; }, 0));
+}
+function _swTick(run){
+  if(run.done) return;
+  const now = performance.now();
+  if(now - run.t0 > 45000){ _swFinish(run, true); return; }
+  if(run.painted == null) return;
+  const lt = _swLt.length ? _swLt[_swLt.length - 1] : null;
+  const busy = _swPend > 0 || (typeof _sfQ !== 'undefined' && _sfQ.hi.length) || (lt && lt[0] + lt[1] > now - 900);
+  if(busy){ run.last = now; return; }
+  if(now - run.last >= 1200) _swFinish(run, false);
+}
+function _swFinish(run, cut){
+  if(run.done) return;
+  run.done = true;
+  clearInterval(run.timer);
+  const end = cut ? performance.now() : run.last;
+  const sec = (ms)=>(Math.max(0, ms) / 1000).toFixed(1) + 's';
+  // the network: every request in this run, its total time and the slowest
+  let net = [], imgs = 0;
+  try{
+    performance.getEntriesByType('resource').forEach(e=>{
+      if(e.startTime < run.t0 - 5 || e.startTime > end) return;
+      if(e.initiatorType === 'img' || e.initiatorType === 'css' || /\.(jpe?g|png|webp|svg)(\?|$)/.test(e.name)){ imgs++; return; }
+      net.push(e);
+    });
+  }catch(e){}
+  // time with at least one request open (overlaps counted once)
+  const iv = net.map(e=>[e.startTime, e.responseEnd || (e.startTime + e.duration)]).sort((a, b)=>a[0] - b[0]);
+  let wall = 0, cs = -1, ce = -1;
+  iv.forEach(([a, b])=>{ if(a > ce){ if(ce > cs) wall += ce - cs; cs = a; ce = b; } else if(b > ce) ce = b; });
+  if(ce > cs) wall += ce - cs;
+  const slow = net.slice().sort((a, b)=>b.duration - a.duration)[0];
+  const host = (u)=>{ try{ const x = new URL(u); return x.hostname.replace(/^www\./, '') + x.pathname.slice(0, 28); }catch(e){ return String(u).slice(0, 40); } };
+  const lts = _swLt.filter(([a])=>a >= run.t0 - 5 && a <= end);
+  const frozen = lts.reduce((n, x)=>n + x[1], 0), longest = lts.reduce((n, x)=>Math.max(n, x[1]), 0);
+  const line = '\u23F1 ' + run.what + ': '
+    + (run.painted != null ? 'eerste kaarten ' + sec(run.painted - run.t0) + ' \u00B7 ' : 'geen kaarten \u00B7 ')
+    + (cut ? 'afgebroken na ' : 'klaar ') + sec(end - run.t0)
+    + ' \u00B7 netwerk ' + net.length + '\u00D7 ' + sec(wall) + (slow ? ' (traagst ' + sec(slow.duration) + ' ' + host(slow.name) + ')' : '')
+    + ' \u00B7 scherm vast ' + sec(frozen) + (lts.length ? ' (' + lts.length + '\u00D7, langst ' + sec(longest) + ')' : '')
+    + ' \u00B7 plaatjes ' + imgs;
+  _swLog.push(new Date().toISOString().slice(11, 19) + ' ' + line);
+  if(_swLog.length > 15) _swLog.shift();
+  if(_swRun === run) _swRun = null;
+}
 /* Crash capture: any uncaught error or rejected promise writes one line
    into the journal (throttled), so Copy diagnostics always carries the
    real exception — no more invisible failures. */
@@ -9691,17 +9773,13 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.71';
+const APP_VERSION = '2.72';
 const CHANGELOG_NOTES = {
   en: [
-    "Change a card's mana cost per deck",
-    "Card menu in a new order",
-    "Pin tags explains itself"
+    "Diagnostics now time slow pages"
   ],
   nl: [
-    "Mana cost aanpassen per deck",
-    "Kaartmenu in nieuwe volgorde",
-    "Uitleg bij Tags vastzetten"
+    "Diagnose meet nu trage pagina's"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9711,6 +9789,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-10';
 const CHANGELOG_HISTORY = [
+  { v: '2.71', d: '2026-12-10',
+    en: ["Change a card's mana cost per deck", "Card menu in a new order", "Pin tags explains itself"],
+    nl: ["Mana cost aanpassen per deck", "Kaartmenu in nieuwe volgorde", "Uitleg bij Tags vastzetten"] },
   { v: '2.70', d: '2026-12-10',
     en: ["Android: notice when share is decided"],
     nl: ["Android: melding als delen beslist is"] },
@@ -25559,6 +25640,7 @@ async function runAdvancedSearch(){
     return;
   }
   state.searching = true; renderSearchResultsBox();
+  swStart('Zoeken: ' + String(clause || state.searchSetCode || state.searchFormat || '').slice(0, 40));
   const mySeq = ++_searchSeq;
   const priceOk = (list)=>{
     if(!(state.searchEurMin > 0 || state.searchEurMax != null)) return list;
@@ -25572,6 +25654,7 @@ async function runAdvancedSearch(){
   };
   const paint = (list, err)=>{
     state.searchResults = searchSortList((list || []).filter(isRealCard)); state.searchError = !!err; state.searching = false;
+    swFirst('Zoeken');
     renderSearchResultsBox();
     if(state.searchSort === 'salt') loadSearchSalt();
     // 1.110: a short note says how many cards the search found -- once per
@@ -30423,6 +30506,7 @@ function phraseOverlapWeight(srcFeats, cand){
   return p;
 }
 async function openSimilarCards(card, colorScope){
+  swStart('Similar (' + ((card && card.name) || '?') + ')');
   // 1.9: colorScope may be a DECK (opened from its card sheet): then the
   // deck's colour identity is the ceiling, nothing else of the deck
   const scopeDeck = (colorScope && typeof colorScope === 'object' && deckLeaders(colorScope).length) ? colorScope : null;
@@ -30467,6 +30551,7 @@ async function openSimilarCards(card, colorScope){
     if(!box) return;
     ranked = ranked.slice(0, 40);
     if(!ranked.length){ box.innerHTML = `<div class="empty-note">${trS('No similar cards found.')}</div>`; return; }
+    swFirst('Similar');
     // 1.36: the house tile with its green + (and the red − once it is in)
     // 2.23: one section, its bar at the foot under the card -- as on Played with
     const _ft = simCtx && document.getElementById('simTagSel')?.value;
@@ -31055,6 +31140,7 @@ async function loadInspiration(d){
   const slug = (_sel.kindred && _sel.theme) ? _sel.kindred + '+' + _sel.theme : (_sel.kindred || _sel.theme || '');
   const seq = ++_inspSeq;
   state._inspRepaint = null;
+  swStart('Inspiration' + (slug ? ' (' + slug + ')' : ''));
   const current = ()=> seq === _inspSeq && inspOn() && state.inspireDeckId === d.id && document.getElementById('inspireResults');
   const key = inspLeaderKey(d);
   state._inspPartialPainted = null;
@@ -31725,6 +31811,7 @@ function wireCutsBlock(d, plan){
 function renderInspEdh(d, entry, keepScroll, partial, okSet){
   const box = document.getElementById('inspireResults');
   if(!box) return;
+  swFirst('Inspiration');
   if(okSet) entry._ok = okSet;
   const pool = inspEdhFilter(d, entry.pool, entry._ok || null);
   const fromFoot = document.documentElement.scrollHeight - window.scrollY;
@@ -31835,6 +31922,7 @@ function inspireGroups(display){
 }
 function renderInspireFromCache(cacheKey, d, keepScroll){
   const box = document.getElementById('inspireResults');
+  swFirst('Inspiration');
   const pool = state.inspireCache[cacheKey] || [];
   const inDeck = new Set(d.cards.map(c=>c.name).concat((d.maybeboard||[]).map(c=>c.name)));
   const remaining = pool.filter(c=>!inDeck.has(c.name));
@@ -32608,7 +32696,11 @@ async function copyDiagnostics(){
               + ' · ' + ((nav.transferSize === 0 && nav.encodedBodySize > 0) ? 'uit cache' : 'van het net');
       }
     }catch(e){}
-    const text = ['Deckhand v' + APP_VERSION, bulk, lane, boot, boot2, '--- network journal (newest last) ---']
+    let dev = '';
+    try{ dev = 'toestel: ' + (navigator.hardwareConcurrency || '?') + ' kernen' + (navigator.deviceMemory ? ', ' + navigator.deviceMemory + ' GB' : '') + ', scherm ' + window.innerWidth + '\u00D7' + window.innerHeight; }catch(e){}
+    const text = ['Deckhand v' + APP_VERSION, bulk, lane, boot, boot2, dev, '--- stopwatch (newest last) ---']
+      .concat(_swLog.length ? _swLog : ['(nog niets gemeten)'])
+      .concat(['--- network journal (newest last) ---'])
       .concat((_sfLog && _sfLog.length) ? _sfLog : ['(empty)']).join('\n');
     const NL = appLang() === 'nl';
     const done = ()=>toast(NL ? 'Diagnose gekopieerd.' : 'Diagnostics copied.');
@@ -35820,6 +35912,7 @@ async function loadBudgetAlternatives(d){
 state._recoCache = state._recoCache || {};
 function recoCacheKey(a, p){ return edhrecSlug(a.name) + (p ? '::'+edhrecSlug(p.name) : ''); }
 function openAdmiralReco(admiral, partner){
+  swStart('Recommendations (' + ((admiral && admiral.name) || '?') + ')');
   // Arriving from a theme or Kindred page: that context IS the request —
   // seed the reco page with it so the first load is the commander-within-
   // theme list, not the generic one reshuffled later.
@@ -36684,6 +36777,7 @@ function renderRecoBody(){
   const box = document.getElementById('recoBody');
   const R = state.reco;
   if(!box || !R) return;
+  if(!R.loading && R.pool && R.pool.length) swFirst('Recommendations');
   // Seeded from a theme page: the general list is never the requested view,
   // so while the seed is pending every render holds the themed spinner —
   // one choke point instead of hunting each early render in the pool loader.
