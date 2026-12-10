@@ -3453,6 +3453,19 @@ html.desk #dkAddRes.dk-tab{padding-bottom:0;}
 html.desk #dkAddRes.dk-tab #searchResultsBox{margin:0;}
 html.desk.dk-tab-on #dkTabX{display:flex;position:fixed;z-index:39;top:calc(var(--top-h) + 64px);right:calc(var(--dl) + 24px);width:36px;height:36px;align-items:center;justify-content:center;}
 html.desk.dk-tab-on #dkTabX svg{width:18px;height:18px;}
+/* 2.80 PC: a tab's cards stand six to a row, as the deck's own do */
+html.desk .dk-tab :is(.sr-grid, .sc-grid, .visual-grid){display:grid !important;grid-template-columns:repeat(6, minmax(0, 1fr)) !important;}
+html.desk .dk-tab :is(.sr-grid, .sc-grid, .visual-grid) > *{max-width:none !important;min-width:0;}
+/* 2.80 PC: a click beside a tab folds it to a bar under the toolbar; the
+   arrow left of the x folds it open and shut */
+html.desk .dk-tab{transition:height .28s cubic-bezier(.2,.8,.2,1);}
+html.desk .dk-tab > .dk-tab-h, html.desk .dk-tab .overlay-inner > .ov-cap, html.desk .dk-tab .overlay-inner:has(> .ov-nav) > .ov-cap{padding-right:100px !important;}
+html.desk.dk-tab-min{--dk-tab-h:48px;}
+html.desk.dk-tab-min .dk-tab{overflow:hidden !important;cursor:pointer;}
+#dkTabMin{display:none;}
+html.desk.dk-tab-on #dkTabMin{display:flex;position:fixed;z-index:39;top:calc(var(--top-h) + 64px);right:calc(var(--dl) + 64px);width:36px;height:36px;align-items:center;justify-content:center;}
+html.desk.dk-tab-on #dkTabMin svg{width:18px;height:18px;transition:transform .28s cubic-bezier(.2,.8,.2,1);}
+html.desk.dk-tab-min #dkTabMin svg{transform:rotate(180deg);}
 /* 1.137 PC: the Sort by / Format panel beside the menu */
 .menu-fly{position:absolute;z-index:81;width:340px;max-height:calc(100vh - 120px);overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:12px;background:var(--pop-bg);border:1.5px solid var(--pop-line);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,0.4);}
 .menu-fly .mf-h{font-family:'Cinzel',serif;font-variant:small-caps;letter-spacing:0.04em;color:var(--sub-text);font-size:15px;margin:0 2px 2px;}
@@ -4205,8 +4218,18 @@ html.desk .brand-banner .desk-back{display:flex;align-items:center;justify-conte
 .dk-add-float.dk-add-cards .dk-add-card{padding:0;border:none !important;background:none !important;line-height:0;width:var(--nsw, 200px);border-radius:4.75% / 3.5%;}
 .dk-add-float.dk-add-cards .dk-add-card img{width:100%;height:auto;aspect-ratio:63 / 88;border-radius:4.75% / 3.5%;display:block;box-shadow:0 6px 16px rgba(0,0,0,0.5);}
 .dk-add-float.dk-add-cards .dk-add-card.on{outline:2px solid var(--ink-text);outline-offset:2px;}
+/* 2.80: live suggestions -- the cheapest price behind each name; on the
+   cards their marks and the price (PC: bottom right, phone: top right) */
+.name-suggest .ns-opt:not(.ns-card), .dk-add-opt:not(.dk-add-card){display:flex !important;align-items:baseline;gap:10px;}
+.ns-n{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.ns-p{flex:0 0 auto;margin-left:auto;color:var(--brass);font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:700;white-space:nowrap;}
+:is(.ns-card, .dk-add-card){position:relative !important;overflow:hidden;box-shadow:0 6px 16px rgba(0,0,0,0.5);}
+:is(.ns-card, .dk-add-card) img{box-shadow:none !important;}
+:is(.ns-card, .dk-add-card) .card-badges{line-height:normal;}
+.ns-cp{position:absolute;right:6px;bottom:6px;z-index:4;padding:2px 8px;border-radius:12px;border:1.5px solid var(--brass);background:var(--panel);color:var(--brass);font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:700;line-height:1.4;white-space:nowrap;pointer-events:none;box-shadow:0 2px 6px rgba(0,0,0,0.5);}
+html:not(.desk) .ns-cp{top:6px;bottom:auto;}
 /* the big card on hover never takes the mouse */
-#cardZoomBox.hover{pointer-events:none;}
+#cardZoomBox.hover{pointer-events:none;z-index:10070;}   /* 2.80: over the live suggestions too */
 /* PC cursors (1.102): Stef's Deckhand hands, crisp (32 px, 64 px on sharp
    screens) and EVERYWHERE -- never the system arrow or hand. Text fields
    keep the text cursor; the tapping hand while a mouse button is down. */
@@ -8488,6 +8511,28 @@ async function meldResultImage(name){
   if(img) _meldImgCache.set(name, img);
   return img;
 }
+/* 2.80: the marks alone (Game Changer, UB, spoiler, owned) -- for the live
+   suggestions' cards, which have no flip button */
+function cardMarksHtml(c){
+  if(!c) return '';
+  const b = [];
+  if(isUBCard(c) && banFmtOf() === 'admiral') b.push('<i class="cb cb-ub" title="Universes Beyond">UB</i>');
+  if(isPreviewCard(c)) b.push('<i class="cb cb-sp" title="Spoiler — not yet released">🔮</i>');
+  if(ownedNames().has(c.name)) b.push('<i class="cb cb-own" title="In your collection">✓</i>');
+  return gcMarkHtml(c) + (b.length ? `<span class="card-badges">${b.join('')}</span>` : '');
+}
+/* 2.80: the cheapest printing's price of a name in the live suggestions */
+function sugEur(n){
+  try{
+    const hit = state.priceCache && state.priceCache[n];
+    if(hit && hit.v != null && !isNaN(hit.v)) return fmtEur(hit.v);
+    const b = bulkEurFor(n);
+    return (typeof b === 'number' && isFinite(b)) ? fmtEur(b) : '';
+  }catch(e){ return ''; }
+}
+function sugCardish(n){ try{ const bc = _bulkIdx && _bulkIdx.byName && _bulkIdx.byName.get(String(n).toLowerCase()); return bc ? bulkToCardish(bc) : null; }catch(e){ return null; } }
+function sugTextHtml(n){ const p = sugEur(n); return `<span class="ns-n">${escapeHtml(n)}</span>${p ? `<span class="ns-p">${escapeHtml(p)}</span>` : ''}`; }
+function sugCardExtras(n){ const p = sugEur(n); return cardMarksHtml(sugCardish(n)) + (p ? `<span class="ns-cp">${escapeHtml(p)}</span>` : ''); }
 function cardBadgesHtml(c){
   if(!c) return '';
   const b = [];
@@ -9805,15 +9850,25 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.79';
+const APP_VERSION = '2.80';
 const CHANGELOG_NOTES = {
   en: [
-    "PC: 1-2 matches show as cards",
-    "History: deck count updates at once"
+    "PC: tab cards six to a row",
+    "PC: tabs show decks and %",
+    "PC: click beside folds a tab to a bar",
+    "PC: back passes the tabs by",
+    "Suggestions show the cheapest price",
+    "Suggestion cards show their marks",
+    "PC: zoom shows over suggestions"
   ],
   nl: [
-    "Pc: 1-2 treffers als kaartplaatje",
-    "Geschiedenis: decktelling meteen goed"
+    "Pc: tabkaarten zes naast elkaar",
+    "Pc: tabs tonen decks en %",
+    "Pc: klik ernaast klapt tab in",
+    "Pc: terug slaat de tabs over",
+    "Suggesties tonen laagste prijs",
+    "Suggestiekaarten tonen markeringen",
+    "Pc: zoom boven de suggesties"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9823,6 +9878,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-10';
 const CHANGELOG_HISTORY = [
+  { v: '2.79', d: '2026-12-10',
+    en: ["PC: 1-2 matches show as cards", "History: deck count updates at once"],
+    nl: ["Pc: 1-2 treffers als kaartplaatje", "Geschiedenis: decktelling meteen goed"] },
   { v: '2.78', d: '2026-12-10',
     en: ["PC: Add a card results in a tab", "PC: tabs slide down and up smoothly"],
     nl: ["Pc: Kaart toevoegen in een tab", "Pc: tabs schuiven soepel open en dicht"] },
@@ -11938,8 +11996,8 @@ function showNameSuggest(input, list, onPick){
   el.classList.toggle('ns-cards', asCards);
   // DOM-first = the foot of this column-reverse list: best match lowest.
   el.innerHTML = asCards
-    ? list.map((n, i)=>`<button type="button" class="ns-opt ns-card" data-i="${i}" aria-label="${escapeHtml(n)}"><img src="${escapeHtml(imgs[i])}" alt="${escapeHtml(n)}" loading="eager"></button>`).join('')
-    : list.map((n, i)=>`<button type="button" class="ns-opt" data-i="${i}">${escapeHtml(n)}</button>`).join('');
+    ? list.map((n, i)=>`<button type="button" class="ns-opt ns-card" data-i="${i}" aria-label="${escapeHtml(n)}"><img src="${escapeHtml(imgs[i])}" alt="${escapeHtml(n)}" loading="eager">${sugCardExtras(n)}</button>`).join('')
+    : list.map((n, i)=>`<button type="button" class="ns-opt" data-i="${i}">${sugTextHtml(n)}</button>`).join('');   // 2.80: marks and the cheapest price
   el.querySelectorAll('.ns-opt').forEach(b=>b.addEventListener('click', ()=>{
     const n = list[+b.dataset.i];
     closeNameSuggest();
@@ -22661,8 +22719,8 @@ function wireDeskAddField(d){
     const asCards = !!(imgs && imgs.every(Boolean));
     list.classList.toggle('dk-add-cards', asCards);
     list.innerHTML = asCards
-      ? names.map((n, i)=>`<button type="button" class="dk-add-opt dk-add-card${i === on ? ' on' : ''}" data-i="${i}" aria-label="${escapeHtml(n)}"><img src="${escapeHtml(imgs[i])}" alt="${escapeHtml(n)}" loading="eager"></button>`).join('')
-      : names.map((n, i)=>`<button type="button" class="dk-add-opt${i === on ? ' on' : ''}" data-i="${i}">${escapeHtml(n)}</button>`).join('');
+      ? names.map((n, i)=>`<button type="button" class="dk-add-opt dk-add-card${i === on ? ' on' : ''}" data-i="${i}" aria-label="${escapeHtml(n)}"><img src="${escapeHtml(imgs[i])}" alt="${escapeHtml(n)}" loading="eager">${sugCardExtras(n)}</button>`).join('')
+      : names.map((n, i)=>`<button type="button" class="dk-add-opt${i === on ? ' on' : ''}" data-i="${i}">${sugTextHtml(n)}</button>`).join('');   // 2.80: marks and the cheapest price
     list.hidden = false;
     if(isDesk()){
       // 1.101: the bar clips what hangs below it (and shifts anything pinned
@@ -27971,6 +28029,7 @@ function wireResultButtons(list, d, refreshFn, opts){
     if(c){ openCardInfo(c, { pool: list, refreshFn }); return; }   // full details: price, Oracle text, rulings
     showPreview(img.dataset.preview, img.dataset.wb === '1');
   });});
+  if(d && d.id && isDesk() && state.screen === 'decklist') try{ deckInclPaint(d); }catch(e){}   // 2.80
 }
 
 
@@ -31129,10 +31188,15 @@ function dkTabSync(){
     const nowOpen = new Set();
     document.querySelectorAll('body > .overlay.dk-tab:not(.swipe-leaving), .app > main > .dk-tab:not([hidden])').forEach(el=>{
       const k = el.id || 'tab'; nowOpen.add(k);
-      if(!_dkTabOpen.has(k) && motionOk()){ el.classList.add('dk-tab-in'); setTimeout(()=>{ try{ el.classList.remove('dk-tab-in'); }catch(e){} }, 420); }
+      if(!_dkTabOpen.has(k)){
+        state._dkTabMin = false;   // 2.80: a tab that just opened stands open
+        if(motionOk()){ el.classList.add('dk-tab-in'); setTimeout(()=>{ try{ el.classList.remove('dk-tab-in'); }catch(e){} }, 420); }
+      }
     });
     _dkTabOpen = nowOpen;
     const de = document.documentElement;
+    if(!any) state._dkTabMin = false;
+    de.classList.toggle('dk-tab-min', any && !!state._dkTabMin);
     de.classList.toggle('dk-tab-on', any);
     de.classList.toggle('ov-lock', isDesk() && !!document.querySelector('body > .overlay:not(.cs-pop):not(.swipe-leaving):not(.dk-tab)'));
     let x = document.getElementById('dkTabX');
@@ -31143,6 +31207,15 @@ function dkTabSync(){
       x.addEventListener('click', (e)=>{ e.preventDefault(); e.stopPropagation(); dkTabCloseTop(); });
       document.body.appendChild(x);
     } else if(!any && x) x.remove();
+    let m = document.getElementById('dkTabMin');
+    if(any && !m){
+      m = document.createElement('button');
+      m.id = 'dkTabMin'; m.type = 'button'; m.className = 'icon-btn';
+      m.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>';
+      m.addEventListener('click', (e)=>{ e.preventDefault(); e.stopPropagation(); dkTabFold(!state._dkTabMin); });
+      document.body.appendChild(m);
+    } else if(!any && m) m.remove();
+    if(m){ const nl = appLang() === 'nl'; m.setAttribute('aria-label', state._dkTabMin ? (nl ? 'Uitklappen' : 'Expand') : (nl ? 'Inklappen' : 'Collapse')); m.title = m.getAttribute('aria-label'); }
   }catch(e){}
 }
 function dkTabCloseTop(){
@@ -31157,6 +31230,40 @@ function dkTabCloseTop(){
   }
   return false;
 }
+/* 2.80 PC: fold the tabs to a bar (true) or open again (false) */
+function dkTabFold(min){
+  state._dkTabMin = !!min;
+  dkTabSync();
+}
+/* 2.80 PC: back (or a right click in the margins) leaves the deck as if no
+   tab were there -- the tabs go with it, all at once */
+function dkTabsDropAll(){
+  try{
+    _ovNoGhost = true;
+    try{
+      while(state.overlayStack.length && dkTabEntry(state.overlayStack[state.overlayStack.length - 1])){
+        const t = state.overlayStack.pop();
+        try{ t.closeFn(); }catch(e){}
+      }
+    }finally{ _ovNoGhost = false; }
+  }catch(e){}
+  state.dkTab = null; state._dkTabMin = false;
+  if(state.dlAddOpen && isDesk()){
+    state.dlAddOpen = false;
+    try{ _searchSeq++; }catch(e){}
+    state.searchRan = false; state.searchResults = []; state.searchName = ''; state._dkAddQ = '';
+  }
+}
+const DK_TAB_ENTRY = { similar: 'similarOverlay', cardReco: 'cardRecoOverlay', deckprice: 'deckPriceOverlay', budget: 'budgetOverlay', printing: 'printOverlay' };
+function dkTabEntry(e){
+  const el = e && DK_TAB_ENTRY[e.id] && document.getElementById(DK_TAB_ENTRY[e.id]);
+  return !!(el && el.classList.contains('dk-tab'));
+}
+/* every overlay on the stack is one of the deck's tabs */
+function dkTabsOnly(){
+  return isDesk() && state.screen === 'decklist' && state.overlayStack.length > 0 && state.overlayStack.every(dkTabEntry);
+}
+document.addEventListener('input', (e)=>{ if(e.target && e.target.id === 'dkAddQ' && state._dkTabMin) dkTabFold(false); }, true);
 try{ new MutationObserver(()=>dkTabSync()).observe(document.body, { childList: true }); }catch(e){}
 /* 2.30 PC: the deck bar's tools drop their words when "Add a card" would
    get less than 260px (measured with the words on) */
@@ -31185,9 +31292,14 @@ document.addEventListener('click', (e)=>{
   if(!isDesk() || state.screen !== 'decklist' || !document.documentElement.classList.contains('dk-tab-on')) return;
   const t = e.target;
   if(!t || !t.closest || !t.isConnected) return;
-  if(t.closest('.overlay, .dk-tab, #dkTabX, .dk-add, #advSlot, .menu-pop, .cselect-panel, .cselect-pop, #nselPop, .modal-backdrop, #inAppConfirm, #inAppPrompt, .toast, #tourScrim, .brand-banner, .app > header, nav, .card-preview-backdrop')) return;
+  // 2.80: folded, the bar opens on a click; everything beside it works as usual
+  if(state._dkTabMin){
+    if(t.closest('.dk-tab') && !t.closest('#dkTabX, #dkTabMin')){ e.preventDefault(); e.stopPropagation(); dkTabFold(false); }
+    return;
+  }
+  if(t.closest('.overlay, .dk-tab, #dkTabX, #dkTabMin, .dk-add, #advSlot, .menu-pop, .cselect-panel, .cselect-pop, #nselPop, .modal-backdrop, #inAppConfirm, #inAppPrompt, .toast, #tourScrim, .brand-banner, .app > header, nav, .card-preview-backdrop')) return;
   e.preventDefault(); e.stopPropagation();
-  try{ dkTabCloseTop(); }catch(err){}
+  try{ dkTabFold(true); }catch(err){}   // 2.80: folds to a bar, no longer closes
 }, true);
 function wireInspirationPage(){
   const d = getDeck(state.inspireDeckId);
@@ -35030,6 +35142,26 @@ document.addEventListener('click', (e)=>{
 }, true);
 /* 2.76: the same line under every tile of a painted grid (Inspiration,
    Similar) -- tiles that already carry a decks line keep theirs. */
+/* 2.80 PC: the tabs opened from a deck (Add a card, Played with...) show how
+   often its commander's decks play each card, like Similar does */
+const _dkInclMemo = new Map();
+function deckInclStats(d){
+  if(!d || !d.admiral || deckIsConstructed(d)) return Promise.resolve(null);
+  const k = d.admiral.name + '|' + (d.partner ? d.partner.name : '');
+  if(!_dkInclMemo.has(k)){
+    _dkInclMemo.set(k, (d.partner ? edhrecPairPage(d.admiral, d.partner) : edhrecCommanderPage(d.admiral))
+      .then(pg=>{ const st = (pg && pg.stats) || null; if(!st) _dkInclMemo.delete(k); return st; })
+      .catch(()=>{ _dkInclMemo.delete(k); return null; }));
+  }
+  return _dkInclMemo.get(k);
+}
+function deckInclPaint(d){
+  if(!d || !isDesk() || state.screen !== 'decklist') return;
+  deckInclStats(d).then(st=>{
+    if(!st || !isDesk() || state.screen !== 'decklist') return;
+    document.querySelectorAll('#dkAddRes, #similarOverlay, #cardRecoOverlay, #budgetOverlay').forEach(r=>{ try{ addInclToTiles(r, st); }catch(e){} });
+  }).catch(()=>{});
+}
 function addInclToTiles(root, st){
   if(!root || !st) return;
   root.querySelectorAll('.sr-tile[data-name]').forEach(t=>{
@@ -43438,7 +43570,7 @@ function appBackStep(viaHistory){
     rearm({screen: state.screen, folder: state.folderNav||null}, '#'+state.screen);
     return true;
   }
-  if(state.overlayStack.length){
+  if(state.overlayStack.length && !dkTabsOnly()){   // 2.80 PC: the deck's tabs are passed by
     const top = state.overlayStack.pop();
     try{ top.closeFn(); }catch(err){ console.error(err); }
     return true;
@@ -43511,7 +43643,7 @@ function appBackStep(viaHistory){
   // The find-in-deck bar consumes the back press: close it, restore the list.
   // 2.29 PC: "Add a card" results (or its open filter) over the deck: back
   // brings the deck list back -- it used to skip them and leave the deck
-  if(state.screen === 'decklist' && isDesk() && (state.dlAddOpen || (state.advOpen && document.getElementById('advSlot')?.children.length)) && !state.openCSelect){
+  if(state.screen === 'decklist' && isDesk() && !dkAddResMode() && state.advOpen && document.getElementById('advSlot')?.children.length && !state.openCSelect){   // 2.80: only its open filter -- the results tab is passed by
     state.dlAddOpen = false;
     try{ if(state.advOpen) dkAdvToggle(false); }catch(err){}
     const dd = getDeck(state.activeDeckId);
@@ -43604,6 +43736,7 @@ function appBackStep(viaHistory){
   // Ladder navigation: back climbs the exact path you descended — budget to
   // deck to My Stuff to Home — never wandering into older history. Home is
   // the floor: once there, presses drain toward the exit guard beneath.
+  if(state.screen === 'decklist' && isDesk()) dkTabsDropAll();   // 2.80: the tabs leave with the deck
   if(state.navLadder && state.navLadder.length > 1){
     state.navLadder.pop();
     const dest = state.navLadder[state.navLadder.length - 1] || 'home';
