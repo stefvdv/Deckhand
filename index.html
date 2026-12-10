@@ -4238,6 +4238,17 @@ html:not(.desk) .ns-cp{top:6px;bottom:auto;}
 #cardZoomBox .cb{width:34px;height:34px;min-width:34px;font-size:18px;}
 /* 2.81: in a tab, a card EDHREC does not name with this commander */
 .st-incl.st-incl-none{color:var(--sub-text-2);}
+/* 2.82: played and not played read apart at a glance -- the share in gold,
+   the "rarely played" line dimmed; on a PC bigger, there is room */
+.st-incl:not(.st-incl-none) > span + span{color:var(--brass);font-weight:700;}
+html.desk .st-incl{font-size:13px;letter-spacing:-0.2px;line-height:1.25;}
+html.desk .st-incl:not(.st-incl-none) > span + span{font-size:15px;}
+html.desk .st-incl.st-incl-none{font-family:'Inter',sans-serif;font-size:13px;letter-spacing:0;}
+/* 2.82: the GC letters sit on their corner wherever the card is (a picker
+   button has no line height of its own) */
+.gc-mark{line-height:normal;}
+/* 2.82 PC: the tab a little wider than the deck, so no rim of a card shows beside it */
+html.desk .dk-tab{left:calc(var(--dl) + 8px) !important;right:calc(var(--dl) + 8px) !important;}
 /* 2.81 PC: the tabs sit flush under the deck's bar -- no deck card peeks in between */
 html.desk .dk-tab{top:var(--dk-tab-top, calc(var(--top-h) + 50px)) !important;border-top:none !important;border-radius:0 0 14px 14px !important;}
 html.desk.dk-tab-on main.has-dock, html.desk.dk-tab-on main.has-dock:has(#builderBody), html.desk.dk-tab-on main.has-dock:has(#dlPanelBox .panel-card){padding-top:calc(var(--dk-tab-top, calc(var(--top-h) + 50px)) + var(--dk-tab-h) + 14px) !important;}
@@ -9864,23 +9875,21 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.81';
+const APP_VERSION = '2.82';
 const CHANGELOG_NOTES = {
   en: [
-    "Add a card: no stray bar left behind",
-    "PC: hold the credits for diagnostics",
-    "PC: zoomed cards show their marks",
-    "Suggestions: GC corner fits the card",
-    "PC tabs: decks info on every card",
-    "PC: tabs sit flush under the bar"
+    "PC: played vs rarely played at a glance",
+    "PC: bigger decks info in tabs",
+    "GC letters sit on their corner",
+    "PC: scroll follows the mouse off a tab",
+    "PC: no deck rim beside a tab"
   ],
   nl: [
-    "Kaart toevoegen: geen los balkje meer",
-    "Pc: credits ingedrukt voor diagnose",
-    "Pc: zoomkaart toont markeringen",
-    "Suggesties: GC-hoekje past beter",
-    "Pc-tabs: decks-info bij elke kaart",
-    "Pc: tabs strak onder de balk"
+    "Pc: gespeeld of zelden, meteen te zien",
+    "Pc: grotere decks-info in tabs",
+    "GC-letters staan op hun hoekje",
+    "Pc: scrollen volgt de muis uit een tab",
+    "Pc: geen deckrandje naast een tab"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9890,6 +9899,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-10';
 const CHANGELOG_HISTORY = [
+  { v: '2.81', d: '2026-12-10',
+    en: ["Add a card: no stray bar left behind", "PC: hold the credits for diagnostics", "PC: zoomed cards show their marks", "Suggestions: GC corner fits the card", "PC tabs: decks info on every card", "PC: tabs sit flush under the bar"],
+    nl: ["Kaart toevoegen: geen los balkje meer", "Pc: credits ingedrukt voor diagnose", "Pc: zoomkaart toont markeringen", "Suggesties: GC-hoekje past beter", "Pc-tabs: decks-info bij elke kaart", "Pc: tabs strak onder de balk"] },
   { v: '2.80', d: '2026-12-10',
     en: ["PC: tab cards six to a row", "PC: tabs show decks and %", "PC: click beside folds a tab to a bar", "PC: back passes the tabs by", "Suggestions show the cheapest price", "Suggestion cards show their marks", "PC: zoom shows over suggestions"],
     nl: ["Pc: tabkaarten zes naast elkaar", "Pc: tabs tonen decks en %", "Pc: klik ernaast klapt tab in", "Pc: terug slaat de tabs over", "Suggesties tonen laagste prijs", "Suggestiekaarten tonen markeringen", "Pc: zoom boven de suggesties"] },
@@ -31217,6 +31229,7 @@ function dkTabSync(){
       if(b > 0){ const v = b + 'px'; if(de.style.getPropertyValue('--dk-tab-top') !== v) de.style.setProperty('--dk-tab-top', v); }
     }
     de.classList.toggle('dk-tab-min', any && !!state._dkTabMin);
+    try{ if(window._dkWheelOn) window._dkWheelOn(any && isDesk()); }catch(e){}   // 2.82
     de.classList.toggle('dk-tab-on', any);
     de.classList.toggle('ov-lock', isDesk() && !!document.querySelector('body > .overlay:not(.cs-pop):not(.swipe-leaving):not(.dk-tab)'));
     let x = document.getElementById('dkTabX');
@@ -31286,6 +31299,36 @@ function dkTabsOnly(){
 document.addEventListener('input', (e)=>{ if(e.target && e.target.id === 'dkAddQ' && state._dkTabMin) dkTabFold(false); }, true);
 try{ new MutationObserver(()=>dkTabSync()).observe(document.body, { childList: true }); }catch(e){}
 window.addEventListener('resize', ()=>{ try{ dkTabSync(); }catch(e){} });
+/* 2.82 PC: the browser keeps a running wheel scroll on the box it started in.
+   Scrolling on from a tab onto the deck (or the other way) now scrolls what
+   the mouse is on. */
+{
+  let latch = null, lastT = 0;
+  const px = (e, v)=>e.deltaMode === 1 ? v * 16 : e.deltaMode === 2 ? v * window.innerHeight : v;
+  const onWheel = (e)=>{
+    if(!isDesk() || !document.documentElement.classList.contains('dk-tab-on') || e.ctrlKey) return;
+    const t = e.target;
+    if(!t || !t.closest || t.closest('.cselect-panel, .menu-pop, #nselPop, .modal-backdrop, .deckpick-scrim, .overlay:not(.dk-tab), .dk-add-float, .name-suggest')){ latch = null; return; }
+    const tab = t.closest('.dk-tab'), under = tab ? 'tab' : 'page', now = Date.now();
+    const going = now - lastT < 350;
+    lastT = now;
+    if(!going || !latch){ latch = under; return; }   // a new scroll: the browser's own
+    if(under === latch) return;
+    // the running scroll still belongs to the box it started in: this step
+    // goes to the one under the mouse instead
+    e.preventDefault();
+    const dy = px(e, e.deltaY), dx = px(e, e.deltaX);
+    if(tab) tab.scrollBy(dx, dy); else window.scrollBy(dx, dy);
+  };
+  // only listened for while a tab is open -- a blocking wheel listener
+  // would otherwise slow every scroll in the app
+  let on = false;
+  window._dkWheelOn = (want)=>{
+    if(want === on) return; on = want;
+    if(want) document.addEventListener('wheel', onWheel, { capture: true, passive: false });
+    else { document.removeEventListener('wheel', onWheel, { capture: true }); latch = null; }
+  };
+}
 /* 2.30 PC: the deck bar's tools drop their words when "Add a card" would
    get less than 260px (measured with the words on) */
 {
@@ -35205,7 +35248,7 @@ function inclNoneHtml(){
   const nl = appLang() === 'nl';
   const tip = escapeHtml(nl ? 'EDHREC noemt deze kaart niet bij deze commander: hij zit in (bijna) geen van die decks.'
                             : 'EDHREC does not list this card for this commander: (almost) none of its decks play it.');
-  return `<button type="button" class="st-incl st-incl-none" data-tip="${tip}" title="${tip}"><span>— decks</span><span>&lt;1%</span></button>`;
+  return `<button type="button" class="st-incl st-incl-none" data-tip="${tip}" title="${tip}"><span>${nl ? 'Zelden gespeeld' : 'Rarely played'}</span></button>`;   // 2.82: plainly apart from the played ones
 }
 function decksNoteHtml(n){
   if(typeof n !== 'number') return '';
