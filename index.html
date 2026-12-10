@@ -1805,6 +1805,9 @@ html:not(.desk) .deck-grid[style*="grid-template-columns:1fr"] > *{flex-basis:10
 .reco-pair-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin:0 0 6px;}
 .reco-admiral .reco-pair-grid img{width:100%;border-radius:4.75% / 3.5%;display:block;cursor:pointer;box-shadow:0 8px 18px rgba(0,0,0,0.5);}
 .st-decks{font-size:11.5px;color:var(--ink-text);font-family:'JetBrains Mono',monospace;margin-left:auto;white-space:nowrap;}
+.st-incl{all:unset;box-sizing:border-box;margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;justify-content:center;min-width:0;font-family:'JetBrains Mono',monospace;font-size:11px;line-height:1.2;letter-spacing:-0.4px;color:var(--ink-text);white-space:nowrap;cursor:help;padding:2px 0;-webkit-tap-highlight-color:transparent;}
+.st-incl > span{overflow:hidden;text-overflow:ellipsis;max-width:100%;}
+.st-meta-row > .st-incl + span{margin-left:0;}
 .sr-tile .st-meta{margin-top:4px;display:flex;flex-wrap:wrap;gap:4px;align-items:center;}
 .sr-tile .st-price, .pair-cell .st-price{font-family:'JetBrains Mono',monospace;font-size:11.5px;color:var(--brass);margin-top:4px;min-height:13px;}
 .sr-tile .st-price.st-price-lg{font-size:15px;margin-top:0;}
@@ -6917,13 +6920,17 @@ function partnerEligible(d, c){
   } else if(fmtVerdict(c, f) === 'banned') return false;
   return true;
 }
+/* 2.77: "can be your commander" in so many words -- or a legendary card
+   that is a creature everywhere but on the battlefield (Grist, the Hunger
+   Tide): that ability already works while the deck is built. */
+const CMDR_TEXT_RE = /can be your commander|isn['\u2019]t on the battlefield, it['\u2019]s an? [^.]*\bcreature\b/i;
 /* 2.13: may this card lead a deck of this format on its own? */
 function canLeadIn(c, fmt){
   if(!c || !isNonlandFront(c) || isConstructedFmt(fmt)) return false;
   const tl = String(frontFace(c).type_line || ''), ot = String(frontFace(c).oracle_text || c.oracle_text || '');
   if(fmt === 'admiral') return isLegendary(c) && hasPowerToughness(c);
   if(fmt === 'paupercommander') return /\bCreature\b/.test(tl);
-  return (isLegendary(c) && /\bCreature\b/.test(tl)) || /can be your commander/i.test(ot);
+  return (isLegendary(c) && /\bCreature\b/.test(tl)) || CMDR_TEXT_RE.test(ot);
 }
 /* 1.21: a tap into the Search field while it holds text selects ALL of it,
    so a backspace or the first letter typed replaces it at once. Document-level,
@@ -9036,7 +9043,7 @@ async function openBuildable(){
     const addC = (nm)=>{
       const r = _bulkRec(ix, nm); if(!r || seenC.has(r.n)) return;
       const tl = String(r.tl || ''), ot = String(r.ot || '');
-      if(!(/Legendary/.test(tl) && /Creature/.test(tl)) && !/can be your commander/i.test(ot)) return;
+      if(!(/Legendary/.test(tl) && /Creature/.test(tl)) && !CMDR_TEXT_RE.test(ot)) return;
       if(ciK(r.ci) !== want) return;
       seenC.add(r.n); cands.push(r);
     };
@@ -9782,15 +9789,19 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.76';
+const APP_VERSION = '2.77';
 const CHANGELOG_NOTES = {
   en: [
-    "Inspiration & Similar: decks and %",
-    "Filter opens the theme list at once"
+    "Decks and % now beside the price",
+    "Tap the decks line for an explanation",
+    "Commander choice moved under the +",
+    "Grist can be your commander"
   ],
   nl: [
-    "Inspiratie & Similar: decks en %",
-    "Filter opent meteen de themalijst"
+    "Decks en % nu naast de prijs",
+    "Tik op de decksregel voor uitleg",
+    "Commanderkeuze nu onder de +",
+    "Grist kan je commander zijn"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9800,6 +9811,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-10';
 const CHANGELOG_HISTORY = [
+  { v: '2.76', d: '2026-12-10',
+    en: ["Inspiration & Similar: decks and %", "Filter opens the theme list at once"],
+    nl: ["Inspiratie & Similar: decks en %", "Filter opent meteen de themalijst"] },
   { v: '2.75', d: '2026-12-10',
     en: ["Recommendations: decks and % per card", "Top Commanders loads much faster", "Budget stops searching when closed", "Inspiration retries when Scryfall busy"],
     nl: ["Recommendations: decks en % per kaart", "Top Commanders laadt veel sneller", "Budget stopt met zoeken na sluiten", "Inspiratie probeert opnieuw bij drukte"] },
@@ -12003,7 +12017,7 @@ function leaderNamesFor(q){
       const tl = String(c.tl || '').split('//')[0], ot = String(c.ot || '');
       const ok = k === 'pdh' ? (/\bCreature\b/.test(tl) && c.r === 'uncommon')
         : k === 'admiral' ? (/\bLegendary\b/.test(tl) && c.pw != null)
-        : ((/\bLegendary\b/.test(tl) && /\bCreature\b/.test(tl)) || /can be your commander/i.test(ot));
+        : ((/\bLegendary\b/.test(tl) && /\bCreature\b/.test(tl)) || CMDR_TEXT_RE.test(ot));
       if(ok && isRealCard({ type_line: c.tl, layout: c.ly })) set.add(c.n);
     });
     _leaderNames[k] = { src: _bulkIdx, names: Array.from(set) };
@@ -17646,7 +17660,7 @@ function checkCommanderLegality(d){
                               : (!isLegendary(c) || !(c.type_line||'').includes('Creature'));
   if(!d.admiral) issues.push({ level:'warn', text:'No Commander appointed yet.' });
   else {
-    if(leaderBad(d.admiral) && !/can be your commander/i.test(d.admiral.oracle_text||''))
+    if(leaderBad(d.admiral) && !CMDR_TEXT_RE.test(frontFace(d.admiral).oracle_text || d.admiral.oracle_text || ''))
       issues.push({ level:'error', text: pdh ? `${d.admiral.name} can't be your commander — in ${L} it must be an uncommon creature.`
                                               : `${d.admiral.name} can't be your Commander — it must be a legendary creature.` });
     if(fmtVerdict(d.admiral, fmt) === 'banned')
@@ -24619,7 +24633,7 @@ async function applyTextToDeck(d, raw, reportElId, isImport){
   const guessOk = (c)=>{
     const tl = String(((typeof frontFace === 'function' ? frontFace(c) : c) || c).type_line || c.type_line || '');
     if((pairAbility(c)||{}).kind === 'background') return true;
-    if(/can be your commander/i.test(c.oracle_text || '')) return true;
+    if(CMDR_TEXT_RE.test(c.oracle_text || ((typeof frontFace === 'function' ? frontFace(c) : c) || {}).oracle_text || '')) return true;
     if(deckFormat(d) === 'paupercommander') return /Creature/.test(tl);
     return isLegendary(c) && /Creature/.test(tl);
   };
@@ -26053,6 +26067,8 @@ function searchRowHtml(c, d, opts){
     else if(!colorOk){tag='banned';tagTxt='Off-color';}
     // 1.30: no IN DECK pill -- the red minus already says the card is in
   } else if(banned){ tag='banned'; tagTxt='Banned'; }
+  // 2.77: no sword button any more -- a card that can lead offers that
+  // under its + (the deck picker), which leaves room for the decks line
   const canBeAdmiral = opts.showAdmiralBtn && canLeadIn(c, d ? deckFormat(d) : ctxFmt()) && !banned;
   // 1.5: in the deck (main deck, not in command) -> a "-" takes one out again;
   // at the copy limit it replaces the "+", below it (the 60s) it sits beside
@@ -26074,14 +26090,14 @@ function searchRowHtml(c, d, opts){
       ${tag!=='ok' ? `<div class="st-meta"><span class="tag ${tag}">${tagTxt}</span></div>` : ''}
       <div class="st-meta-row">
         <div class="st-price st-price-lg" data-pricecard="${encodeURIComponent(c.name)}">…</div>
+        ${opts.incl ? inclChipHtml(opts.incl) : (typeof opts.decks === 'number' && !opts.sub ? inclChipHtml({ n: opts.decks }) : '')}
         <span style="display:flex;gap:6px;">
-          ${canBeAdmiral ? `<button class="add-btn add-btn-slim" data-admiral="1" data-name="${encodeURIComponent(c.name)}" title="Set as ${fmtName(d)}">${swordGlyph()}</button>` : ''}
           ${showRm && !opts.noAdd ? `<button class="add-btn add-btn-slim add-btn-rm" data-rm="${encodeURIComponent(c.name)}" title="${trS('Remove from deck')}" aria-label="${trS('Remove from deck')}">\u2212</button>` : ''}
           ${inMaybeOnly && !opts.noAdd ? `<button class="add-btn add-btn-slim" data-tomain="${encodeURIComponent(c.name)}" title="${appLang() === 'nl' ? 'In je Maybeboard — tik: naar main deck' : 'In your Maybeboard — tap: to main deck'}" aria-label="${appLang() === 'nl' ? 'In je Maybeboard — tik: naar main deck' : 'In your Maybeboard — tap: to main deck'}">?</button>`
-            : showAdd && !opts.noAdd ? `<button class="add-btn add-btn-slim" data-name="${encodeURIComponent(c.name)}" title="Add to Deck" ${disabled?'disabled':''}>+</button>` : ''}
+            : showAdd && !opts.noAdd ? `<button class="add-btn add-btn-slim" data-name="${encodeURIComponent(c.name)}"${canBeAdmiral && opts.leaderTile ? ' data-lead="1"' : ''} title="Add to Deck" ${disabled?'disabled':''}>+</button>` : ''}
         </span>
       </div>
-      ${opts.sub ? `<div class="st-decks">${escapeHtml(opts.sub)}</div>` : decksNoteHtml(opts.decks)}
+      ${opts.sub ? `<div class="st-decks">${escapeHtml(opts.sub)}</div>` : ''}
     </div>
   </div>`;
 }
@@ -26347,7 +26363,7 @@ function openFolderPickPopup(d, onPick){
   document.getElementById('fpCancel').addEventListener('click', ()=>done(null));
   el.querySelectorAll('.dp-row').forEach(b=>b.addEventListener('click', ()=>done(b.dataset.fid||null)));
 }
-function openDeckPickPopup(card, mode, refreshFn, pairWith, withCollection){
+function openDeckPickPopup(card, mode, refreshFn, pairWith, withCollection, pinnedDeck){
   closeDeckPickPopup();
   const nm = pairWith ? `${card.name} & ${pairWith.name}` : card.name;
   const act = (d)=>{
@@ -26357,6 +26373,14 @@ function openDeckPickPopup(card, mode, refreshFn, pairWith, withCollection){
   };
   const verb = mode==='maybe' ? 'Add to the Maybeboard of…' : mode==='admiral' ? 'Set as '+fmtName()+(pairWith?'s':'')+' of…' : mode==='reco' ? 'Recommendations in which colors?' : 'Add to…';
   const sub = mode==='reco' ? `${escapeHtml(nm)} — ${appLang() === 'nl' ? 'de aanbevelingen blijven binnen de gekozen kleuren' : 'recommendations will stay within the chosen colors'}` : escapeHtml(nm);
+  // 2.77: the tile's sword button moved in here -- a card that can lead
+  // starts a new deck as its commander, or takes command of a deck.
+  const nlL = appLang() === 'nl';
+  const _canLead = mode === 'main' && !pairWith && canLeadIn(card, pinnedDeck ? deckFormat(pinnedDeck) : ctxFmt()) && !isBanned(card);
+  const _leadRows = !_canLead ? '' :
+    `<button class="dp-row" data-newcmd="1"><div class="dp-txt">${swordGlyph()} ${nlL ? 'Nieuw deck als ' + fmtName() : 'New deck as ' + fmtName()}<div class="dp-meta">${nlL ? 'Start een deck met ' + escapeHtml(nm) + ' als ' + fmtName() : 'Start a deck led by ' + escapeHtml(nm)}</div></div></button>`
+    + (pinnedDeck ? `<button class="dp-row" data-cmdof="1"><div class="dp-txt">${swordGlyph()} ${nlL ? fmtName(pinnedDeck) + ' van ' : fmtName(pinnedDeck) + ' of '}${escapeHtml(pinnedDeck.name)}<div class="dp-meta">${nlL ? 'Maak ' + escapeHtml(nm) + ' de ' + fmtName(pinnedDeck) + ' van dit deck' : 'Make ' + escapeHtml(nm) + ' this deck\u2019s ' + fmtName(pinnedDeck)}</div></div></button>`
+      : `<button class="dp-row" data-cmdof="1"><div class="dp-txt">${swordGlyph()} ${nlL ? fmtName() + ' van…' : fmtName() + ' of…'}<div class="dp-meta">${nlL ? 'Maak ' + escapeHtml(nm) + ' de ' + fmtName() + ' van een bestaand deck' : 'Make ' + escapeHtml(nm) + ' the ' + fmtName() + ' of a deck you have'}</div></div></button>`);
   const el = document.createElement('div');
   el.className = 'deckpick-scrim'; el.id = 'deckPickScrim';
   el.innerHTML = `<div class="deckpick">
@@ -26366,6 +26390,7 @@ function openDeckPickPopup(card, mode, refreshFn, pairWith, withCollection){
       ${mode==='reco' && canLeadIn(card, ctxFmt()) && !isBanned(card) ? `<button class="dp-row" data-asadmiral="1"><div class="dp-txt">${swordGlyph()} As ${fmtName()}<div class="dp-meta">Build around ${escapeHtml(card.name)} — recommendations in its own colors, pick cards, launch a deck</div></div></button>` : ''}
       ${mode==='reco' ? `<button class="dp-row" data-anycolors="1"><div class="dp-txt">Any colors<div class="dp-meta">No color restriction</div></div></button><div id="recoColorPick"></div>` : ''}
       ${withCollection ? `<button class="dp-row" data-tocollection="1"><div class="dp-txt"><span class="ib">${ICONS.collection}</span>${trS('Collection')}<div class="dp-meta">${trS('Add to collection')}</div></div></button>` : ''}
+      ${_leadRows}
       ${mode!=='reco' ? `<button class="dp-row" data-newdeck="1"><div class="dp-txt">＋ New deck<div class="dp-meta">Create a fresh deck and add ${escapeHtml(nm)} to it</div></div></button>` : ''}
       ${mode!=='reco' ? deckPickRowsHtml() : ''}
       ${mode==='main' && !pairWith ? pkgAll().map(p=>`<button class="dp-row" data-topkg="${p.id}"><div class="dp-txt"><span class="ib">${ICONS.collection}</span>${escapeHtml(p.name)}<div class="dp-meta">${appLang() === 'nl' ? 'Pakket' : 'Package'}${p.fn ? ' \u00b7 ' + escapeHtml(p.fn) : ''} \u00b7 ${p.cards.length}</div></div></button>`).join('') : ''}
@@ -26423,6 +26448,21 @@ function openDeckPickPopup(card, mode, refreshFn, pairWith, withCollection){
   el.querySelectorAll('.dp-row').forEach(row=>{
     row.addEventListener('click', ()=>{
       if(row.dataset.asadmiral){ closeDeckPickPopup(); openAdmiralReco(card); return; }
+      if(row.dataset.newcmd){
+        closeDeckPickPopup();
+        openInAppPrompt(nlL ? 'Nieuw deck' : 'New deck', nlL ? 'Decknaam' : 'Deck name', card.name, name=>{
+          if(name === null) return;
+          createNewDeck((name || '').trim() || card.name, pinnedDeck ? deckFormat(pinnedDeck) : ctxFmt(), card);
+          toast(nlL ? `${card.name} leidt je nieuwe deck.` : `${card.name} leads your new deck.`);
+        });
+        return;
+      }
+      if(row.dataset.cmdof){
+        closeDeckPickPopup();
+        if(pinnedDeck) setAdmiralValidated(pinnedDeck, card, refreshFn);
+        else openDeckPickPopup(card, 'admiral', refreshFn);
+        return;
+      }
       if(row.dataset.newdeck){
         closeDeckPickPopup();
         openInAppPrompt('New deck', 'Deck name', '', name=>{
@@ -27811,8 +27851,8 @@ function wireResultButtons(list, d, refreshFn, opts){
       const c = list.find(x=>x.name===decodeURIComponent(btn.dataset.name));
       if(!c) return;
       if(swd){ doSwitch(c); return; }
-      if(d) addCardToDeckValidated(d, c, refreshFn);
-      else openDeckPickPopup(c, 'main', refreshFn);
+      if(d && !btn.dataset.lead) addCardToDeckValidated(d, c, refreshFn);
+      else openDeckPickPopup(c, 'main', refreshFn, null, false, d);   // 2.77: a leader's + also offers command
     });
   });
   // 1.5: "-" takes one copy out of the pinned deck again
@@ -33064,7 +33104,7 @@ function renderEdhrecSections(box, key, S, keepScroll){
   const meta = S.meta || {};
   const metaOf = (c)=>{ const cut = c.name.indexOf(' // '); return meta[c.name] || (cut > 0 ? meta[c.name.slice(0, cut)] : null) || null; };
   // Leader tiles carry EDHREC's own play numbers; card tiles their synergy.
-  const leaderSub = (c)=>{ const m = metaOf(c); if(!m || typeof m.decks !== 'number') return {}; let t = m.decks.toLocaleString() + ' deck' + (m.decks===1?'':'s'); if(m.potential) t += ' · ' + Math.round(1000*m.decks/m.potential)/10 + '%'; return { sub: t }; };
+  const leaderSub = (c)=>{ const m = metaOf(c); if(!m || typeof m.decks !== 'number') return {}; return { incl: { n: m.decks, pot: m.potential || 0, k: 'leader' } }; };   // 2.77: beside the price
   const synSub = (c)=>{ const m = metaOf(c); if(!m || typeof m.synergy !== 'number') return {}; const pct = Math.round(m.synergy*100); return { sub: (pct>=0?'+':'') + pct + '% ' + trS('synergy') }; };
   const grid = (cards, opts, subOf)=> `<div class="sr-grid">${cards.map(c=>searchRowHtml(c, pinned, Object.assign({}, opts, subOf ? subOf(c) : {}))).join('')}</div>`;
   // Sections render their first dozen tiles; the rest waits behind a
@@ -33092,8 +33132,8 @@ function renderEdhrecSections(box, key, S, keepScroll){
   // Top, and Lands ends up at the very top. The color strip rides the foot.
   const secs = S.cardSecs || [];
   const chunks = [
-    section(trS('New') + ' ' + noun, newCmd, {showAdmiralBtn:true}, leaderSub, leaderWire),
-    section(trS('Top') + ' ' + noun, topCmd, {showAdmiralBtn:true}, leaderSub, leaderWire)
+    section(trS('New') + ' ' + noun, newCmd, {showAdmiralBtn:true, leaderTile:true}, leaderSub, leaderWire),
+    section(trS('Top') + ' ' + noun, topCmd, {showAdmiralBtn:true, leaderTile:true}, leaderSub, leaderWire)
   ].concat(secs.map(cs=> section(trS(cs.header), fOkCard(cs.list), {}, synSub, {})));   // 1.36: card tiles carry their + again
   box.innerHTML = `<div class="edh-jump-row insp-jump"><button class="icon-btn edh-jump" id="edhJump" title="${trS('Jump to section')}">☰</button></div>`
     + chunks.filter(Boolean).reverse().join('')
@@ -34892,20 +34932,55 @@ function inclText(st, name){
   const n = e[2], pct = Math.round(1000 * n / e[3]) / 10;
   return `${n.toLocaleString()} deck${n === 1 ? '' : 's'} \u00b7 ${pct}%`;
 }
-function recoInclHtml(R, c){
-  const t = inclText(R && R.stats, c && c.name);
-  return t ? `<div class="st-decks">${t}</div>` : '';
+function inclOf(st, name){
+  if(!st || !name) return null;
+  const nm = String(name);
+  const e = st[nm.toLowerCase()] || (nm.indexOf(' // ') > 0 ? st[nm.split(' // ')[0].trim().toLowerCase()] : null);
+  if(!e || !(e[3] > 0) || typeof e[2] !== 'number') return null;
+  return { n: e[2], pot: e[3], k: 'cmd' };
 }
+function recoInclHtml(R, c){
+  const i = inclOf(R && R.stats, c && c.name);
+  return i ? inclChipHtml(i) : '';
+}
+/* 2.77: the decks line rides in the price row, small, between the price and
+   the +: a tap (or, on a PC, the mouse resting on it) tells what it means. */
+function inclTip(i){
+  const nl = appLang() === 'nl';
+  const n = i.n.toLocaleString(), pot = i.pot ? i.pot.toLocaleString() : '', pct = i.pot ? Math.round(1000 * i.n / i.pot) / 10 : 0;
+  if(!i.pot) return nl ? `Volgens EDHREC gespeeld in ${n} deck${i.n === 1 ? '' : 's'}.` : `EDHREC: played in ${n} deck${i.n === 1 ? '' : 's'}.`;
+  if(i.k === 'cmd') return nl ? `Volgens EDHREC zit deze kaart in ${n} van de ${pot} decks met deze commander (${pct}%).`
+                              : `EDHREC: this card is in ${n} of the ${pot} decks with this commander (${pct}%).`;
+  if(i.k === 'leader') return nl ? `Volgens EDHREC horen ${n} van de ${pot} decks met deze commander hierbij (${pct}%).`
+                                 : `EDHREC: ${n} of the ${pot} decks with this commander belong here (${pct}%).`;
+  return nl ? `Volgens EDHREC gespeeld in ${n} van de ${pot} decks die hem konden spelen (${pct}%).`
+            : `EDHREC: played in ${n} of the ${pot} decks that could play it (${pct}%).`;
+}
+function inclChipHtml(i){
+  if(!i || typeof i.n !== 'number') return '';
+  const tip = escapeHtml(inclTip(i));
+  const pct = i.pot ? Math.round(1000 * i.n / i.pot) / 10 : null;
+  return `<button type="button" class="st-incl" data-tip="${tip}" title="${tip}"><span>${i.n.toLocaleString()} deck${i.n === 1 ? '' : 's'}</span>${pct != null ? `<span>${pct.toLocaleString()}%</span>` : ''}</button>`;
+}
+document.addEventListener('click', (e)=>{
+  const b = e.target && e.target.closest && e.target.closest('.st-incl');
+  if(!b) return;
+  e.stopPropagation(); e.preventDefault();
+  toast(b.dataset.tip || '');
+}, true);
 /* 2.76: the same line under every tile of a painted grid (Inspiration,
    Similar) -- tiles that already carry a decks line keep theirs. */
 function addInclToTiles(root, st){
   if(!root || !st) return;
   root.querySelectorAll('.sr-tile[data-name]').forEach(t=>{
     const body = t.querySelector(':scope > .st-body');
-    if(!body || body.querySelector('.st-decks')) return;
+    const row = body && body.querySelector(':scope > .st-meta-row');
+    if(!row || body.querySelector('.st-incl')) return;
     let nm = t.dataset.name; try{ nm = decodeURIComponent(nm); }catch(e){}
-    const tx = inclText(st, nm);
-    if(tx) body.insertAdjacentHTML('beforeend', `<div class="st-decks">${tx}</div>`);
+    const i = inclOf(st, nm);
+    if(!i) return;
+    const btns = row.querySelector(':scope > span');
+    if(btns) btns.insertAdjacentHTML('beforebegin', inclChipHtml(i)); else row.insertAdjacentHTML('beforeend', inclChipHtml(i));
   });
 }
 function decksNoteHtml(n){
@@ -37101,9 +37176,9 @@ function renderRecoBody(){
       <div class="st-body">
         <div class="st-meta-row">
           <div class="st-price st-price-lg" data-pricecard="${encodeURIComponent(c.name)}">…</div>
+          ${recoInclHtml(R, c)}
           <span style="display:flex;gap:6px;"><button class="add-btn add-btn-slim" data-name="${encodeURIComponent(c.name)}" data-w="1" title="Add to Deck">+</button></span>
         </div>
-        ${recoInclHtml(R, c)}
       </div>
     </div>`;
   };
