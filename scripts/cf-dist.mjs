@@ -7,7 +7,8 @@ import { join } from 'node:path';
 
 const SKIP = new Set([
   'netlify.toml', '_redirects', 'package.json', 'package-lock.json', 'wrangler.jsonc',
-  'deckhand-check.js', 'CLAUDE.md', 'UPDATE-STEPS-AND-FORMAT-GUIDE.txt'
+  'deckhand-check.js', 'CLAUDE.md', 'UPDATE-STEPS-AND-FORMAT-GUIDE.txt',
+  'bun.lock', 'bun.lockb', 'yarn.lock', 'pnpm-lock.yaml'
 ]);
 const out = 'dist';
 rmSync(out, { recursive: true, force: true });

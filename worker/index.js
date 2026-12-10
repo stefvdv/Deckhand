@@ -1,0 +1,117 @@
+/* Deckhand on Cloudflare (Workers with static assets).
+   The site itself (index.html, icons, the APK) is served by Cloudflare
+   straight from dist/. This code only answers what needs a server, at the
+   SAME addresses the app already uses on Netlify:
+     /.netlify/functions/judge | share-gate | sync | news | push-subscribe
+     POST /  (feedback and share requests, Netlify's form format) -> a mail
+     the data files (oracle-slim.jsonl.gz, ...) -> from GitHub's data branch
+   Storage: D1 (binding DB). Keys: Cloudflare secrets (see wrangler.jsonc). */
+import { handle as judgeHandle } from '../netlify/functions/judge.mjs';
+import { handleJson as shareJson, handlePage as sharePage } from '../netlify/functions/share-gate.mjs';
+import newsFn from '../netlify/functions/news.js';
+import { syncHandle } from './sync.js';
+import { kvStore } from './store.js';
+import { sendMail } from './mail.js';
+
+const DATA_FILES = new Set(['oracle-slim.jsonl.gz', 'rulings-slim.jsonl.gz', 'bulk-meta.json', 'tags-slim.jsonl.gz', 'tags-index.json',
+  'combos-slim.jsonl.gz', 'prices-slim.tsv.gz', 'prices-meta.json', 'arthash.tsv.gz', 'arthash-meta.json', 'meta.json', 'edhrec-slim.json.gz', 'edhrec-meta.json']);
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,POST,DELETE,OPTIONS', 'access-control-allow-headers': 'content-type' };
+const json = (o, status = 200, extra)=>Response.json(o, { status, headers: Object.assign({}, CORS, { 'cache-control': 'no-store' }, extra || {}) });
+const sha = async (s)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))).map(b=>b.toString(16).padStart(2, '0')).join('');
+const site = (env, req)=>(env.URL || new URL(req.url).origin).replace(/\/$/, '');
+const esc = (s)=>String(s == null ? '' : s).replace(/[&<>"]/g, c=>({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/* A day counter in the store: true while under the limit (and counts it). */
+async function underLimit(db, key, max){
+  if(!db) return true;
+  const st = kvStore(db, 'limits'), day = new Date().toISOString().slice(0, 10);
+  const k = day + '|' + key, n = ((await st.get(k, { type: 'json' })) || {}).n || 0;
+  if(n >= max) return false;
+  await st.setJSON(k, { n: n + 1 });
+  return true;
+}
+
+async function shareNotify(env, f){
+  const text = `${f.message}\n\nToestaan (één keer): ${f.allow}\nWeigeren: ${f.refuse}\n\n${f.context || ''}`;
+  const html = `<p>${esc(f.message)}</p><p><a href="${esc(f.allow)}">Toestaan (één keer)</a> &nbsp;·&nbsp; <a href="${esc(f.refuse)}">Weigeren</a></p><p style="color:#888;font-size:12px">${esc(f.context || '')}</p>`;
+  return sendMail(env, { subject: `Deckhand: ${f.name || 'iemand'} wil de app delen`, text, html });
+}
+
+async function onForm(req, env){
+  let fd;
+  try{ fd = await req.formData(); }catch(e){ return new Response('bad form', { status: 400 }); }
+  const form = String(fd.get('form-name') || '');
+  if(fd.get('bot-field')) return new Response('ok');              // a bot filled the trap
+  const ip = req.headers.get('cf-connecting-ip') || '';
+  if(form === 'feedback'){
+    if(!(await underLimit(env.DB, 'fb|' + await sha(ip), 8)) || !(await underLimit(env.DB, 'fb|all', 150))) return new Response('limit', { status: 429 });
+    const files = ['screenshot1', 'screenshot2', 'screenshot3'].map(n=>fd.get(n)).filter(f=>f && typeof f === 'object' && f.size > 0 && f.size < 4_000_000);
+    const message = String(fd.get('message') || '').slice(0, 5000), email = String(fd.get('email') || '').slice(0, 200), context = String(fd.get('context') || '').slice(0, 600);
+    const ok = await sendMail(env, { subject: 'Deckhand feedback' + (email ? ' van ' + email : ''),
+      text: `${message}\n\n${email ? 'E-mail: ' + email + '\n' : ''}${context}`, files });
+    return new Response(ok ? 'ok' : 'mail failed', { status: ok ? 200 : 502 });
+  }
+  return new Response('unknown form', { status: 400 });
+}
+
+async function onData(name, req){
+  const r = await fetch('https://raw.githubusercontent.com/stefvdv/Deckhand/data/' + name, { cf: { cacheTtl: 300 } });
+  const h = new Headers(r.headers);
+  ['content-security-policy', 'x-frame-options', 'strict-transport-security'].forEach(k=>h.delete(k));
+  h.set('access-control-allow-origin', '*');
+  h.set('cache-control', /meta|index/.test(name) ? 'no-cache' : 'public, max-age=300');
+  return new Response(r.body, { status: r.status, headers: h });
+}
+
+export default {
+  async fetch(req, env, ctx){
+    const url = new URL(req.url), path = url.pathname;
+    if(req.method === 'OPTIONS' && path.startsWith('/.netlify/functions/')) return new Response(null, { status: 204, headers: CORS });
+    try{
+      if(path === '/.netlify/functions/judge'){
+        if(req.method !== 'POST') return json({ ok: false }, 405);
+        let body; try{ body = await req.json(); }catch(e){ return json({ ok: false, error: 'json' }, 400); }
+        if(!env.DB) return json({ ok: false, error: 'quota' }, 503);   // no counters, no questions (they cost money)
+        const store = (n)=>kvStore(env.DB, n);
+        const r = await judgeHandle(body, { env, fetch: (...a)=>fetch(...a), store, ip: req.headers.get('cf-connecting-ip') || '' });
+        return json(r.json, r.status);
+      }
+      if(path === '/.netlify/functions/share-gate'){
+        const deps = { store: env.DB ? kvStore(env.DB, 'share-gate') : null, site: site(env, req), notify: (f)=>shareNotify(env, f),
+          daily: env.SHARE_DAILY, perDevice: env.SHARE_PER_DEVICE, ownerKey: env.SHARE_OWNER_KEY || '' };
+        if(!deps.store) return json({ ok: false, error: 'store' }, 503);
+        const isForm = /x-www-form-urlencoded/.test(req.headers.get('content-type') || '');
+        if(req.method === 'GET' || isForm){
+          let t = url.searchParams.get('t'), a = url.searchParams.get('a');
+          if(isForm){ const f = new URLSearchParams(await req.text()); t = f.get('t') || t; a = f.get('a') || a; }
+          const r = await sharePage(req.method, t, a, deps);
+          return new Response(r.html, { status: r.status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+        }
+        let body; try{ body = await req.json(); }catch(e){ return json({ ok: false, error: 'json' }, 400); }
+        const r = await shareJson(body, deps);
+        return json(r.json, r.status);
+      }
+      if(path === '/.netlify/functions/sync'){
+        if(req.method !== 'POST') return json({ ok: false }, 405);
+        let body; try{ body = await req.json(); }catch(e){ return json({ ok: false, error: 'json' }, 400); }
+        const r = await syncHandle(body, env.DB);
+        return json(r.json, r.status);
+      }
+      if(path === '/.netlify/functions/news'){
+        const r = await newsFn.handler();
+        return new Response(r.body, { status: r.statusCode || 200, headers: Object.assign({}, r.headers || {}, CORS) });
+      }
+      if(path === '/.netlify/functions/push-subscribe'){
+        // Web push is not on the Cloudflare side (yet): the Android app checks for itself.
+        return json({ ok: false, error: 'off' }, 501);
+      }
+      if(path === '/' && req.method === 'POST') return onForm(req, env);
+      const name = path.slice(1);
+      if(DATA_FILES.has(name) && (req.method === 'GET' || req.method === 'HEAD')) return onData(name, req);
+    }catch(e){
+      console.log('error', path, String(e && e.stack || e));
+      return json({ ok: false, error: 'server' }, 500);
+    }
+    return env.ASSETS.fetch(req);
+  }
+};
