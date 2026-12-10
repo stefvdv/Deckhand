@@ -1,0 +1,83 @@
+/* Deckhand sync on Cloudflare: the same two calls as on Netlify
+   (netlify/functions/sync.mjs) and the same answers, but every piece is its
+   own row in D1. A call only touches the pieces that changed, so it stays
+   quick however big an account grows. */
+import { idOf } from '../netlify/functions/sync.mjs';
+import { ensureTables } from './store.js';
+
+const PAGE = 1_500_000;          // characters per answer page (the app asks for the next page)
+const MAX_DOC = 60_000_000;
+const MAX_KEY = 160;
+const MAX_PIECE = 1_900_000;     // one D1 row holds up to 2 MB
+
+export async function syncHandle(body, db){
+  if(!db) return { status: 503, json: { ok: false, error: 'store' } };
+  await ensureTables(db);
+  const id = idOf(body && body.code);
+  if(!id) return { status: 400, json: { ok: false, error: 'code' } };
+  const revOf = async ()=>{ const r = await db.prepare('SELECT rev FROM sync_doc WHERE id = ?').bind(id).first(); return r ? +r.rev || 0 : 0; };
+  if(body.op === 'probe') return { status: 200, json: { ok: true, rev: await revOf() } };
+  if(body.op !== 'sync') return { status: 400, json: { ok: false, error: 'op' } };
+  const since = Math.max(0, +body.since || 0);
+  const incoming = (body.changes && typeof body.changes === 'object') ? body.changes : {};
+  const keys = Object.keys(incoming).filter(k=>typeof k === 'string' && k && k.length <= MAX_KEY);
+
+  let rev = 0, applied = new Set();
+  for(let attempt = 0; attempt < 5; attempt++){
+    rev = await revOf();
+    // what the store holds now for the pieces that came in
+    const cur = new Map();
+    for(let i = 0; i < keys.length; i += 90){
+      const part = keys.slice(i, i + 90);
+      const r = await db.prepare(`SELECT k, t FROM sync_key WHERE id = ? AND k IN (${part.map(()=>'?').join(',')})`).bind(id, ...part).all();
+      (r.results || []).forEach(x=>cur.set(x.k, +x.t));
+    }
+    applied = new Set();
+    const newRev = rev + 1, stmts = [], put = [];
+    let grow = 0;
+    for(const k of keys){
+      const c = incoming[k];
+      if(!c || typeof c.t !== 'number' || !isFinite(c.t)) continue;
+      if(cur.has(k) && !(c.t > cur.get(k))) continue;          // the newest change wins
+      if(!c.del && typeof c.v !== 'string') continue;
+      if(!c.del && c.v.length > MAX_PIECE) return { status: 413, json: { ok: false, error: 'size' } };
+      applied.add(k); grow += c.del ? 0 : c.v.length;
+      put.push(db.prepare('INSERT INTO sync_key (id, k, t, r, del, v) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id, k) DO UPDATE SET t = excluded.t, r = excluded.r, del = excluded.del, v = excluded.v')
+        .bind(id, k, c.t, newRev, c.del ? 1 : 0, c.del ? null : c.v));
+    }
+    if(!applied.size) break;
+    if(grow > 1_000_000){
+      const s = await db.prepare('SELECT COALESCE(SUM(LENGTH(v)), 0) AS n FROM sync_key WHERE id = ?').bind(id).first();
+      if((+s.n || 0) + grow > MAX_DOC) return { status: 413, json: { ok: false, error: 'size' } };
+    }
+    // all or nothing: the guard fails (and the whole batch with it) when
+    // another device wrote in between -- then read again and retry
+    stmts.push(db.prepare('INSERT INTO guard (ok) SELECT NULL WHERE COALESCE((SELECT rev FROM sync_doc WHERE id = ?), 0) <> ?').bind(id, rev));
+    stmts.push(...put);
+    stmts.push(db.prepare('INSERT INTO sync_doc (id, rev) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET rev = excluded.rev').bind(id, newRev));
+    try{ await db.batch(stmts); rev = newRev; break; }
+    catch(e){ if(attempt === 4) return { status: 409, json: { ok: false, error: 'busy' } }; }
+  }
+
+  // everything newer than what the device has seen, page by page
+  const after = body.after && typeof body.after === 'object' ? body.after : null;
+  const aR = after ? +after.r || 0 : 0, aK = after ? String(after.k || '') : '';
+  const out = {};
+  let size = 0, more = null, last = null;
+  const rows = await db.prepare(after
+      ? 'SELECT k, t, r, del, v FROM sync_key WHERE id = ? AND r > ? AND (r > ? OR (r = ? AND k > ?)) ORDER BY r, k LIMIT 400'
+      : 'SELECT k, t, r, del, v FROM sync_key WHERE id = ? AND r > ? ORDER BY r, k LIMIT 400')
+    .bind(...(after ? [id, since, aR, aR, aK] : [id, since])).all();
+  const list = rows.results || [];
+  for(const e of list){
+    if(applied.has(e.k)){ last = e; continue; }
+    const len = (e.v ? e.v.length : 0) + e.k.length + 40;
+    if(size && size + len > PAGE){ more = true; break; }
+    out[e.k] = e.del ? { t: +e.t, del: 1 } : { t: +e.t, v: e.v };
+    size += len; last = e;
+  }
+  if(!more && list.length === 400) more = true;
+  if(more && last) more = { r: +last.r, k: last.k };
+  else more = null;
+  return { status: 200, json: { ok: true, rev, changes: out, more } };
+}
