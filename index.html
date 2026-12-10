@@ -2177,6 +2177,13 @@ button.cl-head{background:none;border:none;padding:10px 2px;font-family:inherit;
 .folder-tile .folder-new{position:absolute;top:8px;right:8px;margin:0;z-index:2;}
 .move-overlay{position:fixed;inset:0;z-index:5000;background:var(--ink);color:var(--parchment);display:flex;flex-direction:column;justify-content:flex-end;padding:24px 16px calc(40px + env(safe-area-inset-bottom));text-align:center;}
 .move-box{margin:0;}
+.access-gate{z-index:199;}
+.access-gate .move-box{max-width:420px;margin:0 auto;width:100%;}
+.gate-sub{font-size:14px;line-height:1.45;color:var(--parchment-dim);margin:6px 0 14px;}
+.gate-alt{display:flex;gap:8px;justify-content:center;margin:0 0 14px;}
+.gate-alt .ghost-btn{margin:0;}
+.gate-code{width:100%;box-sizing:border-box;margin:0 0 10px;padding:12px;font-size:22px;letter-spacing:3px;text-align:center;text-transform:uppercase;background:var(--ink-2);color:var(--parchment);border:2px solid var(--brass-dim);border-radius:10px;}
+.gate-go{width:100%;margin:0;}
 .move-ico{font-size:40px;color:var(--brass);margin:0 0 10px;}
 .move-txt{font-size:16px;line-height:1.45;margin:0;}
 .about-txt{font-size:13.5px;line-height:1.5;color:var(--ink-text);padding:0 2px 12px;}
@@ -9507,13 +9514,17 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.68';
+const APP_VERSION = '2.69';
 const CHANGELOG_NOTES = {
   en: [
-    "AI judge now runs on Claude only"
+    "Deckhand is now by invitation",
+    "Shares carry a personal invite",
+    "Hear when your share is decided"
   ],
   nl: [
-    "AI-judge draait nu alleen op Claude"
+    "Deckhand is nu op uitnodiging",
+    "Delen geeft een persoonlijke uitnodiging",
+    "Bericht als je deelverzoek beslist is"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9523,6 +9534,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-10';
 const CHANGELOG_HISTORY = [
+  { v: '2.68', d: '2026-12-10',
+    en: ["AI judge now runs on Claude only"],
+    nl: ["AI-judge draait nu alleen op Claude"] },
   { v: '2.67', d: '2026-12-10',
     en: ["Deckhand moves to a new address", "Your decks move along by themselves"],
     nl: ["Deckhand verhuist naar een nieuw adres", "Je decks verhuizen vanzelf mee"] },
@@ -36965,29 +36979,33 @@ function apkUpdateCheck(){
     openApkUpdateSheet();
   }catch(e){}
 }
-function shareAppText(lang){
+function shareAppText(lang, invite){
   // ?v=<version>: every release is a link WhatsApp has never seen, so it
   // fetches the preview card (og-image.png) fresh instead of reusing an old
   // cached one -- shares within one version still reuse the good card.
-  const S = DECKHAND_SITE, site = S + '?v=' + APP_VERSION, apk = S + 'Deckhand.apk?v=' + APK_LATEST;   // 2.40: never a cached older app
+  // 2.69: the invite rides in the link (and as a code to type in the app).
+  const S = DECKHAND_SITE, site = S + (invite ? '?invite=' + invite : '?v=' + APP_VERSION), apk = S + 'Deckhand.apk?v=' + APK_LATEST;   // 2.40: never a cached older app
+  const nice = invite ? invite.slice(0, 4) + '-' + invite.slice(4) : '';
   if(lang === 'nl') return `Deckhand — de complete Magic: The Gathering-app. Gratis, zonder reclame.
-${site}
+${site}${invite ? `
+Je persoonlijke uitnodiging: ${nice} (werkt op 2 plekken, bijv. je browser en de app, 14 dagen geldig)` : ''}
 
 Decks bouwen voor elk format (ook het nieuwe Admiral), EDHREC ingebouwd, kaarten zoeken, een budgettool, je collectie met Cardmarket-prijzen, een AI-judge voor regelvragen, een life counter en Magic-nieuws. Bijna alles werkt offline.
 
 Android: installeer de app direct
 ${apk}
-(Je telefoon vraagt misschien één keer of je apps buiten de Play Store toestaat.)
+(Je telefoon vraagt misschien één keer of je apps buiten de Play Store toestaat.)${invite ? ` Vul in de app je uitnodiging ${nice} in.` : ''}
 
 iPhone: open de eerste link in Safari en kies Delen → Zet op beginscherm.`;
   return `Deckhand — the complete Magic: The Gathering companion. Free, no ads.
-${site}
+${site}${invite ? `
+Your personal invite: ${nice} (works in 2 places, e.g. your browser and the app, valid 14 days)` : ''}
 
 Deck building for every format (including the brand-new Admiral), EDHREC built in, powerful card search, a budget tool, your collection with Cardmarket prices, an AI rules judge, a life counter and Magic news. Almost all of it works offline.
 
 Android: install the app directly
 ${apk}
-(Your phone may ask once to allow apps from outside the Play Store.)
+(Your phone may ask once to allow apps from outside the Play Store.)${invite ? ` Enter your invite ${nice} in the app.` : ''}
 
 iPhone: open the first link in Safari, then Share → Add to Home Screen.`;
 }
@@ -37046,7 +37064,7 @@ function aboutHtml(){
     ['Kaartgegevens worden gedownload', 'de kaartendatabase en prijzen komen eens per dag of week via jsDelivr (een gratis dienst die bestanden van GitHub uitdeelt) of de Deckhand-site en blijven op je telefoon staan. Zoek je iets wat er niet in staat, dan vraagt de app het rechtstreeks aan Scryfall of EDHREC; die zien dat er een vraag komt, maar niet van wie.'],
     ['Meldingen zonder account', 'de Android-app kijkt zelf op je telefoon of er spoilers of updates zijn. Er wordt niets over jou opgeslagen om je een melding te kunnen sturen.'],
     ['Feedback', 'wat je via Over Deckhand stuurt, gaat via de Deckhand-site (Cloudflare, mail via Resend) als e-mail naar de maker, met je appversie en telefoontype. Je e-mailadres alleen als je het zelf invult.'],
-    ['De app delen', 'elke keer delen vraagt eerst toestemming van de maker. Je naam, voor wie het is (als je dat invult) en een willekeurig toestelnummer gaan via de Deckhand-site (Cloudflare, mail via Resend) als e-mail naar de maker en blijven daar bewaard.'],
+    ['De app delen', 'Deckhand is op uitnodiging; elke uitnodiging vraagt eerst toestemming van de maker. Je naam, voor wie het is (als je dat invult) en een willekeurig toestelnummer gaan via de Deckhand-site (Cloudflare, mail via Resend) als e-mail naar de maker en blijven daar bewaard.'],
     ['De AI-judge', 'je vraag gaat met de officiële regels en de tekst van de kaarten die je tagt via de Deckhand-site naar een AI-dienst: Claude van Anthropic. Zonder naam of account: alleen een willekeurig toestelnummer, om de 20 vragen per dag te tellen. Voor een antwoord is dus internet nodig.'],
     ['Wis je de app, dan is alles weg', 'app-gegevens wissen, de app verwijderen of je telefoon resetten haalt alles mee. Daarom de back-up in Extra\u2019s: één bestand met alles, dat je in je eigen cloud zet en op elk toestel terugzet.'],
     ['Sync, alleen als je het aanzet', 'koppel je apparaten in Extra\u2019s \u2192 Sync, dan staat een kopie van je decks, collectie, mappen, tags en instellingen op de Deckhand-site (Cloudflare), onder je koppelcode. Zonder naam of account; de site bewaart alleen een versleutelde vingerafdruk van de code. Wie de code heeft, kan erbij \u2014 deel hem dus niet. Ontkoppelen kan altijd.'],
@@ -37057,7 +37075,7 @@ function aboutHtml(){
     ['Card data is downloaded', 'the card database and prices come once a day or week through jsDelivr (a free service that hands out files from GitHub) or the Deckhand site, and stay on your phone. Look up something that is not in it and the app asks Scryfall or EDHREC directly; they see a request arrive, not who sent it.'],
     ['Notifications without an account', 'the Android app checks for spoilers and updates on your phone itself. Nothing about you is stored to be able to notify you.'],
     ['Feedback', 'what you send from About Deckhand goes through the Deckhand site (Cloudflare, mail by Resend) as an email to the maker, with your app version and phone type. Your email address only if you fill it in.'],
-    ['Sharing the app', 'every share first asks the maker for permission. Your name, who it is for (if you fill that in) and a random device number go through the Deckhand site (Cloudflare, mail by Resend) as an e-mail to the maker and are kept there.'],
+    ['Sharing the app', 'Deckhand is by invitation; every invite first asks the maker for permission. Your name, who it is for (if you fill that in) and a random device number go through the Deckhand site (Cloudflare, mail by Resend) as an e-mail to the maker and are kept there.'],
     ['The AI judge', 'your question goes, with the official rules and the text of the cards you tag, through the Deckhand site to an AI service: Claude by Anthropic. No name, no account: only a random device number, to count the 20 questions a day. So an answer needs an internet connection.'],
     ['Clear the app and it is all gone', 'clearing app data, uninstalling or resetting your phone takes everything with it. That is why there is the backup in Extras: one file with everything, kept in your own cloud and restored on any device.'],
     ['Sync, only if you turn it on', 'link your devices in Extras \u2192 Sync and a copy of your decks, collection, binders, tags and settings is kept on the Deckhand site (Cloudflare), under your link code. No name, no account; the site keeps only a scrambled fingerprint of the code. Whoever has the code can get in \u2014 so don\u2019t share it. You can unlink any time.'],
@@ -38102,24 +38120,58 @@ async function shareGateCall(body){
 }
 function shareIsOwner(){ try{ return localStorage.getItem(SHARE_OWNER_LS) === '1'; }catch(e){ return false; } }
 let _shareBusy = false;
+/* 2.69: every share carries a personal invite (8 characters, 2 devices,
+   14 days). An invite that came in but was not shared yet waits here, so
+   "Later" never wastes a yes. */
+const SHARE_INV_LS = LS_PREFIX + 'shareInvite', SHARE_PEND_LS = LS_PREFIX + 'shareAsked';
+function shareSavedInvite(){
+  try{ const v = JSON.parse(localStorage.getItem(SHARE_INV_LS) || 'null'); if(v && v.code && Date.now() - v.t < 13 * 86400000) return v.code; }catch(e){}
+  return null;
+}
+async function shareWithInvite(code){
+  try{ localStorage.setItem(SHARE_INV_LS, JSON.stringify({ code, t: Date.now() })); }catch(e){}
+  const done = await shareAppNow(code);
+  if(done){ try{ localStorage.removeItem(SHARE_INV_LS); }catch(e){} }
+}
 async function shareAppGuarded(){
-  if(shareIsOwner()) return shareAppNow();   // the maker's own device
   if(_shareBusy) return;
   const NL = appLang() === 'nl', T = (a, b)=>NL ? a : b;
+  const saved = shareSavedInvite();
+  if(saved) return shareWithInvite(saved);
   _shareBusy = true;
-  const res = await shareGateCall({ action: 'claim', device: judgeDevice() });
+  const res = shareIsOwner() ? await shareGateCall({ action: 'invite', device: judgeDevice() }) : await shareGateCall({ action: 'claim', device: judgeDevice() });
   _shareBusy = false;
   const st = res && res.ok ? res.status : null;
-  if(st == null){ toast(T('Geen verbinding. Delen vraagt toestemming; probeer het zo nog eens.', 'No connection. Sharing needs permission; try again in a moment.')); return; }
-  if(st === 'owner'){ try{ localStorage.setItem(SHARE_OWNER_LS, '1'); }catch(e){} return shareAppNow(); }
-  if(st === 'ok'){
-    // a fresh tap opens the share sheet (Android wants one right before it)
-    openInAppConfirm(T('Goedgekeurd: je mag Deckhand één keer delen.', 'Allowed: you may share Deckhand once.'), (yes)=>{ if(yes) shareAppNow(); }, { ok: T('Delen', 'Share'), cancel: T('Later', 'Later'), must: true, icon: 'share' });
-    return;
+  if(st == null){ toast(res && res.error === 'busy' ? T('Vandaag al veel uitnodigingen. Morgen weer.', 'Many invites today. More tomorrow.') : T('Geen verbinding. Delen gaat met een uitnodiging; probeer het zo nog eens.', 'No connection. Sharing goes with an invite; try again in a moment.')); return; }
+  if(st === 'owner'){
+    try{ localStorage.setItem(SHARE_OWNER_LS, '1'); }catch(e){}
+    if(res.invite) return shareWithInvite(res.invite);
+    return shareAppGuarded();                       // first time as the maker: ask for an invite
   }
-  if(st === 'pending'){ toast(T('Je aanvraag ligt bij de maker. Na akkoord kun je één keer delen.', 'Your request is with the maker. Once allowed, you can share once.')); return; }
+  if(st === 'ok' && res.invite){ try{ localStorage.removeItem(SHARE_PEND_LS); }catch(e){} return shareWithInvite(res.invite); }
+  if(st === 'pending'){ toast(T('Je aanvraag ligt bij de maker. Je krijgt hier bericht zodra hij beslist.', 'Your request is with the maker. You hear it here as soon as it is decided.')); return; }
   openShareRequestSheet(st === 'no' || st === 'used' ? st : '');
 }
+/* The asker hears the decision in the app: at start, when the app comes back
+   into view and every minute while it is open, for three days. */
+let _sharePeekBusy = false;
+async function sharePeek(){
+  let t = 0; try{ t = +localStorage.getItem(SHARE_PEND_LS) || 0; }catch(e){}
+  if(!t || _sharePeekBusy || document.visibilityState === 'hidden') return;
+  if(Date.now() - t > 3 * 86400000){ try{ localStorage.removeItem(SHARE_PEND_LS); }catch(e){} return; }
+  _sharePeekBusy = true;
+  const r = await shareGateCall({ action: 'peek', device: judgeDevice() });
+  _sharePeekBusy = false;
+  const st = r && r.ok ? r.status : null;
+  if(!st || st === 'pending') return;
+  try{ localStorage.removeItem(SHARE_PEND_LS); }catch(e){}
+  const NL = appLang() === 'nl', T = (a, b)=>NL ? a : b;
+  if(st === 'ok') openInAppConfirm(T('Goedgekeurd! Je mag Deckhand één keer delen, met een persoonlijke uitnodiging.', 'Allowed! You may share Deckhand once, with a personal invite.'),
+    (yes)=>{ if(yes) shareAppGuarded(); }, { ok: T('Nu delen', 'Share now'), cancel: T('Later', 'Later'), icon: 'share' });
+  else if(st === 'no') toast(T('De maker heeft je deelverzoek afgewezen.', 'The maker turned down your share request.'));
+}
+setInterval(()=>{ sharePeek(); }, 60000);
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState === 'visible') setTimeout(sharePeek, 1500); });
 function openShareRequestSheet(prev){
   const NL = appLang() === 'nl', T = (a, b)=>NL ? a : b;
   let name = ''; try{ name = localStorage.getItem(SHARE_NAME_LS) || ''; }catch(e){}
@@ -38130,7 +38182,7 @@ function openShareRequestSheet(prev){
   const field = 'width:100%;box-sizing:border-box;margin:0 0 10px;background:var(--ink-2);border:2px solid var(--brass-dim);border-radius:8px;color:var(--ink-text);padding:10px;font-size:16px;';
   el.innerHTML = `<div class="deckpick" style="border-radius:16px;margin:auto;max-width:400px;">
     <h4>${T('Deckhand delen', 'Share Deckhand')}</h4>
-    <p style="margin:2px 0 12px;font-size:13.5px;line-height:1.45;color:var(--sub-text);">${prev === 'no' ? T('Je vorige aanvraag is niet goedgekeurd. ', 'Your last request was not allowed. ') : ''}${T('Elke keer delen gaat met toestemming van de maker. Vraag het aan; na akkoord kun je één keer delen.', 'Every share needs the maker’s permission. Ask for it; once allowed, you can share once.')}</p>
+    <p style="margin:2px 0 12px;font-size:13.5px;line-height:1.45;color:var(--sub-text);">${prev === 'no' ? T('Je vorige aanvraag is niet goedgekeurd. ', 'Your last request was not allowed. ') : ''}${T('Deckhand is op uitnodiging. Elke uitnodiging gaat met toestemming van de maker: vraag het aan, en na akkoord deel je één persoonlijke uitnodiging.', 'Deckhand is by invitation. Every invite needs the maker’s permission: ask for it, and once allowed you share one personal invite.')}</p>
     <input id="srName" maxlength="60" autocomplete="name" placeholder="${T('Je naam', 'Your name')}" value="${escapeHtml(name)}" style="${field}">
     <input id="srTo" maxlength="80" placeholder="${T('Met wie deel je? (optioneel)', 'Who is it for? (optional)')}" style="${field}">
     <div style="display:flex;gap:10px;margin-top:4px;"><button class="dp-cancel" id="srCancel" style="flex:1;margin:0;">${T('Annuleren', 'Cancel')}</button><button class="primary-btn" id="srSend" style="flex:1;margin:0;">${T('Aanvragen', 'Ask')}</button></div>
@@ -38145,25 +38197,29 @@ function openShareRequestSheet(prev){
     const btn = el.querySelector('#srSend'); btn.disabled = true;
     const r = await shareGateCall({ action: 'request', device: judgeDevice(), name: nm, to, lang: NL ? 'nl' : 'en' });
     btn.disabled = false;
-    if(r && r.ok && r.status === 'owner'){ try{ localStorage.setItem(SHARE_OWNER_LS, '1'); }catch(e){} close(); return shareAppNow(); }
-    if(r && r.ok){ close(); toast(T('Aanvraag verstuurd. Na akkoord tik je weer op Deel de app.', 'Request sent. Once allowed, tap Share the app again.')); return; }
+    if(r && r.ok && r.status === 'owner'){ try{ localStorage.setItem(SHARE_OWNER_LS, '1'); }catch(e){} close(); return shareAppGuarded(); }
+    if(r && r.ok){ close(); try{ localStorage.setItem(SHARE_PEND_LS, String(Date.now())); }catch(e){} toast(T('Aanvraag verstuurd. Je krijgt hier bericht zodra de maker beslist.', 'Request sent. You hear it here as soon as the maker decides.')); return; }
     toast(r && r.error === 'device-limit' ? T('Vandaag al 3 aanvragen verstuurd. Morgen weer.', 'Three requests sent today. More tomorrow.')
       : r && r.error === 'busy' ? T('Er zijn vandaag al veel aanvragen. Probeer het morgen.', 'Many requests today. Try again tomorrow.')
       : T('Versturen lukte niet. Probeer het zo nog eens.', 'Sending failed. Try again in a moment.'));
   });
 }
-async function shareAppNow(){
-  {
-    const text = shareAppText(appLang());
-    // Text only: the links live IN the message. A separate url field made
-    // Android paste the link a second time underneath.
-    if(navigator.share){
-      try{ await navigator.share({ title: brandTitle(), text }); return; }
-      catch(e){ if(e && e.name==='AbortError') return; }
+async function shareAppNow(invite){
+  const text = shareAppText(appLang(), invite);
+  // Text only: the links live IN the message. A separate url field made
+  // Android paste the link a second time underneath.
+  if(navigator.share){
+    try{ await navigator.share({ title: brandTitle(), text }); return true; }
+    catch(e){
+      if(e && e.name === 'AbortError') return false;
+      if(e && e.name === 'NotAllowedError'){   // the wait for the invite used up the tap: one more
+        const NL = appLang() === 'nl';
+        return new Promise(res=>openInAppConfirm(NL ? 'Je uitnodiging staat klaar.' : 'Your invite is ready.', async (yes)=>{ res(yes ? await shareAppNow(invite) : false); }, { ok: NL ? 'Delen' : 'Share', cancel: NL ? 'Later' : 'Later', icon: 'share' }));
+      }
     }
-    try{ await navigator.clipboard.writeText(text); toast(trS('Invite copied — paste it anywhere.')); }
-    catch(e){ toast(trS('Could not open sharing on this device.')); }
   }
+  try{ await navigator.clipboard.writeText(text); toast(trS('Invite copied — paste it anywhere.')); return true; }
+  catch(e){ toast(trS('Could not open sharing on this device.')); return false; }
 }
 
 /* ---------------- DRAFT TOOLS ----------------
@@ -43696,6 +43752,79 @@ async function moveIn(){
   setTimeout(()=>{ try{ location.reload(); }catch(e){} }, 100);
   return true;
 }
+/* ===================== 2.69 BY INVITATION =====================
+   On Deckhand's own address a new device needs a personal invite (or a
+   backup, or a sync code). Everyone who already used the app is in: decks,
+   the welcome tour, a collection or a move all count. Not on other hosts
+   (tests, local copies). */
+const ACCESS_LS = LS_PREFIX + 'access';
+function accessOk(){
+  if(!siteSelf() || location.host === MOVE_OLD_HOST) return true;
+  try{
+    if(localStorage.getItem(ACCESS_LS) || localStorage.getItem(SHARE_OWNER_LS) === '1') return true;
+    let used = (state.decksIndex || []).length > 0 || !!localStorage.getItem(LS_PREFIX + 'welcomed') || !!localStorage.getItem(LS_PREFIX + 'syncState');
+    if(!used){ try{ const c = JSON.parse(localStorage.getItem(LS_PREFIX + 'collection') || 'null'); used = !!(c && c.items && c.items.length); }catch(e){} }
+    if(used){ localStorage.setItem(ACCESS_LS, JSON.stringify({ via: 'user', t: Date.now() })); return true; }
+  }catch(e){ return true; }        // no storage at all: nothing to guard
+  return false;
+}
+function accessGrant(via){ try{ localStorage.setItem(ACCESS_LS, JSON.stringify({ via, t: Date.now() })); }catch(e){} }
+function accessCleanUrl(){
+  const q = new URLSearchParams(location.search); if(!q.has('invite')) return;
+  q.delete('invite'); const qs = q.toString();
+  try{ history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash); }catch(e){}
+}
+function accessGate(){
+  const nl = appLang() === 'nl', T = (a, b)=>nl ? a : b;
+  appReady();
+  let el = document.getElementById('accessGate');
+  if(!el){ el = document.createElement('div'); el.id = 'accessGate'; el.className = 'move-overlay access-gate'; document.body.appendChild(el); }
+  const pre = cleanInvite(new URLSearchParams(location.search).get('invite'));
+  // bottom-anchored (column, flex-end): the code field and its button sit at the foot
+  el.innerHTML = `<div class="move-box">
+    <div class="move-ico">⚓︎</div>
+    <div class="move-txt"><b>${T('Deckhand is op uitnodiging', 'Deckhand is by invitation')}</b></div>
+    <div class="gate-sub">${T('Vul de persoonlijke uitnodiging in die je van een Deckhand-speler kreeg.', 'Enter the personal invite you got from a Deckhand player.')}</div>
+    <div class="gate-alt"><button type="button" class="ghost-btn" id="gateBackup">${T('Back-up terugzetten', 'Restore a backup')}</button><button type="button" class="ghost-btn" id="gateSync">${T('Sync-code', 'Sync code')}</button><input type="file" id="gateFile" accept="application/json,.json,application/octet-stream,text/plain" style="display:none;"></div>
+    <input id="gateCode" class="gate-code" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX" value="${escapeHtml(pre ? pre.slice(0, 4) + '-' + pre.slice(4) : '')}">
+    <button type="button" class="primary-btn gate-go" id="gateGo">${T('Binnenkomen', 'Come in')}</button>
+  </div>`;
+  const input = el.querySelector('#gateCode'), go = el.querySelector('#gateGo');
+  const enter = async ()=>{
+    const code = cleanInvite(input.value);
+    if(code.length !== 8){ toast(T('Een uitnodiging heeft 8 tekens.', 'An invite has 8 characters.')); input.focus(); return; }
+    go.disabled = true; go.textContent = T('Controleren…', 'Checking…');
+    const r = await shareGateCall({ action: 'redeem', code, device: judgeDevice() });
+    go.disabled = false; go.textContent = T('Binnenkomen', 'Come in');
+    if(r && r.ok){ accessGrant('invite:' + code); accessCleanUrl(); toast(T('Welkom aan boord!', 'Welcome aboard!')); setTimeout(()=>{ try{ location.reload(); }catch(e){} }, 600); return; }
+    const e = r && r.error;
+    toast(e === 'used' ? T('Deze uitnodiging is al op 2 plekken gebruikt.', 'This invite was already used in 2 places.')
+      : e === 'old' ? T('Deze uitnodiging is verlopen (14 dagen). Vraag een nieuwe.', 'This invite has expired (14 days). Ask for a new one.')
+      : e === 'tries' ? T('Te vaak geprobeerd. Morgen weer.', 'Too many tries. Try tomorrow.')
+      : e === 'code' ? T('Die uitnodiging bestaat niet. Controleer de 8 tekens.', 'That invite does not exist. Check the 8 characters.')
+      : T('Geen verbinding. Probeer het zo nog eens.', 'No connection. Try again in a moment.'));
+  };
+  go.addEventListener('click', enter);
+  input.addEventListener('keydown', (e)=>{ if(e.key === 'Enter') enter(); });
+  el.querySelector('#gateBackup').addEventListener('click', ()=>el.querySelector('#gateFile').click());
+  el.querySelector('#gateFile').addEventListener('change', (e)=>{ const f = e.target.files && e.target.files[0]; if(f){ accessGrant('backup'); restoreFromFile(f); } e.target.value = ''; });
+  el.querySelector('#gateSync').addEventListener('click', ()=>{
+    openInAppPrompt(T('Sync-code van je andere apparaat', 'Sync code from your other device'), 'XXXX-XXXX-XXXX-XXXX', '', async (v)=>{
+      if(v == null) return;
+      const code = syncCleanCode(v);
+      if(code.length !== 16){ toast(T('Die code klopt niet — 16 tekens.', 'That code is not right — 16 characters.')); return; }
+      let rev = 0;
+      try{ const r = await fetch(SYNC_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op: 'probe', code }) }); const j = await r.json(); rev = (j && j.rev) || 0; }catch(e){}
+      if(!rev){ toast(T('Onder die code staat niets. Controleer de code op je andere apparaat.', 'Nothing is stored under that code. Check it on your other device.')); return; }
+      accessGrant('sync'); accessCleanUrl();
+      toast(T('☁ Koppelen…', '☁ Linking…'));
+      await syncLink(code, false);
+      setTimeout(()=>{ try{ location.reload(); }catch(e){} }, 600);
+    });
+  });
+  if(pre && pre.length === 8) setTimeout(enter, 300);      // came in through an invite link
+}
+function cleanInvite(v){ return String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8); }
 function appReady(){
   if(_appReadySent) return;
   _appReadySent = true;
@@ -44228,6 +44357,8 @@ setTimeout(()=>{ try{ preloadBrowseTileArt(); }catch(e){} }, 6000);
 loadFormatFile().then(()=>resolveLegalSets()).then(()=>checkForNewSets()).then(()=>{ maybeShowFormatChanges(); classifyUBBans(); });
 loadDecksIndex().then(async ()=>{
   try{ if(await moveOut()) return; if(await moveIn()) return; }catch(e){}   // 2.67: the move
+  if(!accessOk()){ accessGate(); return; }   // 2.69: by invitation
+  accessCleanUrl(); setTimeout(sharePeek, 2500);
   if(state.screen==='decks') render();
   // A share link keeps the splash up until the deck page itself is drawn —
   // flashing the home screen first made receivers doubt the link worked.
