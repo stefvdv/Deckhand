@@ -1900,7 +1900,12 @@ html[data-main="W"] :is(.sr-tile, .pair-cell) .st-meta-row .add-btn svg{color:#2
 .budget-trio:last-child{border-bottom:none;}
 .budget-star{text-align:center;margin-bottom:10px;}
 .budget-star img{width:min(56%,200px);border-radius:10px;box-shadow:0 10px 26px rgba(0,0,0,0.45);cursor:pointer;aspect-ratio:63/88;background:#0006;}
-.bdg-wrap{position:relative;display:block;}   /* 2.74: an image with its badge rail */
+.bdg-wrap{position:relative;display:block;}
+/* 2.76 phone: a funnel sheet's list is simply open -- no menu bar under it */
+.cselect.cs-sheet > .cselect-btn{display:none !important;}
+.cselect.cs-sheet > .cselect-panel.inline{margin:0;max-height:min(56vh,460px);}
+.cselect.cs-sheet > .cselect-panel.inline.cs-artgrid{max-height:min(56vh,460px);}
+html:not(.desk) .app > main.insp-deck .browse-selects:has(.cs-sheet) > .bs-row{display:flex !important;}   /* 2.74: an image with its badge rail */
 .budget-star .bdg-wrap{display:inline-block;width:min(56%,200px);vertical-align:top;}
 .budget-star .bdg-wrap img{width:100%;display:block;}
 .budget-star .bs-nm{font-size:14.5px;font-weight:700;margin-top:8px;}
@@ -5089,7 +5094,7 @@ function setIconHtml(code){
 function cselectHtml(id, options, value, placeholder, o){
   o = o || {};
   const cur = options.find(x=>String(x.v)===String(value ?? ''));
-  const open = state.openCSelect === id && !o.disabled;
+  const open = (o.open || state.openCSelect === id) && !o.disabled;   // 2.76: o.open -- a list that is always open
   // bl: an option may carry a separate compact button label (the card pickers
   // show image-only tiles in the panel but the plain name on the closed button).
   const label = cur ? (cur.bl != null ? cur.bl : cur.l) : (placeholder || 'Select…');
@@ -9777,19 +9782,15 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.75';
+const APP_VERSION = '2.76';
 const CHANGELOG_NOTES = {
   en: [
-    "Recommendations: decks and % per card",
-    "Top Commanders loads much faster",
-    "Budget stops searching when closed",
-    "Inspiration retries when Scryfall busy"
+    "Inspiration & Similar: decks and %",
+    "Filter opens the theme list at once"
   ],
   nl: [
-    "Recommendations: decks en % per kaart",
-    "Top Commanders laadt veel sneller",
-    "Budget stopt met zoeken na sluiten",
-    "Inspiratie probeert opnieuw bij drukte"
+    "Inspiratie & Similar: decks en %",
+    "Filter opent meteen de themalijst"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9799,6 +9800,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-10';
 const CHANGELOG_HISTORY = [
+  { v: '2.75', d: '2026-12-10',
+    en: ["Recommendations: decks and % per card", "Top Commanders loads much faster", "Budget stops searching when closed", "Inspiration retries when Scryfall busy"],
+    nl: ["Recommendations: decks en % per kaart", "Top Commanders laadt veel sneller", "Budget stopt met zoeken na sluiten", "Inspiratie probeert opnieuw bij drukte"] },
   { v: '2.74', d: '2026-12-10',
     en: ["Budget alternatives opens much faster", "Card marks on every card list", "Share: download the card image", "Inspiration: funnel opens the themes"],
     nl: ["Budgetalternatieven veel sneller", "Kaartmarkeringen in elke kaartlijst", "Delen: kaartafbeelding downloaden", "Inspiratie: trechter toont thema's"] },
@@ -30607,6 +30611,15 @@ async function openSimilarCards(card, colorScope){
     }
   }
   pushOverlay('similar', ()=>{ document.getElementById('similarOverlay')?.remove(); });
+  // 2.76: opened from a deck -- how often its commander's decks play each card
+  let simStats = null;
+  if(scopeDeck){
+    const _ld = scopeDeck.admiral;
+    (scopeDeck.partner ? edhrecPairPage(_ld, scopeDeck.partner) : edhrecCommanderPage(_ld)).then(pg=>{
+      simStats = (pg && pg.stats) || null;
+      const b = document.getElementById('simBody'); if(b && simStats) addInclToTiles(b, simStats);
+    }).catch(()=>{});
+  }
   let el = document.getElementById('similarOverlay');
   if(!el){ el = document.createElement('div'); el.className='overlay'; el.id='similarOverlay'; }
   document.body.appendChild(el);   // (re)append — a reused overlay must rise above ones opened after it
@@ -30635,6 +30648,7 @@ async function openSimilarCards(card, colorScope){
     const slot = ovSecWrap(box, _ft ? otagLabel(_ft) : (appLang() === 'nl' ? 'Vergelijkbare kaarten' : 'Similar cards'));
     slot.innerHTML = (note ? `<p class="hint" style="text-align:center;margin:0 0 8px;">${note}</p>` : '')
       + `<div class="sr-grid">${ranked.map(c=>searchRowHtml(c, scopeDeck || null)).join('')}</div>`;
+    if(simStats) try{ addInclToTiles(slot, simStats); }catch(e){}
     // 1.8: the house multi-select; a plain tap opens the card
     wireOverlayPick(box.closest('.overlay'), box, ranked, (nm)=>{ const i = ranked.findIndex(x=>x.name === nm); if(i >= 0) openCardInfo(ranked[i], { pool: ranked, poolIdx: i }); });
     wireResultButtons(ranked, scopeDeck || null, ()=>simPaint(ranked, note));
@@ -30980,8 +30994,9 @@ function inspirationPageHtml(){
   return `
   <main class="insp-deck${state.inspFiltOpen ? ' bs-filt-open' : ''}">
     <div class="browse-selects">
-      ${sel.theme && !both ? '' : `<div class="bs-row">${cselectHtml('inspKindred', [{v:'',l:trS('Kindred — none'), gen:'🐾'}].concat(kinList.map(t=>({v:t.slug, l:escapeHtml(t.label), art: inspSlugArt(t.slug, d)}))), sel.kindred||'', trS('Kindred — none'), {search:true, tiles:true})}</div>`}
-      ${sel.kindred && !both ? '' : `<div class="bs-row">${cselectHtml('inspTheme', [{v:'',l:trS('Theme — none'), gen:'📜'}].concat(thList.map(t=>({v:t.slug, l:escapeHtml(t.label), art: inspSlugArt(t.slug, d)}))), sel.theme||'', trS('Theme — none'), {search:true, tiles:true})}</div>`}
+      ${!isDesk() ? `<div class="bs-row insp-focus-row">${cselectHtml('inspFocus', [{v:'',l:trS('Theme — none'), gen:'📜'}].concat(thList.map(t=>({v:t.slug, l:escapeHtml(t.label), art: inspSlugArt(t.slug, d)})), kinList.map(t=>({v:'k:' + t.slug, l:escapeHtml(t.label), art: inspSlugArt(t.slug, d)}))), sel.kindred ? 'k:' + sel.kindred : (sel.theme || ''), trS('Theme — none'), {search:true, tiles:true, inline:true, open:true, cls:'cs-sheet'})}</div>` : ''}
+      ${!isDesk() || (sel.theme && !both) ? '' : `<div class="bs-row">${cselectHtml('inspKindred', [{v:'',l:trS('Kindred — none'), gen:'🐾'}].concat(kinList.map(t=>({v:t.slug, l:escapeHtml(t.label), art: inspSlugArt(t.slug, d)}))), sel.kindred||'', trS('Kindred — none'), {search:true, tiles:true})}</div>`}
+      ${!isDesk() || (sel.kindred && !both) ? '' : `<div class="bs-row">${cselectHtml('inspTheme', [{v:'',l:trS('Theme — none'), gen:'📜'}].concat(thList.map(t=>({v:t.slug, l:escapeHtml(t.label), art: inspSlugArt(t.slug, d)}))), sel.theme||'', trS('Theme — none'), {search:true, tiles:true})}</div>`}
       <div class="bs-row insp-land-row">${deckKind(d) !== 'admiral' ? `<button type="button" class="ghost-btn" id="inspLandBase">\u26f0 ${appLang() === 'nl' ? 'Landbase' : 'Land base'}</button>` : ''}<button type="button" class="ghost-btn" id="inspPackages"><span class="ib">${ICONS.collection}</span>${appLang() === 'nl' ? 'Pakketten' : 'Packages'}</button></div>
       ${deckKind(d) !== 'admiral' && !deckIsConstructed(d) ? `<div class="bs-row insp-land-row"><button type="button" class="ghost-btn" id="inspCompare">\u21c4 ${appLang() === 'nl' ? 'Vergelijk' : 'Compare'}</button><button type="button" class="ghost-btn" id="inspUpgrades">\u20ac ${appLang() === 'nl' ? 'Upgrades' : 'Upgrades'}</button></div>` : ''}
     </div>
@@ -31093,6 +31108,7 @@ function wireInspirationPage(){
   // Theme and the other way round.
   // With too many cards both can be set: the cuts weigh Theme and Kindred.
   _csHandlers.inspKindred = v=>{ if(!isDesk()) state.inspFiltOpen = false; const both = false; state.inspireSel = { kindred: v || '', theme: both ? (state.inspireSel.theme || '') : '' }; state._inspShown = {}; render(); };
+  _csHandlers.inspFocus = v=>{ state.inspFiltOpen = false; v = String(v || ''); const k = v.indexOf('k:') === 0; state.inspireSel = { kindred: k ? v.slice(2) : '', theme: k ? '' : v }; state._inspShown = {}; render(); };   // 2.76: Theme and Kindred in one list
   _csHandlers.inspTheme = v=>{ if(!isDesk()) state.inspFiltOpen = false; const both = false; state.inspireSel = { kindred: both ? (state.inspireSel.kindred || '') : '', theme: v || '' }; state._inspShown = {}; render(); };
   wireCSelects();
   if(state._cutsDeck !== d.id){ state._cutsDeck = d.id; state._cutsOpenFor = null; state._cutsMore = 0; }
@@ -31439,17 +31455,11 @@ function placeInspJump(){
 function inspFiltOn(){ const s = state.inspireSel || {}; return !!(s.kindred || s.theme); }
 function inspFiltSet(open){
   state.inspFiltOpen = !!open;
+  if(open) requestAnimationFrame(()=>{ const sc = document.querySelector('.app > main.insp-deck .cs-sheet .cs-artscroll'); if(sc) sc.scrollTop = sc.scrollHeight; });   // 2.76
   const m = document.querySelector('.app > main.insp-deck'); if(m) m.classList.toggle('bs-filt-open', !!open);
   const b = document.getElementById('inspFilt'); if(b){ b.setAttribute('aria-expanded', open ? 'true' : 'false'); b.classList.toggle('on', !!open || inspFiltOn()); }
   document.querySelectorAll('.app > main .lbl-filt').forEach(x=>x.classList.toggle('act', !!open || inspFiltOn()));
   if(!open && state.openCSelect){ state.openCSelect = null; try{ csRerender(); }catch(e){} }   // only an open list needs a redraw
-  // 2.74: the funnel opens the focus list itself -- Theme (or Kindred when
-  // that is the pick) shows its options at once, no closed menu to tap first.
-  if(open && !isDesk()){
-    const s = state.inspireSel || {};
-    const id = s.kindred ? 'inspKindred' : 'inspTheme';
-    if(document.querySelector('.app > main.insp-deck [data-cs="' + id + '"]')){ state.openCSelect = id; try{ csRerender(); }catch(e){} }
-  }
   inspFiltPlace();
 }
 function inspFiltPlace(){
@@ -31469,6 +31479,7 @@ function inspFiltPlace(){
         : Math.round((_stickB > 0 ? _stickB : (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--nav-h')) || 66)) + 8);
     }
     if(state._inspFoot != null) sh.style.setProperty('--bs-foot', state._inspFoot + 'px');
+    if(state.inspFiltOpen) requestAnimationFrame(()=>fitCsSheet(sh));
   }catch(e){}
 }
 document.addEventListener('click', (e)=>{
@@ -31489,6 +31500,7 @@ function recoFiltSet(open){
   ov.classList.toggle('rf-open', !!open);
   ov.querySelectorAll('.lbl-filt').forEach(x=>x.classList.toggle('act', !!open || recoFiltOn()));
   if(!open && /^reco(Theme|Kindred)$/.test(state.openCSelect || '')){ state.openCSelect = null; try{ paintRecoMenus(); }catch(e){} }
+  else if(!isDesk()){ try{ paintRecoMenus(); }catch(e){} }   // 2.76: the sheet IS the list
   recoFiltPlace();
 }
 function recoFiltPlace(){
@@ -31501,6 +31513,18 @@ function recoFiltPlace(){
   const r = lf && lf.closest('.section-label').getBoundingClientRect();
   if(r && r.height && r.top > 0 && r.top < window.innerHeight) foot = Math.max(foot, Math.round(window.innerHeight - r.top + 8));
   slot.style.setProperty('--rf-foot', foot + 'px');
+  requestAnimationFrame(()=>fitCsSheet(slot));
+}
+/* 2.76: the open list never runs off the top of the screen -- with the
+   funnel high up there is less room above it, so the list gets shorter. */
+function fitCsSheet(box){
+  try{
+    const pn = box && box.querySelector('.cs-sheet > .cselect-panel');
+    if(!pn) return;
+    pn.style.maxHeight = '';
+    const top = box.getBoundingClientRect().top, minTop = 52;
+    if(top < minTop) pn.style.maxHeight = Math.max(150, Math.round(pn.getBoundingClientRect().height - (minTop - top))) + 'px';
+  }catch(e){}
 }
 document.addEventListener('pointerdown', (e)=>{
   if(!state.recoFiltOpen || isDesk()) return;
@@ -31951,6 +31975,7 @@ function renderInspEdh(d, entry, keepScroll, partial, okSet){
     renderInspEdh(d, entry, true, partial);
   }));
   wireResultButtons(shown, d, ()=>renderInspEdh(d, entry, true, partial));
+  try{ addInclToTiles(box, entry.stats); }catch(e){}   // 2.76: decks and inclusion %
   // EVERY tile on the page gets its price. The list reads bottom-up, so the
   // best sections (Top Cards, Game Changers…) are LAST in `shown` -- the old
   // first-60 cut left exactly those on "…" forever. Filling prices is a
@@ -34859,13 +34884,29 @@ function pairPlayDecks(pr, edecks){
 }
 /* 2.75: on a commander's recommendations, under each card: in how many of
    that commander's decks EDHREC saw it, and what share of them that is. */
-function recoInclHtml(R, c){
-  const st = R && R.stats; if(!st || !c) return '';
-  const nm = String(c.name || '');
+function inclText(st, name){
+  if(!st || !name) return '';
+  const nm = String(name);
   const e = st[nm.toLowerCase()] || (nm.indexOf(' // ') > 0 ? st[nm.split(' // ')[0].trim().toLowerCase()] : null);
   if(!e || !(e[3] > 0) || typeof e[2] !== 'number') return '';
   const n = e[2], pct = Math.round(1000 * n / e[3]) / 10;
-  return `<div class="st-decks">${n.toLocaleString()} deck${n === 1 ? '' : 's'} \u00b7 ${pct}%</div>`;
+  return `${n.toLocaleString()} deck${n === 1 ? '' : 's'} \u00b7 ${pct}%`;
+}
+function recoInclHtml(R, c){
+  const t = inclText(R && R.stats, c && c.name);
+  return t ? `<div class="st-decks">${t}</div>` : '';
+}
+/* 2.76: the same line under every tile of a painted grid (Inspiration,
+   Similar) -- tiles that already carry a decks line keep theirs. */
+function addInclToTiles(root, st){
+  if(!root || !st) return;
+  root.querySelectorAll('.sr-tile[data-name]').forEach(t=>{
+    const body = t.querySelector(':scope > .st-body');
+    if(!body || body.querySelector('.st-decks')) return;
+    let nm = t.dataset.name; try{ nm = decodeURIComponent(nm); }catch(e){}
+    const tx = inclText(st, nm);
+    if(tx) body.insertAdjacentHTML('beforeend', `<div class="st-decks">${tx}</div>`);
+  });
 }
 function decksNoteHtml(n){
   if(typeof n !== 'number') return '';
@@ -36225,6 +36266,13 @@ function paintRecoMenus(){
   const thList  = chipList.filter(t=>!isKin(t));
   const activeIsKin = activeTheme ? isKin(activeTheme) : false;
   // Below the hero: Kindred first (upper), Theme beneath it at the foot.
+  // 2.76 phone: nothing under the commander any more -- the funnel opens ONE
+  // list (themes, then kindreds), already open, no menu bar to tap first.
+  if(!isDesk()){
+    slot.innerHTML = (chipList.length && state.recoFiltOpen)
+      ? `<div class="reco-themes" style="flex-direction:column;align-items:stretch;gap:8px;">${cselectHtml('recoTheme', [{v:'',l:trS('Theme — none')}].concat(thList.map(t=>({v:t.slug, l:escapeHtml(t.label)})), kinList.map(t=>({v:t.slug, l:'\ud83d\udc3e ' + escapeHtml(t.label)}))), curSl, trS('Theme — none'), {search:true, inline:true, open:true, cls:'cs-sheet'})}</div>`
+      : (chipList.length ? '<div class="reco-themes" style="display:none"></div>' : '');   // keeps the funnel in the headings
+  } else
   slot.innerHTML = chipList.length
     ? `<div class="reco-themes" style="flex-direction:column;align-items:stretch;gap:8px;margin-top:8px;">
         ${kinList.length && !(activeTheme && !activeIsKin) ? cselectHtml('recoKindred', [{v:'',l:trS('Kindred — none')}].concat(kinList.map(t=>({v:t.slug, l:escapeHtml(t.label)}))), activeIsKin ? curSl : '', trS('Kindred — none'), {search:true}) : ''}
@@ -43175,6 +43223,12 @@ function appBackStep(viaHistory){
     state.life.menuOpen = false;
     try{ renderLifeOverlay(); }catch(err){}
     rearm({screen: state.screen}, '#'+(state.screen||'home'));
+    return true;
+  }
+  // 2.76: the recommendations' filter sheet folds away before the page closes
+  if(state.recoFiltOpen && !isDesk() && document.getElementById('recoOverlay')){
+    recoFiltSet(false);
+    rearm({screen: state.screen, folder: state.folderNav||null}, '#'+state.screen);
     return true;
   }
   // A binder's long-press menu goes like any other tile menu.
