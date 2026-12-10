@@ -9875,13 +9875,13 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.84';
+const APP_VERSION = '2.85';
 const CHANGELOG_NOTES = {
   en: [
-    "Android: deck links open in the app"
+    "Shared decks load their cards again"
   ],
   nl: [
-    "Android: deck-links openen in de app"
+    "Gedeelde decks laden hun kaarten weer"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9891,6 +9891,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-10';
 const CHANGELOG_HISTORY = [
+  { v: '2.84', d: '2026-12-10',
+    en: ["Android: deck links open in the app"],
+    nl: ["Android: deck-links openen in de app"] },
   { v: '2.83', d: '2026-12-10',
     en: ["Share decks with a short link", "Deck page for people without the app", "Copy shared decks to Moxfield/Archidekt", "Shared page shows stats and deck log"],
     nl: ["Decks delen met een korte link", "Deckpagina voor mensen zonder app", "Gedeeld deck naar Moxfield/Archidekt", "Gedeelde pagina toont stats en decklog"] },
@@ -19735,11 +19738,15 @@ async function renderShowcaseCards(payload, admiralCard){
   // Grouped and sorted exactly like the decklist page's default view: the
   // same categories in the same order, each with its price and count, cards
   // sorted by mana value then name — with the whole-deck total on top.
-  const byCat = {}; CATS.forEach(c=>byCat[c]=[]);
-  out.main.forEach((c,i)=>byCat[categoryOf(c, pseudo)].push(i));
+  const scDeck = { format: (payload.f && FMT_SPEC[payload.f]) ? payload.f : (admiralCard ? 'commander' : 'standard'), admiral: admiralCard || null, cards: out.main, maybeboard: [] };
+  const scCats = catsFor(scDeck);
+  const byCat = {}; scCats.forEach(c=>byCat[c]=[]);
+  // 2.85: the deck these cards form (its format decides where lands go) --
+  // 'pseudo' was never defined here, so the grid threw and kept spinning.
+  out.main.forEach((c,i)=>byCat[categoryOf(c, scDeck)].push(i));
   let html = `<div class="cat-head" style="margin-bottom:4px;"><span class="t">Total deck price</span><span class="cat-price" id="scDeckTotal">…</span><span class="n">${out.main.length + (admiralCard?1:0)}</span></div>
     <p class="hint" style="margin:0 0 10px;">Cardmarket trend price, cheapest printing of each card.</p>`;
-  CATS.forEach(cat=>{
+  scCats.forEach(cat=>{
     let idxs = byCat[cat];
     if(!idxs.length) return;
     idxs = sortIdxs(idxs, out.main, 'type-cmc-name');
