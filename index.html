@@ -2175,6 +2175,10 @@ button.cl-head{background:none;border:none;padding:10px 2px;font-family:inherit;
 /* New! -- flat gold, dark ink (kleurenwet: gold is the seventh colour). */
 .new-pill{display:inline-block;margin-left:8px;padding:1px 7px 2px;border-radius:999px;background:var(--gold);color:#241A04;-webkit-text-fill-color:#241A04;font-family:'Inter',sans-serif;font-size:10.5px;font-weight:800;letter-spacing:0.4px;line-height:1.4;vertical-align:2px;text-transform:none;}
 .folder-tile .folder-new{position:absolute;top:8px;right:8px;margin:0;z-index:2;}
+.move-overlay{position:fixed;inset:0;z-index:5000;background:var(--ink);color:var(--parchment);display:flex;flex-direction:column;justify-content:flex-end;padding:24px 16px calc(40px + env(safe-area-inset-bottom));text-align:center;}
+.move-box{margin:0;}
+.move-ico{font-size:40px;color:var(--brass);margin:0 0 10px;}
+.move-txt{font-size:16px;line-height:1.45;margin:0;}
 .about-txt{font-size:13.5px;line-height:1.5;color:var(--ink-text);padding:0 2px 12px;}
 .about-txt p{margin:0 0 6px;}
 .about-txt ul{margin:0 0 12px;padding-left:18px;}
@@ -9503,13 +9507,15 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.66';
+const APP_VERSION = '2.67';
 const CHANGELOG_NOTES = {
   en: [
-    "Ready for the new web address"
+    "Deckhand moves to a new address",
+    "Your decks move along by themselves"
   ],
   nl: [
-    "Klaar voor het nieuwe webadres"
+    "Deckhand verhuist naar een nieuw adres",
+    "Je decks verhuizen vanzelf mee"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9519,6 +9525,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-10';
 const CHANGELOG_HISTORY = [
+  { v: '2.66', d: '2026-12-10',
+    en: ["Ready for the new web address"],
+    nl: ["Klaar voor het nieuwe webadres"] },
   { v: '2.65', d: '2026-12-10',
     en: ["Cuts and land advice without AI", "Land target fits your deck"],
     nl: ["Cuts en landadvies zonder AI", "Landdoel past bij je deck"] },
@@ -10136,6 +10145,8 @@ const CHANGELOG_HISTORY = [
    before installing, and again at the first start after the install (people
    tap Install without reading). */
 const APK_NOTES = {
+  '1.3': { en: ['Moves along to the new web address'],
+           nl: ['Verhuist mee naar het nieuwe adres'] },
   '1.2': { en: ['Card pictures share as photos', 'Share links straight to apps'],
            nl: ['Kaartfoto\u2019s delen als foto', 'Links direct delen naar apps'] },
   '1.1': { en: ['No logo flash when switching apps'],
@@ -36739,7 +36750,7 @@ function createDeckFromReco(){
    their preview card (og-image.png) from the first link in a message. The APK
    link installs straight on Android; iPhone gets the web app via Safari. Always
    the public site -- inside the APK, location is not the website. */
-const DECKHAND_SITE = 'https://deckhandcompanion.netlify.app/';
+const DECKHAND_SITE = 'https://deckhand.stefvandervelden.workers.dev/';   // 2.67: moved from Netlify to Cloudflare
 /* 2.66: the app also runs on Cloudflare during the move. On either of its own
    addresses, feedback and share requests go to the server it came from. */
 const DECKHAND_HOSTS = ['deckhandcompanion.netlify.app', 'deckhand.stefvandervelden.workers.dev'];
@@ -36865,7 +36876,7 @@ document.addEventListener('click', (e)=>{ if(e.target.closest && e.target.closes
    4.3 the app downloads it and opens Android's installer itself; an older
    app hands the download to the browser. Android always asks the person to
    confirm, and the same signature means every deck and card stays. */
-const APK_LATEST = '1.2';
+const APK_LATEST = '1.3';
 /* The APK line restarted at 1.0 too (it was 3.0 ... 5.0). An app from the old
    line is always older than any app from the new one. */
 function apkCmp(a, b){
@@ -36894,7 +36905,7 @@ function apkInstalled(){
 }
 function apkOutdated(){ const v = apkInstalled(); return !!(v && apkCmp(v, APK_LATEST) < 0); }
 function apkUpdateNow(){
-  const nl = appLang() === 'nl', url = DECKHAND_SITE + 'Deckhand.apk?v=' + APK_LATEST;
+  const nl = appLang() === 'nl', url = (siteSelf() ? location.origin + '/' : DECKHAND_SITE) + 'Deckhand.apk?v=' + APK_LATEST;
   const n = window.DeckhandNotify;
   if(n && typeof n.installUpdate === 'function'){ n.installUpdate(url); return 'self'; }
   // An older app: the page asks for the file, the app hands the download to
@@ -37033,21 +37044,23 @@ function aboutHtml(){
     ['Alles op je eigen telefoon', 'je decks, collectie, Gezocht, prijsalerts, potjes en instellingen staan in de opslag van de app op dit toestel. Er is geen Deckhand-server die ze bewaart of meeleest — behalve als je zelf Sync aanzet (zie hieronder).'],
     ['Kaartgegevens worden gedownload', 'de kaartendatabase en prijzen komen eens per dag of week via jsDelivr (een gratis dienst die bestanden van GitHub uitdeelt) of de Deckhand-site en blijven op je telefoon staan. Zoek je iets wat er niet in staat, dan vraagt de app het rechtstreeks aan Scryfall of EDHREC; die zien dat er een vraag komt, maar niet van wie.'],
     ['Meldingen zonder account', 'de Android-app kijkt zelf op je telefoon of er spoilers of updates zijn. Er wordt niets over jou opgeslagen om je een melding te kunnen sturen.'],
-    ['Feedback', 'wat je via Over Deckhand stuurt, gaat via de Deckhand-site (Netlify) als e-mail naar de maker, met je appversie en telefoontype. Je e-mailadres alleen als je het zelf invult.'],
-    ['De app delen', 'elke keer delen vraagt eerst toestemming van de maker. Je naam, voor wie het is (als je dat invult) en een willekeurig toestelnummer gaan via de Deckhand-site (Netlify) als e-mail naar de maker en blijven daar bewaard.'],
+    ['Feedback', 'wat je via Over Deckhand stuurt, gaat via de Deckhand-site (Cloudflare, mail via Resend) als e-mail naar de maker, met je appversie en telefoontype. Je e-mailadres alleen als je het zelf invult.'],
+    ['De app delen', 'elke keer delen vraagt eerst toestemming van de maker. Je naam, voor wie het is (als je dat invult) en een willekeurig toestelnummer gaan via de Deckhand-site (Cloudflare, mail via Resend) als e-mail naar de maker en blijven daar bewaard.'],
     ['De AI-judge', 'je vraag gaat met de officiële regels en de tekst van de kaarten die je tagt via de Deckhand-site naar een AI-dienst: Claude van Anthropic, met Google Gemini en Groq als reserve. Zonder naam of account: alleen een willekeurig toestelnummer, om de 20 vragen per dag te tellen. Google mag wat via zijn gratis laag binnenkomt gebruiken om zijn diensten te verbeteren; er gaat niets mee dat naar jou wijst. Voor een antwoord is dus internet nodig.'],
     ['Wis je de app, dan is alles weg', 'app-gegevens wissen, de app verwijderen of je telefoon resetten haalt alles mee. Daarom de back-up in Extra\u2019s: één bestand met alles, dat je in je eigen cloud zet en op elk toestel terugzet.'],
-    ['Sync, alleen als je het aanzet', 'koppel je apparaten in Extra\u2019s \u2192 Sync, dan staat een kopie van je decks, collectie, mappen, tags en instellingen op de Deckhand-site (Netlify), onder je koppelcode. Zonder naam of account; de site bewaart alleen een versleutelde vingerafdruk van de code. Wie de code heeft, kan erbij \u2014 deel hem dus niet. Ontkoppelen kan altijd.'],
+    ['Sync, alleen als je het aanzet', 'koppel je apparaten in Extra\u2019s \u2192 Sync, dan staat een kopie van je decks, collectie, mappen, tags en instellingen op de Deckhand-site (Cloudflare), onder je koppelcode. Zonder naam of account; de site bewaart alleen een versleutelde vingerafdruk van de code. Wie de code heeft, kan erbij \u2014 deel hem dus niet. Ontkoppelen kan altijd.'],
+    ['De verhuizing', 'toen Deckhand naar een nieuw adres ging, gingen je gegevens één keer via de Deckhand-site (Cloudflare) van het oude naar het nieuwe adres, met een eenmalige code. Zodra de app ze ophaalt, zijn ze daar weer weg.'],
     ['Beschermde opslag', 'de app vraagt Android of zijn opslag beschermd mag blijven, zodat het systeem hem niet opruimt als je telefoon vol raakt. In Extra\u2019s → Back-up zie je of dat gelukt is.']
   ] : [
     ['Everything on your own phone', 'your decks, collection, Wants, price alerts, games and settings live in the app\u2019s storage on this device. There is no Deckhand server that keeps or reads them — unless you turn on Sync yourself (see below).'],
     ['Card data is downloaded', 'the card database and prices come once a day or week through jsDelivr (a free service that hands out files from GitHub) or the Deckhand site, and stay on your phone. Look up something that is not in it and the app asks Scryfall or EDHREC directly; they see a request arrive, not who sent it.'],
     ['Notifications without an account', 'the Android app checks for spoilers and updates on your phone itself. Nothing about you is stored to be able to notify you.'],
-    ['Feedback', 'what you send from About Deckhand goes through the Deckhand site (Netlify) as an email to the maker, with your app version and phone type. Your email address only if you fill it in.'],
-    ['Sharing the app', 'every share first asks the maker for permission. Your name, who it is for (if you fill that in) and a random device number go through the Deckhand site (Netlify) as an e-mail to the maker and are kept there.'],
+    ['Feedback', 'what you send from About Deckhand goes through the Deckhand site (Cloudflare, mail by Resend) as an email to the maker, with your app version and phone type. Your email address only if you fill it in.'],
+    ['Sharing the app', 'every share first asks the maker for permission. Your name, who it is for (if you fill that in) and a random device number go through the Deckhand site (Cloudflare, mail by Resend) as an e-mail to the maker and are kept there.'],
     ['The AI judge', 'your question goes, with the official rules and the text of the cards you tag, through the Deckhand site to an AI service: Claude by Anthropic, with Google Gemini and Groq as the reserve. No name, no account: only a random device number, to count the 20 questions a day. Google may use what comes in through its free tier to improve its services; nothing that points to you goes along. So an answer needs an internet connection.'],
     ['Clear the app and it is all gone', 'clearing app data, uninstalling or resetting your phone takes everything with it. That is why there is the backup in Extras: one file with everything, kept in your own cloud and restored on any device.'],
-    ['Sync, only if you turn it on', 'link your devices in Extras \u2192 Sync and a copy of your decks, collection, binders, tags and settings is kept on the Deckhand site (Netlify), under your link code. No name, no account; the site keeps only a scrambled fingerprint of the code. Whoever has the code can get in \u2014 so don\u2019t share it. You can unlink any time.'],
+    ['Sync, only if you turn it on', 'link your devices in Extras \u2192 Sync and a copy of your decks, collection, binders, tags and settings is kept on the Deckhand site (Cloudflare), under your link code. No name, no account; the site keeps only a scrambled fingerprint of the code. Whoever has the code can get in \u2014 so don\u2019t share it. You can unlink any time.'],
+    ['The move', 'when Deckhand went to a new address, your data went once through the Deckhand site (Cloudflare) from the old address to the new one, with a one-time code. As soon as the app picks it up, it is gone from there.'],
     ['Protected storage', 'the app asks Android to keep its storage protected, so the system does not clean it up when your phone runs full. Extras → Backup shows whether that worked.']
   ];
   return `<div class="about-txt">
@@ -43554,6 +43567,134 @@ document.addEventListener('touchmove', e=>{ if(e.touches.length > 1) e.preventDe
    until this fires, so there is one image and it never redraws. In a browser
    this does nothing at all. Sent once; whichever call gets here first wins. */
 let _appReadySent = false;
+/* ===================== 2.67 THE MOVE =====================
+   Deckhand moved from Netlify to Cloudflare. Storage is per address, so on
+   the old address the app sends all of this device's data to the new one
+   once (a one-time code, gone after use) and goes there; on the new address
+   it takes the parcel in. An Android app older than 1.3 only knows the old
+   address, so it is offered the new app first and keeps working meanwhile;
+   the new app makes the move on its first start. */
+const MOVE_OLD_HOST = 'deckhandcompanion.netlify.app';
+const MOVE_NEW = 'https://deckhand.stefvandervelden.workers.dev/';
+const MOVE_DONE_LS = LS_PREFIX + 'movedAt', MOVE_IN_LS = LS_PREFIX + 'movedIn';
+function moveTarget(code){
+  const q = new URLSearchParams(location.search);
+  ['move', 'moveto', 'moveagain'].forEach(k=>q.delete(k));
+  if(code) q.set('move', code);
+  const qs = q.toString();
+  return MOVE_NEW + (qs ? '?' + qs : '') + (location.hash || '');
+}
+function moveOverlay(msg){
+  let el = document.getElementById('moveOverlay');
+  if(!msg){ if(el) el.remove(); return; }
+  if(!el){ el = document.createElement('div'); el.id = 'moveOverlay'; el.className = 'move-overlay'; document.body.appendChild(el); }
+  // bottom-anchored: the words sit at the foot, by the thumb
+  el.innerHTML = `<div class="move-box"><div class="move-ico">⚓\uFE0E</div><div class="move-txt">${escapeHtml(msg)}</div></div>`;
+}
+async function moveOut(){
+  if(location.host !== MOVE_OLD_HOST) return false;
+  const nl = appLang() === 'nl', q = new URLSearchParams(location.search);
+  const apk = apkInstalled();
+  if(apk && apkCmp(apk, '1.3') < 0){ setTimeout(()=>{ try{ openApkUpdateSheet(); }catch(e){} }, 1500); return false; }
+  let done = null; try{ done = localStorage.getItem(MOVE_DONE_LS); }catch(e){}
+  if(done && !q.has('moveagain')){ location.replace(moveTarget('')); return true; }
+  let any = (state.decksIndex || []).length > 0;
+  if(!any) try{ for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if(k && k.indexOf(LS_PREFIX) === 0 && k !== MOVE_DONE_LS){ any = true; break; } } }catch(e){}
+  if(!any){ try{ localStorage.setItem(MOVE_DONE_LS, String(Date.now())); }catch(e){} location.replace(moveTarget('')); return true; }
+  appReady();
+  moveOverlay(nl ? 'Deckhand verhuist naar een nieuw adres. Je decks, collectie en instellingen gaan mee…' : 'Deckhand is moving to a new address. Your decks, collection and settings come along…');
+  try{
+    let lastBackup = null; try{ lastBackup = localStorage.getItem(LS_PREFIX + 'lastBackup'); }catch(e){}
+    try{ if(syncState()) syncSeed(1); }catch(e){}
+    const p = backupPayload();
+    delete p.decks; delete p.folders; delete p.globalTags;          // the ls copy carries them
+    if(lastBackup == null) delete p.ls[LS_PREFIX + 'lastBackup']; else p.ls[LS_PREFIX + 'lastBackup'] = lastBackup;
+    try{
+      const ss = localStorage.getItem(LS_PREFIX + 'syncState');
+      if(ss){ p.ls[LS_PREFIX + 'syncState'] = ss; p.ls[LS_PREFIX + 'syncMeta'] = JSON.stringify(syncMeta()); }
+    }catch(e){}
+    p.move = 1;
+    const ctl = ('AbortController' in window) ? new AbortController() : null;
+    const t = setTimeout(()=>{ try{ ctl && ctl.abort(); }catch(e){} }, 60000);
+    let j = null;
+    try{
+      const r = await fetch(MOVE_NEW + '.netlify/functions/move', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: JSON.stringify(p), signal: ctl ? ctl.signal : undefined });
+      j = await r.json();
+    }finally{ clearTimeout(t); }
+    if(!j || !j.ok || !j.code) throw new Error((j && j.error) || 'move');
+    try{ localStorage.setItem(MOVE_DONE_LS, String(Date.now())); }catch(e){}
+    location.replace(moveTarget(j.code));
+    return true;
+  }catch(e){
+    moveOverlay('');
+    openInAppConfirm(nl
+      ? 'Verhuizen lukte nu niet (geen verbinding?). Je kunt hier gewoon verder; bij de volgende start probeert de app het opnieuw.'
+      : 'Moving did not work just now (no connection?). You can carry on here; the app tries again at the next start.',
+      (ok)=>{ if(ok) moveOut(); }, { ok: nl ? 'Opnieuw' : 'Try again', cancel: nl ? 'Later' : 'Later' });
+    return false;
+  }
+}
+async function moveIn(){
+  const nl = appLang() === 'nl', q = new URLSearchParams(location.search), code = q.get('move');
+  if(!code){
+    let t = null; try{ t = localStorage.getItem(MOVE_IN_LS); }catch(e){}
+    if(t){
+      try{ _lsDelRaw.call(localStorage, MOVE_IN_LS); }catch(e){}
+      setTimeout(()=>toast(nl ? '⚓ Verhuisd! Je decks staan nu op het nieuwe adres.' : '⚓ Moved! Your decks now live at the new address.'), 1200);
+    }
+    return false;
+  }
+  const clean = ()=>{ q.delete('move'); const qs = q.toString(); try{ history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash); }catch(e){} };
+  appReady();
+  moveOverlay(nl ? 'Je decks komen binnen…' : 'Your decks are coming in…');
+  let p = null, gone = false;
+  try{
+    const r = await fetch('/.netlify/functions/move?c=' + encodeURIComponent(code), { cache: 'no-store' });
+    if(r.ok) p = await r.json(); else if(r.status === 404 || r.status === 400) gone = true;
+  }catch(e){}
+  moveOverlay('');
+  if(!p || !p.ls || typeof p.ls !== 'object'){
+    if(gone){
+      clean();
+      openInAppConfirm(nl ? 'De verhuizing is niet (meer) gevonden. Opnieuw verhuizen vanaf het oude adres?' : 'The move was not found (any more). Move again from the old address?',
+        (ok)=>{ if(ok) location.href = 'https://' + MOVE_OLD_HOST + '/?moveagain=1'; }, { ok: nl ? 'Opnieuw verhuizen' : 'Move again', cancel: nl ? 'Niet nu' : 'Not now' });
+    } else {
+      openInAppConfirm(nl ? 'Je decks konden nog niet worden opgehaald (geen verbinding?).' : 'Your decks could not be fetched yet (no connection?).',
+        (ok)=>{ if(ok) location.reload(); }, { ok: nl ? 'Opnieuw' : 'Try again', cancel: nl ? 'Later' : 'Later' });
+    }
+    return false;
+  }
+  const keys = Object.keys(p.ls).filter(k=>k.indexOf(LS_PREFIX) === 0 && typeof p.ls[k] === 'string');
+  const here = (state.decksIndex || []).length;
+  if(here){
+    const ok = await new Promise(res=>openInAppConfirm(nl
+      ? `Op dit adres staan al ${bkN(here, 'deck', 'decks')}. De verhuizing VERVANGT alles hier door je gegevens van het oude adres.`
+      : `This address already holds ${bkN(here, 'deck', 'decks')}. The move REPLACES everything here with your data from the old address.`,
+      res, { danger: true, ok: nl ? 'Vervangen' : 'Replace', cancel: nl ? 'Hier houden' : 'Keep these', must: true }));
+    if(!ok){ clean(); return false; }
+  }
+  try{
+    const drop = [];
+    for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if(k && k.indexOf(LS_PREFIX) === 0) drop.push(k); }
+    drop.forEach(k=>{ try{ _lsDelRaw.call(localStorage, k); }catch(e){} });
+    const deckKeys = keys.filter(k=>k.indexOf(LS_PREFIX + 'deck:') === 0), otherKeys = keys.filter(k=>k.indexOf(LS_PREFIX + 'deck:') !== 0);
+    const inDb = (await deckDbClear()) && (await deckDbPutMany(deckKeys.map(k=>[k, p.ls[k]])));
+    (inDb ? otherKeys : keys).forEach(k=>{
+      let v = p.ls[k];
+      // a linked device starts afresh against the new server: everything goes up once
+      if(k === LS_PREFIX + 'syncState'){ try{ const st = JSON.parse(v); v = st && st.code ? JSON.stringify({ code: st.code, rev: 0, sent: {}, last: 0, at: Date.now() }) : null; }catch(e){ v = null; } }
+      if(v != null) _lsSetRaw.call(localStorage, k, v);
+    });
+    _lsSetRaw.call(localStorage, MOVE_IN_LS, String(Date.now()));
+    state._syncSt = null; state._syncMeta = null;
+  }catch(e){
+    toast(nl ? 'Verhuizen liep vast op de opslag — maak ruimte vrij en probeer opnieuw.' : 'The move hit a storage error — free some space and try again.');
+    return false;
+  }
+  clean();
+  setTimeout(()=>{ try{ location.reload(); }catch(e){} }, 100);
+  return true;
+}
 function appReady(){
   if(_appReadySent) return;
   _appReadySent = true;
@@ -44085,6 +44226,7 @@ setTimeout(()=>{ try{ hydrateTileArtReady(); }catch(e){} }, 1500);
 setTimeout(()=>{ try{ preloadBrowseTileArt(); }catch(e){} }, 6000);
 loadFormatFile().then(()=>resolveLegalSets()).then(()=>checkForNewSets()).then(()=>{ maybeShowFormatChanges(); classifyUBBans(); });
 loadDecksIndex().then(async ()=>{
+  try{ if(await moveOut()) return; if(await moveIn()) return; }catch(e){}   // 2.67: the move
   if(state.screen==='decks') render();
   // A share link keeps the splash up until the deck page itself is drawn —
   // flashing the home screen first made receivers doubt the link worked.
