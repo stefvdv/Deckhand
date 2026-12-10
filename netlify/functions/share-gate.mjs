@@ -82,7 +82,7 @@ export async function handleJson(body, deps){
   }
   if(action === 'peek'){
     // what the maker decided, without using it up (the app tells the asker)
-    return { status: 200, json: { ok: true, status: rec.owner ? 'owner' : (rec.status || 'none') } };
+    return { status: 200, json: { ok: true, status: rec.owner ? 'owner' : (rec.status || 'none'), why: rec.why || '' } };
   }
   if(rec.owner){
     if(action !== 'invite') return { status: 200, json: { ok: true, status: 'owner' } };
@@ -98,14 +98,14 @@ export async function handleJson(body, deps){
     if(rec.status === 'ok'){
       const invite = await mintInvite(st, device, rec.name, rec.to, now);
       await st.setJSON(key, Object.assign({}, rec, { status: 'used', shares: (rec.shares || 0) + 1, usedAt: now, invite }));
-      return { status: 200, json: { ok: true, status: 'ok', invite } };
+      return { status: 200, json: { ok: true, status: 'ok', invite, why: rec.why || '' } };
     }
-    return { status: 200, json: { ok: true, status: rec.status || 'none' } };
+    return { status: 200, json: { ok: true, status: rec.status || 'none', why: rec.why || '' } };
   }
   if(action !== 'request') return { status: 400, json: { ok: false, error: 'action' } };
   if(rec.status === 'pending') return { status: 200, json: { ok: true, status: 'pending' } };
   if(rec.status === 'ok') return { status: 200, json: { ok: true, status: 'ok' } };
-  const name = cleanTxt(body && body.name, 60), to = cleanTxt(body && body.to, 80);
+  const name = cleanTxt(body && body.name, 60), to = cleanTxt(body && body.to, 80), note = cleanTxt(body && body.note, 240);
   if(name.length < 2) return { status: 400, json: { ok: false, error: 'name' } };
   const mine = rec.reqDay === day ? (rec.reqN || 0) : 0;
   if(mine >= (+deps.perDevice || 3)) return { status: 429, json: { ok: false, error: 'device-limit' } };
@@ -113,14 +113,14 @@ export async function handleJson(body, deps){
   const n = ((await st.get(dayKey, { type: 'json' })) || {}).n || 0;
   if(n >= (+deps.daily || 30)) return { status: 429, json: { ok: false, error: 'busy' } };
   const token = crypto.randomBytes(18).toString('hex');
-  await st.setJSON(key, Object.assign({}, rec, { status: 'pending', name, to, t: now, token, reqDay: day, reqN: mine + 1 }));
+  await st.setJSON(key, Object.assign({}, rec, { status: 'pending', name, to, note, why: '', t: now, token, reqDay: day, reqN: mine + 1 }));
   await st.setJSON('tok:' + token, { device });
   await st.setJSON(dayKey, { n: n + 1 });
   const link = (a)=>deps.site.replace(/\/$/, '') + '/.netlify/functions/share-gate?t=' + token + '&a=' + a;
   const before = rec.shares || 0;
   const sent = await deps.notify({
     name,
-    message: `${name} wil Deckhand delen${to ? ' met ' + to : ''}. Eerder gedeeld vanaf dit toestel: ${before}x.`,
+    message: `${name} wil Deckhand delen${to ? ' met ' + to : ''}.${note ? ' ' + note : ''} Eerder gedeeld vanaf dit toestel: ${before}x.`,
     allow: link('ok'),
     refuse: link('no'),
     context: (body && body.lang === 'en' ? 'en' : 'nl') + ' · ' + new Date(now).toISOString() + ' · toestel ' + device.slice(0, 8)
@@ -129,28 +129,30 @@ export async function handleJson(body, deps){
 }
 
 /* The page behind the mail links: GET shows it, POST does it. */
-export async function handlePage(method, t, a, deps){
+export async function handlePage(method, t, a, deps, why){
   const token = String(t || '').replace(/[^a-f0-9]/g, '').slice(0, 64);
   const act = a === 'ok' ? 'ok' : 'no';
   const page = (msg, form)=>`<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Deckhand delen</title>
-<style>body{font-family:system-ui,sans-serif;background:#16120c;color:#efe6d2;margin:0;padding:32px 18px;}main{max-width:420px;margin:auto;}h1{color:#d9b24c;font-size:22px;}button{font-size:17px;padding:12px 18px;border-radius:10px;border:0;background:#d9b24c;color:#16120c;font-weight:700;width:100%;}p{line-height:1.5;}</style></head>
+<style>body{font-family:system-ui,sans-serif;background:#16120c;color:#efe6d2;margin:0;padding:32px 18px;}main{max-width:420px;margin:auto;}h1{color:#d9b24c;font-size:22px;}button{font-size:17px;padding:12px 18px;border-radius:10px;border:0;background:#d9b24c;color:#16120c;font-weight:700;width:100%;}textarea{width:100%;box-sizing:border-box;font:16px system-ui,sans-serif;background:#241d13;color:#efe6d2;border:1px solid #5a4a2a;border-radius:10px;padding:10px;margin:0 0 12px;min-height:76px;}label{display:block;font-size:14px;color:#bfae8a;margin:0 0 6px;}p{line-height:1.5;}</style></head>
 <body><main><h1>Deckhand</h1>${msg}${form || ''}</main></body></html>`;
   const tok = token ? await deps.store.get('tok:' + token, { type: 'json' }) : null;
   const rec = tok && tok.device ? await deps.store.get('dev:' + tok.device, { type: 'json' }) : null;
   // each mail answers its own request only; a newer request has a newer link
   if(!rec || rec.token !== token) return { status: 404, html: page('<p>Deze link is niet (meer) geldig.</p>') };
   const who = esc(rec.name || '?') + (rec.to ? ' (met ' + esc(rec.to) + ')' : '');
+  const reason = cleanTxt(why, 300);   // 2.86: the asker sees the maker's reason
   if(rec.status !== 'pending' && rec.status !== 'ok') return { status: 200, html: page(`<p>Deze aanvraag van <b>${who}</b> is al afgehandeld${rec.status === 'used' ? ': er is mee gedeeld' : rec.status === 'no' ? ': geweigerd' : ''}.</p>`) };
   if(method === 'POST'){
     rec.status = act;
+    rec.why = reason;
     rec.decided = Date.now();
     await deps.store.setJSON('dev:' + tok.device, rec);
     return { status: 200, html: page(act === 'ok'
-      ? `<p><b>${who}</b> mag Deckhand nu <b>één keer</b> delen.</p>`
-      : `<p>Geweigerd: <b>${who}</b> deelt Deckhand deze keer niet.</p>`) };
+      ? `<p><b>${who}</b> mag Deckhand nu <b>één keer</b> delen.</p>${reason ? `<p>Reden: ${esc(reason)}</p>` : ''}`
+      : `<p>Geweigerd: <b>${who}</b> deelt Deckhand deze keer niet.</p>${reason ? `<p>Reden: ${esc(reason)}</p>` : ''}`) };
   }
-  return { status: 200, html: page(`<p><b>${who}</b> wil Deckhand delen.</p>`,
-    `<form method="POST"><input type="hidden" name="t" value="${esc(token)}"><input type="hidden" name="a" value="${act}"><button type="submit">${act === 'ok' ? 'Toestaan (één keer)' : 'Weigeren'}</button></form>`) };
+  return { status: 200, html: page(`<p><b>${who}</b> wil Deckhand delen.${rec.note ? ' ' + esc(rec.note) : ''}</p>`,
+    `<form method="POST"><input type="hidden" name="t" value="${esc(token)}"><input type="hidden" name="a" value="${act}"><label for="why">Reden (optioneel, de aanvrager ziet dit)</label><textarea id="why" name="why" maxlength="300"></textarea><button type="submit">${act === 'ok' ? 'Toestaan (één keer)' : 'Weigeren'}</button></form>`) };
 }
 
 /* Stef's e-mail: a submission to the site's Netlify Form "share-request"
@@ -174,8 +176,9 @@ export default async (req) => {
   const isForm = /x-www-form-urlencoded/.test(req.headers.get('content-type') || '');
   if(req.method === 'GET' || isForm){
     let t = url.searchParams.get('t'), a = url.searchParams.get('a');
-    if(isForm){ const f = new URLSearchParams(await req.text()); t = f.get('t') || t; a = f.get('a') || a; }
-    const r = await handlePage(req.method, t, a, deps);
+    let why = '';
+    if(isForm){ const f = new URLSearchParams(await req.text()); t = f.get('t') || t; a = f.get('a') || a; why = f.get('why') || ''; }
+    const r = await handlePage(req.method, t, a, deps, why);
     return new Response(r.html, { status: r.status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
   }
   if(req.method !== 'POST') return new Response('POST', { status: 405, headers: cors });

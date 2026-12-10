@@ -125,8 +125,9 @@ export default {
         const isForm = /x-www-form-urlencoded/.test(req.headers.get('content-type') || '');
         if(req.method === 'GET' || isForm){
           let t = url.searchParams.get('t'), a = url.searchParams.get('a');
-          if(isForm){ const f = new URLSearchParams(await req.text()); t = f.get('t') || t; a = f.get('a') || a; }
-          const r = await sharePage(req.method, t, a, deps);
+          let why = '';
+          if(isForm){ const f = new URLSearchParams(await req.text()); t = f.get('t') || t; a = f.get('a') || a; why = f.get('why') || ''; }
+          const r = await sharePage(req.method, t, a, deps, why);
           return new Response(r.html, { status: r.status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
         }
         let body; try{ body = await req.json(); }catch(e){ return json({ ok: false, error: 'json' }, 400); }
