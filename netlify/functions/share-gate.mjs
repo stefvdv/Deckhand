@@ -13,6 +13,12 @@
    Stef's own devices are exempt: { action:'owner', device, key } with the
    key from the Netlify variable SHARE_OWNER_KEY marks the device as the maker's.
 
+   2.69: Deckhand is by invitation. A yes now hands out a personal invite
+   code (8 characters, works on 2 devices -- a browser and the app on it --
+   for 14 days). The maker's devices get one with { action:'invite' }.
+   { action:'redeem', code, device } lets a new device in. { action:'peek' }
+   tells the asker the decision without using it up.
+
    Guards: one open request per device, SHARE_PER_DEVICE (default 3) requests
    per device per day, SHARE_DAILY (default 30) for the whole app per day,
    5 owner-key tries per device per day, size limits on what comes in. */
@@ -26,6 +32,16 @@ const sameKey = (a, b)=>{
   const x = crypto.createHash('sha256').update(String(a)).digest(), y = crypto.createHash('sha256').update(String(b)).digest();
   return crypto.timingSafeEqual(x, y);
 };
+
+const INV_A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', INV_USES = 2, INV_DAYS = 14;
+function newInviteCode(){ let c = ''; for(let i = 0; i < 8; i++) c += INV_A[crypto.randomInt(32)]; return c; }
+const cleanCode = (v)=>String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+async function mintInvite(st, from, name, to, now){
+  let code = newInviteCode();
+  for(let i = 0; i < 3 && await st.get('inv:' + code, { type: 'json' }); i++) code = newInviteCode();
+  await st.setJSON('inv:' + code, { from, name: name || '', to: to || '', t: now, uses: [] });
+  return code;
+}
 
 /* Testable core. deps = { store: {get(key,{type}), setJSON(key,val)}, site,
    notify(fields) -> Promise<bool>, now, daily, perDevice, ownerKey } */
@@ -49,13 +65,40 @@ export async function handleJson(body, deps){
     await st.setJSON(key, Object.assign({}, rec, { owner: true, status: 'owner' }));
     return { status: 200, json: { ok: true, status: 'owner' } };
   }
-  if(rec.owner) return { status: 200, json: { ok: true, status: 'owner' } };
+  if(action === 'redeem'){
+    const code = cleanCode(body && body.code);
+    const tries = rec.redeemDay === day ? (rec.redeemTries || 0) : 0;
+    if(tries >= 10) return { status: 429, json: { ok: false, error: 'tries' } };
+    const inv = code.length === 8 ? await st.get('inv:' + code, { type: 'json' }) : null;
+    const fail = async (error)=>{ await st.setJSON(key, Object.assign({}, rec, { redeemDay: day, redeemTries: tries + 1 })); return { status: 200, json: { ok: false, error } }; };
+    if(!inv) return fail('code');
+    const uses = inv.uses || [];
+    if(uses.indexOf(device) > -1) return { status: 200, json: { ok: true } };
+    if(now - (inv.t || 0) > INV_DAYS * 86400000) return fail('old');
+    if(uses.length >= INV_USES) return fail('used');
+    await st.setJSON('inv:' + code, Object.assign({}, inv, { uses: uses.concat([device]), last: now }));
+    await st.setJSON(key, Object.assign({}, rec, { invitedBy: code, invitedAt: now }));
+    return { status: 200, json: { ok: true } };
+  }
+  if(action === 'peek'){
+    // what the maker decided, without using it up (the app tells the asker)
+    return { status: 200, json: { ok: true, status: rec.owner ? 'owner' : (rec.status || 'none') } };
+  }
+  if(rec.owner){
+    if(action !== 'invite') return { status: 200, json: { ok: true, status: 'owner' } };
+    const n = rec.invDay === day ? (rec.invN || 0) : 0;
+    if(n >= 50) return { status: 429, json: { ok: false, error: 'busy' } };
+    const invite = await mintInvite(st, device, 'maker', cleanTxt(body && body.to, 80), now);
+    await st.setJSON(key, Object.assign({}, rec, { invDay: day, invN: n + 1 }));
+    return { status: 200, json: { ok: true, status: 'owner', invite } };
+  }
 
   if(action === 'claim' || action === 'status'){
     // one yes = one share: handing out 'ok' uses it up
     if(rec.status === 'ok'){
-      await st.setJSON(key, Object.assign({}, rec, { status: 'used', shares: (rec.shares || 0) + 1, usedAt: now }));
-      return { status: 200, json: { ok: true, status: 'ok' } };
+      const invite = await mintInvite(st, device, rec.name, rec.to, now);
+      await st.setJSON(key, Object.assign({}, rec, { status: 'used', shares: (rec.shares || 0) + 1, usedAt: now, invite }));
+      return { status: 200, json: { ok: true, status: 'ok', invite } };
     }
     return { status: 200, json: { ok: true, status: rec.status || 'none' } };
   }
