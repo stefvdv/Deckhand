@@ -1842,6 +1842,27 @@ html[data-main="W"] :is(.sr-tile, .pair-cell) .st-meta-row .add-btn svg{color:#2
 
 
 .sc-adm-price{text-align:center;color:var(--brass);font-weight:700;font-size:14.5px;margin-top:8px;}
+.sc-cols{display:block;}
+html.desk .sc-cols{display:grid;grid-template-columns:300px minmax(0,1fr);gap:22px;align-items:start;}
+html.desk .sc-side{position:sticky;top:8px;}
+html.desk #showcaseOverlay .sc-grid > *{flex:0 0 calc((100% - 40px)/6) !important;max-width:none !important;}
+.sc-meta{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 12px;color:var(--sub-text);font-size:13px;margin:0 0 12px;}
+.sc-kpis{display:flex;flex-wrap:wrap;gap:6px 14px;color:var(--sub-text);font-size:13.5px;}
+.sc-kpis b{color:var(--ink-text);font-size:15.5px;}
+.sc-box{margin:12px 0 0;}
+.sc-fold > summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;margin:0;}
+.sc-fold > summary::-webkit-details-marker{display:none;}
+.sc-fold > summary::after{content:'\u25B8';margin-left:auto;color:var(--brass);transition:transform .2s;}
+.sc-fold[open] > summary::after{transform:rotate(90deg);}
+.sc-fold[open] > summary{margin-bottom:10px;}
+.sc-n{color:var(--sub-text);font-weight:400;}
+.sc-list{list-style:none;margin:8px 0 0;padding:0;}
+.sc-list li{display:flex;flex-wrap:wrap;gap:2px 10px;padding:6px 0;border-top:1px solid var(--line);color:var(--sub-text);font-size:13.5px;}
+.sc-list li:first-child{border-top:none;}
+.sc-list .d{min-width:84px;font-variant-numeric:tabular-nums;}
+.sc-list b.w{color:var(--brass);}
+.sc-list b.l{color:var(--danger);}
+.sc-list .nt{flex-basis:100%;color:var(--ink-text);}
 .sc-primer{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:12px;font-size:14.5px;line-height:1.55;white-space:pre-wrap;}
 .sc-grid{display:flex;flex-wrap:wrap-reverse;gap:8px;}
 .sc-tile{background:none;border:none;padding:0;cursor:pointer;text-align:center;font-family:'Inter';}
@@ -9875,13 +9896,23 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.85';
+const APP_VERSION = '2.86';
 const CHANGELOG_NOTES = {
   en: [
-    "Shared decks load their cards again"
+    "Stop sharing works again",
+    "Deck page: ask the sharer for an invite",
+    "The maker's reason with every answer",
+    "Deck page: primer on top",
+    "Deck page: maybeboard and log fold away",
+    "Shared deck in the app: stats and log"
   ],
   nl: [
-    "Gedeelde decks laden hun kaarten weer"
+    "Stop met delen werkt weer",
+    "Deckpagina: vraag deler om uitnodiging",
+    "Reden van de maker bij elk antwoord",
+    "Deckpagina: primer bovenaan",
+    "Deckpagina: maybeboard en log ingeklapt",
+    "Gedeeld deck in de app: stats en log"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9891,6 +9922,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-10';
 const CHANGELOG_HISTORY = [
+  { v: '2.85', d: '2026-12-10',
+    en: ["Shared decks load their cards again"],
+    nl: ["Gedeelde decks laden hun kaarten weer"] },
   { v: '2.84', d: '2026-12-10',
     en: ["Android: deck links open in the app"],
     nl: ["Android: deck-links openen in de app"] },
@@ -18784,13 +18818,22 @@ async function openShareQr(d, url, text){
     if(navigator.share){ try{ await navigator.share({ title: d.name, text, url }); return; }catch(e){ if(e && e.name === 'AbortError') return; } }
     try{ await navigator.clipboard.writeText(url); toast(T('Link gekopieerd.', 'Link copied.')); }catch(e){}
   });
+  m.querySelector('#sqOpen')?.addEventListener('click', ()=>{   // 2.86: the page takes a moment -- say so
+    const a = m.querySelector('#sqOpen'); a.textContent = T('Pagina openen\u2026', 'Opening the page\u2026');
+    toast(T('De deckpagina wordt geopend\u2026', 'Opening the deck page\u2026'));
+    setTimeout(()=>{ if(a.isConnected) a.textContent = T('Bekijk de pagina', 'View the page'); }, 4000);
+  });
   m.querySelector('#sqStop')?.addEventListener('click', ()=>{
     openInAppConfirm(T('Stoppen met delen? De link werkt daarna niet meer.', 'Stop sharing? The link will no longer work.'), async ok=>{
       if(!ok) return;
+      const b = m.querySelector('#sqStop'); if(b){ b.disabled = true; b.textContent = T('Bezig\u2026', 'Working\u2026'); }
       const done = await revokeDeckShare(d);
+      if(b && !done){ b.disabled = false; b.textContent = T('Stop met delen', 'Stop sharing'); }
       toast(done ? T('De link werkt niet meer.', 'The link no longer works.') : T('Dat lukte niet \u2014 probeer het zo opnieuw.', 'That did not work \u2014 try again in a moment.'));
       if(done) brSheetClose('shareQrSheet');
-    });
+    }, { ok: T('Stoppen', 'Stop'), danger: true });
+    // 2.86: the confirm opened BEHIND this sheet (200 < 210), so the button seemed dead
+    const c = document.getElementById('inAppConfirm'); if(c) c.style.zIndex = 230;
   });
   m.querySelector('#sqCopy').addEventListener('click', async ()=>{ try{ await navigator.clipboard.writeText(url); toast(T('Link gekopieerd.', 'Link copied.')); }catch(e){ toast(T('Kopi\u00ebren lukte niet.', 'Could not copy.')); } });
 }
@@ -18971,7 +19014,7 @@ async function checkShareLink(){
       const r = await fetch(deckShareBase() + '/api/deck/' + token.slice(3));
       const j = await r.json();
       if(!j || !j.ok || !j.deck || !j.deck.x) throw new Error('gone');
-      openShowcase(j.deck.x, { fromLink: true });
+      openShowcase(j.deck.x, { fromLink: true, share: j.deck });   // 2.86: stats, games and changes too
       return true;
     }catch(e){ appReady(); toast(appLang() === 'nl' ? 'Dit deck wordt niet meer gedeeld.' : 'This deck is no longer shared.', 4000); return false; }
   }
@@ -19661,19 +19704,54 @@ async function openShowcase(payload, opts){
   }
   if(!document.getElementById('scBody')) return;
   const names = payload.c || [];
+  // 2.86: laid out like the deck's web page -- the leader and the stats on
+  // the side (on top on a phone), the primer first, the deck, then the
+  // maybeboard, the games and the changes; those last folded shut.
+  const sh = opts.share && typeof opts.share === 'object' ? opts.share : null;
+  const NL = appLang() === 'nl', T = (a, b)=>NL ? a : b;
+  const num = (v)=>{ const n = Number(v); return isFinite(n) ? n : 0; };
+  const st = sh && sh.stats ? sh.stats : null;
+  let statsHtml = '';
+  if(st){
+    const curve = Array.isArray(st.curve) ? st.curve.slice(0, 12).map(num) : [];
+    const cmax = Math.max(1, ...curve);
+    statsHtml = `<div class="panel-card sc-stats" style="margin:0 0 12px;">
+      <div class="panel-h">Stats</div>
+      <div class="sc-kpis"><span><b>${num(st.cards)}</b> ${T('kaarten', 'cards')}</span><span><b>${num(st.lands)}</b> lands</span><span><b>${typeof st.avg === 'number' ? st.avg.toFixed(2) : '\u2013'}</b> ${T('gem. MV', 'avg MV')}</span>${num(st.price) ? `<span><b>${fmtEur(num(st.price))}</b></span>` : ''}${num(st.bracket) ? `<span>Bracket <b>~${num(st.bracket)}</b></span>` : ''}<span><b>${num(st.gc)}</b> GC</span></div>
+      ${curve.length ? `<div class="curve-panel">${curve.map((n, i)=>`<div class="curve-col"><div class="curve-bar" style="height:${n ? (14 + (n / cmax) * 54) : 2}px"></div><div class="curve-n">${n || ''}</div><div class="curve-lbl">${i === curve.length - 1 ? i + '+' : i}</div></div>`).join('')}</div>` : ''}
+      ${Array.isArray(st.types) && st.types.length ? `<div class="sc-kpis" style="margin-top:8px;font-size:12.5px;">${st.types.filter(Array.isArray).map(x=>`<span><b>${num(x[1])}</b> ${escapeHtml(String(x[0]))}</span>`).join('')}</div>` : ''}
+    </div>`;
+  }
+  const g = sh && sh.games && num(sh.games.n) ? sh.games : null;
+  const pairs = (a)=>(Array.isArray(a) ? a : []).filter(Array.isArray).map(([n, k])=>`${escapeHtml(String(n))} \u00d7${num(k)}`).join(', ');
+  const gamesHtml = g ? `<div class="panel-card sc-box"><div class="panel-h">${T('Gespeelde potjes', 'Games played')}</div>
+      <div class="sc-kpis"><span><b>${num(g.n)}</b> ${T('potjes', 'games')}</span><span><b>${num(g.w)}\u2013${num(g.n) - num(g.w)}</b> ${T('gewonnen\u2013verloren', 'won\u2013lost')}</span><span><b>${Math.round(100 * num(g.w) / num(g.n))}%</b> winrate</span>${num(g.turns) ? `<span><b>${num(g.turns)}</b> ${T('beurten gem.', 'turns avg')}</span>` : ''}</div>
+      ${pairs(g.mvp) ? `<p class="hint" style="margin:6px 0 0;">MVP: ${pairs(g.mvp)}</p>` : ''}${pairs(g.weak) ? `<p class="hint" style="margin:4px 0 0;">${T('Zwakste kaart', 'Weakest card')}: ${pairs(g.weak)}</p>` : ''}
+      <ul class="sc-list">${(Array.isArray(g.list) ? g.list : []).map(x=>`<li><b class="${x.res === 'W' ? 'w' : 'l'}">${x.res === 'W' ? 'W' : T('V', 'L')}</b><span class="d">${escapeHtml(String(x.d || ''))}</span><span>${escapeHtml(String(x.by || ''))}${num(x.turns) ? ' \u00b7 ' + T('beurt ', 'turn ') + num(x.turns) : ''}${num(x.pod) ? ' \u00b7 ' + num(x.pod) + 'p' : ''}</span>${x.note ? `<span class="nt">${escapeHtml(String(x.note))}</span>` : ''}</li>`).join('')}</ul></div>` : '';
+  const log = sh && Array.isArray(sh.log) ? sh.log : [];
+  const logHtml = log.length ? `<details class="panel-card sc-box sc-fold"><summary class="panel-h">${T('Wijzigingen', 'Changes')} <span class="sc-n">${log.length}</span></summary>
+      <ul class="sc-list">${log.map(e=>`<li><span class="d">${escapeHtml(String(e.d || ''))}</span><b class="${e.k === 'add' ? 'w' : e.k === 'rem' ? 'l' : ''}">${escapeHtml(String(e.a || ''))}</b><span>${escapeHtml(String(e.n || ''))}</span></li>`).join('')}</ul></details>` : '';
+  const meta = sh ? [ (sh.ci ? pipsHtml(String(sh.ci).split(''), 'sm') : ''), escapeHtml(String(sh.fmt || '')),
+      (Array.isArray(sh.leaders) ? sh.leaders.map(c=>escapeHtml(String(c && c.n || ''))).filter(Boolean).join(' &amp; ') : '') ].filter(Boolean).map(x=>`<span>${x}</span>`).join('') : '';
   box.innerHTML = `
+    <div class="sc-cols"><div class="sc-side">
     ${admiralCard ? `<div class="sc-hero">
       <img class="${wbClass(admiralCard)}" src="${cardImageLarge(admiralCard)||cardImage(admiralCard)}" alt="${escapeHtml(admiralCard.name)}">
       ${partnerCard ? `<img class="${wbClass(partnerCard)}" src="${cardImageLarge(partnerCard)||cardImage(partnerCard)}" alt="${escapeHtml(partnerCard.name)}" style="margin-top:10px;">` : ''}
       <div class="sc-adm-price" id="scAdmPrice"></div>
     </div>` : ''}
+    ${meta ? `<div class="sc-meta">${meta}</div>` : ''}
+    ${statsHtml || '<div id="scStats" style="margin:0 0 12px;"></div>'}
+    </div><div class="sc-main">
     ${payload.p && payload.p.trim() ? `<div class="sc-primer">${escapeHtml(payload.p.trim())}</div>` : ''}
+    ${payload.ds && payload.ds.trim() ? `<div class="sc-primer" style="margin-top:10px;">${escapeHtml(payload.ds.trim())}</div>` : ''}
     <div class="action-row" style="margin:14px 0;">
-      <button class="primary-btn" id="scSave" style="flex:1;">♥ Save to my decks</button>
+      <button class="primary-btn" id="scSave" style="flex:1;">\u2665 ${T('Bewaar bij mijn decks', 'Save to my decks')}</button>
     </div>
-    <div id="scGridWrap"><div class="status"><div class="spinner"></div>Loading the deck…</div></div>
-    ${(payload.m||[]).length ? `<div class="chip-label" style="margin-top:12px;">Maybeboard — ${payload.m.length}</div><div id="scMaybeWrap"></div>` : ''}
-    <div id="scStats" style="margin-top:14px;"></div>
+    <div id="scGridWrap"><div class="status"><div class="spinner"></div>${T('Deck laden\u2026', 'Loading the deck\u2026')}</div></div>
+    ${(payload.m||[]).length ? `<details class="panel-card sc-box sc-fold"><summary class="panel-h">Maybeboard <span class="sc-n">${payload.m.length}</span></summary><div id="scMaybeWrap"></div></details>` : ''}
+    ${gamesHtml}${logHtml}
+    </div></div>
   `;
   appReady();     // the deck page is on screen — the app is open
   if(admiralCard){
@@ -39194,12 +39272,111 @@ async function sharePeek(){
   try{ localStorage.removeItem(SHARE_PEND_LS); }catch(e){}
   if(st !== 'ok') shareNativeWatch('');
   const NL = appLang() === 'nl', T = (a, b)=>NL ? a : b;
-  if(st === 'ok') openInAppConfirm(T('Goedgekeurd! Je mag Deckhand één keer delen, met een persoonlijke uitnodiging.', 'Allowed! You may share Deckhand once, with a personal invite.'),
+  const why = r.why ? '\n' + T('Reden: ', 'Reason: ') + r.why : '';   // 2.86
+  const fwd = deckAskFwd();
+  if(fwd) return deckAskDecided(fwd, st, r.why || '');
+  if(st === 'ok') openInAppConfirm(T('Goedgekeurd! Je mag Deckhand één keer delen, met een persoonlijke uitnodiging.', 'Allowed! You may share Deckhand once, with a personal invite.') + why,
     (yes)=>{ if(yes) shareAppGuarded(); }, { ok: T('Nu delen', 'Share now'), cancel: T('Later', 'Later'), icon: 'share' });
-  else if(st === 'no') toast(T('De maker heeft je deelverzoek afgewezen.', 'The maker turned down your share request.'));
+  else if(st === 'no') openInAppConfirm(T('De maker heeft je deelverzoek afgewezen.', 'The maker turned down your share request.') + why, ()=>{}, { ok: 'OK', cancel: T('Sluiten', 'Close') });
 }
+/* 2.86: someone without Deckhand asks, on a shared deck's page, the person
+   who shared it for an invitation. This app (the sharer's) sees the ask,
+   passes it on to the maker -- or, on the maker's own phone, answers it at
+   once -- and the answer, the maker's reason and on a yes the invite, goes
+   back to the deck page where the asker sees it. */
+const DECK_ASK_SEEN = LS_PREFIX + 'deckAskSeen', DECK_ASK_FWD = LS_PREFIX + 'deckAskFwd';
+function deckAskFwd(){ try{ const v = JSON.parse(localStorage.getItem(DECK_ASK_FWD) || 'null'); return v && v.rid ? v : null; }catch(e){ return null; } }
+async function deckAskCall(id, sub, body){
+  try{
+    const r = await fetch(deckShareBase() + '/api/deck/' + id + '/' + sub, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ key: deckShareKey() }, body || {})) });
+    return await r.json();
+  }catch(e){ return null; }
+}
+let _deckAskBusy = false, _deckAskLast = 0;
+async function deckAskPoll(force){
+  if(_deckAskBusy || document.visibilityState === 'hidden' || document.getElementById('inAppConfirm')) return;
+  if(!force && Date.now() - _deckAskLast < 4 * 60000) return;
+  const decks = (state.decksIndex || []).filter(d=>d && d.shareId);
+  if(!decks.length) return;
+  _deckAskBusy = true; _deckAskLast = Date.now();
+  let seen = {}; try{ seen = JSON.parse(localStorage.getItem(DECK_ASK_SEEN) || '{}') || {}; }catch(e){}
+  try{
+    for(const d of decks){
+      const r = await deckAskCall(d.shareId, 'asks');
+      const ask = r && r.ok ? (r.asks || []).find(a=>a.st === 'new' && !seen[a.rid]) : null;
+      if(ask){ deckAskOffer(d, ask); break; }
+    }
+  }finally{ _deckAskBusy = false; }
+}
+function deckAskSeen(rid){
+  let seen = {}; try{ seen = JSON.parse(localStorage.getItem(DECK_ASK_SEEN) || '{}') || {}; }catch(e){}
+  seen[rid] = Date.now();
+  Object.keys(seen).forEach(k=>{ if(Date.now() - seen[k] > 30 * 86400000) delete seen[k]; });
+  try{ localStorage.setItem(DECK_ASK_SEEN, JSON.stringify(seen)); }catch(e){}
+}
+function deckAskOffer(d, ask){
+  const NL = appLang() === 'nl', T = (a, b)=>NL ? a : b;
+  const owner = shareIsOwner();
+  const q = T(`${ask.name} vraagt via je gedeelde deck \u201c${d.name}\u201d om een uitnodiging voor Deckhand.`, `${ask.name} asks, through your shared deck \u201c${d.name}\u201d, for an invite to Deckhand.`)
+    + (ask.msg ? '\n\u201c' + ask.msg + '\u201d' : '')
+    + '\n' + (owner ? T('Een uitnodiging sturen?', 'Send an invite?') : T('Doorsturen naar de maker? Jij krijgt zijn antwoord, en de vrager ziet het op de deckpagina.', 'Pass it on to the maker? You get the answer, and the asker sees it on the deck page.'));
+  openInAppConfirm(q, async (yes)=>{
+    deckAskSeen(ask.rid);
+    if(!yes){
+      await deckAskCall(d.shareId, 'ask-set', { rid: ask.rid, st: 'no', why: T('De deler heeft je vraag niet doorgestuurd.', 'The sharer did not pass your request on.') });
+      return;
+    }
+    if(owner){
+      const r = await shareGateCall({ action: 'invite', device: judgeDevice(), to: ask.name });
+      if(r && r.ok && r.invite){
+        await deckAskCall(d.shareId, 'ask-set', { rid: ask.rid, st: 'ok', invite: r.invite });
+        toast(T(`${ask.name} ziet de uitnodiging nu op de deckpagina.`, `${ask.name} now sees the invite on the deck page.`));
+      } else toast(T('Dat lukte niet \u2014 probeer het zo opnieuw.', 'That did not work \u2014 try again in a moment.'));
+      return;
+    }
+    let name = ''; try{ name = localStorage.getItem(SHARE_NAME_LS) || ''; }catch(e){}
+    if(name.length < 2) name = (d.author || '').trim();
+    if(name.length < 2) name = T('Een deler', 'A sharer');
+    const r = await shareGateCall({ action: 'request', device: judgeDevice(), name, to: ask.name, lang: NL ? 'nl' : 'en',
+      note: T(`(Via gedeeld deck \u201c${d.name}\u201d${ask.msg ? ': \u201c' + ask.msg + '\u201d' : ''})`, `(Through shared deck \u201c${d.name}\u201d${ask.msg ? ': \u201c' + ask.msg + '\u201d' : ''})`).slice(0, 240) });
+    if(r && r.ok && r.status === 'pending' && r.mailed !== undefined){
+      await deckAskCall(d.shareId, 'ask-set', { rid: ask.rid, st: 'fwd' });
+      try{ localStorage.setItem(DECK_ASK_FWD, JSON.stringify({ id: d.shareId, rid: ask.rid, name: ask.name, t: Date.now() })); localStorage.setItem(SHARE_PEND_LS, String(Date.now())); }catch(e){}
+      shareNativeWatch(judgeDevice());
+      toast(T('Doorgestuurd. Je krijgt hier bericht zodra de maker beslist.', 'Passed on. You hear it here as soon as the maker decides.'));
+      return;
+    }
+    // another request of this phone is still open: ask again later
+    let seen = {}; try{ seen = JSON.parse(localStorage.getItem(DECK_ASK_SEEN) || '{}') || {}; }catch(e){}
+    delete seen[ask.rid]; try{ localStorage.setItem(DECK_ASK_SEEN, JSON.stringify(seen)); }catch(e){}
+    toast(r && r.ok && r.status === 'pending' ? T('Je hebt al een aanvraag lopen bij de maker. Daarna komt deze vraag terug.', 'A request of yours is already with the maker. This one comes back after that.')
+      : T('Doorsturen lukte niet. De vraag komt later terug.', 'Passing it on failed. The request comes back later.'));
+  }, { ok: owner ? T('Uitnodiging sturen', 'Send invite') : T('Doorsturen', 'Pass on'), cancel: T('Nee', 'No'), icon: 'share' });
+}
+async function deckAskDecided(fwd, st, why){
+  const NL = appLang() === 'nl', T = (a, b)=>NL ? a : b;
+  const W = why ? '\n' + T('Reden: ', 'Reason: ') + why : '';
+  if(st === 'ok'){
+    const r = await shareGateCall({ action: 'claim', device: judgeDevice() });
+    if(r && r.ok && r.invite){
+      await deckAskCall(fwd.id, 'ask-set', { rid: fwd.rid, st: 'ok', invite: r.invite, why });
+      try{ localStorage.removeItem(DECK_ASK_FWD); }catch(e){}
+      shareNativeWatch('');
+      openInAppConfirm(T(`Goedgekeurd! ${fwd.name} ziet de uitnodiging nu op de deckpagina.`, `Allowed! ${fwd.name} now sees the invite on the deck page.`) + W,
+        (yes)=>{ if(yes) shareAppNow(r.invite); }, { ok: T('Ook zelf sturen', 'Send it too'), cancel: T('Klaar', 'Done'), icon: 'share' });
+    } else { try{ localStorage.setItem(SHARE_PEND_LS, String(Date.now())); }catch(e){} }   // try again next minute
+    return;
+  }
+  if(st === 'no'){
+    await deckAskCall(fwd.id, 'ask-set', { rid: fwd.rid, st: 'no', why });
+    try{ localStorage.removeItem(DECK_ASK_FWD); }catch(e){}
+    openInAppConfirm(T(`De maker heeft de aanvraag voor ${fwd.name} afgewezen. ${fwd.name} ziet dat op de deckpagina.`, `The maker turned down the request for ${fwd.name}, who sees it on the deck page.`) + W, ()=>{}, { ok: 'OK', cancel: T('Sluiten', 'Close') });
+  }
+}
+setInterval(()=>{ deckAskPoll(); }, 60000);
+setTimeout(()=>deckAskPoll(true), 20000);
 setInterval(()=>{ sharePeek(); }, 60000);
-document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState === 'visible') setTimeout(sharePeek, 1500); });
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState === 'visible'){ setTimeout(sharePeek, 1500); setTimeout(()=>deckAskPoll(true), 4000); } });
 function openShareRequestSheet(prev){
   const NL = appLang() === 'nl', T = (a, b)=>NL ? a : b;
   let name = ''; try{ name = localStorage.getItem(SHARE_NAME_LS) || ''; }catch(e){}

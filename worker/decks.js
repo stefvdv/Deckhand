@@ -24,6 +24,8 @@ export async function onDeckApi(req, env, path, json, underLimit){
   const db = env.DB;
   if(!db) return json({ ok: false, error: 'store' }, 503);
   const st = kvStore(db, 'deck');
+  const sub = path.split('/')[4] || '';
+  if(sub) return onDeckAsk(req, db, st, path.split('/')[3] || '', sub, json, underLimit);
   if(req.method === 'GET'){
     const id = path.split('/')[3] || '';
     if(!ID_RE.test(id)) return json({ ok: false, error: 'id' }, 400);
@@ -54,6 +56,74 @@ export async function onDeckApi(req, env, path, json, underLimit){
   deck.t = Date.now();
   await st.setJSON(id, { o: owner, d: deck });
   return json({ ok: true, id });
+}
+
+/* 2.86: someone without Deckhand asks the person who shared a deck for an
+   invitation. The deck page sends the ask; the sharer's app sees it, passes
+   it on to the maker (the share gate), and the answer -- with the maker's
+   reason and, on a yes, the invite -- comes back here for the asker.
+   POST /api/deck/<id>/ask      { rid, name, msg }       the asker
+   GET  /api/deck/<id>/ask?rid=                          the asker's status
+   POST /api/deck/<id>/asks     { key }                  the sharer: open asks
+   POST /api/deck/<id>/ask-set  { key, rid, st, why?, invite? }  the sharer */
+const RID_RE = /^[a-f0-9]{24,48}$/;
+const clean = (v, n)=>String(v || '').replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+async function onDeckAsk(req, db, st, id, sub, json, underLimit){
+  if(!ID_RE.test(id)) return json({ ok: false, error: 'id' }, 400);
+  const ak = kvStore(db, 'deckask');
+  const pub = (r)=>({ ok: true, st: r.st, why: r.why || '', invite: r.st === 'ok' ? (r.invite || '') : '' });
+  if(sub === 'ask' && req.method === 'GET'){
+    const rid = new URL(req.url).searchParams.get('rid') || '';
+    const r = RID_RE.test(rid) ? await ak.get('r:' + rid, { type: 'json' }) : null;
+    if(!r || r.id !== id) return json({ ok: false, error: 'none' }, 404);
+    return json(pub(r));
+  }
+  if(req.method !== 'POST') return json({ ok: false }, 405);
+  const text = await req.text();
+  if(!text || text.length > 4000) return json({ ok: false, error: 'size' }, 413);
+  let body; try{ body = JSON.parse(text); }catch(e){ return json({ ok: false, error: 'json' }, 400); }
+  const deck = await st.get(id, { type: 'json' });
+  if(!deck || !deck.d) return json({ ok: false, error: 'gone' }, 404);
+  const listKey = 'd:' + id;
+  const list = ((await ak.get(listKey, { type: 'json' })) || []).filter(x=>x && Date.now() - x.t < 14 * 86400000);
+  if(sub === 'ask'){
+    const rid = String(body.rid || ''), name = clean(body.name, 60), msg = clean(body.msg, 200);
+    if(!RID_RE.test(rid)) return json({ ok: false, error: 'rid' }, 400);
+    const had = await ak.get('r:' + rid, { type: 'json' });
+    if(had) return json(pub(had));
+    if(name.length < 2) return json({ ok: false, error: 'name' }, 400);
+    const ip = req.headers.get('cf-connecting-ip') || '';
+    if(!(await underLimit(db, 'ask|' + await sha(ip), 5)) || !(await underLimit(db, 'ask|' + id, 20))) return json({ ok: false, error: 'limit' }, 429);
+    const r = { id, name, msg, t: Date.now(), st: 'new' };
+    await ak.setJSON('r:' + rid, r);
+    list.push({ rid, t: r.t });
+    await ak.setJSON(listKey, list.slice(-30));
+    return json(pub(r));
+  }
+  // the sharer: proven by the same key that made the deck link
+  const key = String(body.key || '');
+  if(!/^[0-9a-f]{32,64}$/.test(key) || deck.o !== await sha('deck|' + key)) return json({ ok: false, error: 'key' }, 403);
+  if(sub === 'asks'){
+    const out = [];
+    for(const x of list){
+      const r = await ak.get('r:' + x.rid, { type: 'json' });
+      if(r && r.id === id) out.push({ rid: x.rid, name: r.name, msg: r.msg, t: r.t, st: r.st });
+    }
+    return json({ ok: true, asks: out });
+  }
+  if(sub === 'ask-set'){
+    const rid = String(body.rid || '');
+    const r = RID_RE.test(rid) ? await ak.get('r:' + rid, { type: 'json' }) : null;
+    if(!r || r.id !== id) return json({ ok: false, error: 'none' }, 404);
+    const stv = ['fwd', 'no', 'ok'].indexOf(body.st) > -1 ? body.st : null;
+    if(!stv) return json({ ok: false, error: 'st' }, 400);
+    r.st = stv; r.why = clean(body.why, 300);
+    if(stv === 'ok') r.invite = String(body.invite || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+    r.d = Date.now();
+    await ak.setJSON('r:' + rid, r);
+    return json(pub(r));
+  }
+  return json({ ok: false, error: 'action' }, 400);
 }
 
 /* ---------- the public deck page ---------- */
@@ -99,7 +169,8 @@ export function deckPageHtml(d, id, site){
   const row = (c)=>`<li${img(c.img) ? ` data-img="${esc(img(c.img))}"` : ''}><span class="q">${num(c.q) || 1}</span><a class="n" href="https://scryfall.com/search?q=${encodeURIComponent('!"' + c.n + '"')}" target="_blank" rel="noopener">${esc(c.n)}</a>${c.gc ? '<span class="gc" title="Game Changer">GC</span>' : ''}<span class="mc">${sym(c.mc)}</span><span class="p">${eur(c.p)}</span></li>`;
   const groups = (Array.isArray(d.groups) ? d.groups : []).filter(gr=>gr && Array.isArray(gr.cards)).map(gr=>`<section class="grp"><h3>${esc(gr.t)} <span>${gr.cards.reduce((a, c)=>a + (num(c.q) || 1), 0)}</span></h3><ul>${gr.cards.map(row).join('')}</ul></section>`).join('');
   if(!Array.isArray(d.maybe)) d.maybe = [];
-  const maybe = d.maybe.length ? `<section class="grp"><h3>Maybeboard <span>${d.maybe.length}</span></h3><ul>${d.maybe.map(row).join('')}</ul></section>` : '';
+  // 2.86: below the deck, folded shut until opened
+  const maybe = d.maybe.length ? `<details class="box fold"><summary><h2>Maybeboard <span>${d.maybe.reduce((a, c)=>a + (num(c.q) || 1), 0)}</span></h2></summary><ul class="grps mb">${d.maybe.map(row).join('')}</ul></details>` : '';
   const leaders = L.map(c=>`<a class="lead" href="https://scryfall.com/search?q=${encodeURIComponent('!"' + c.n + '"')}" target="_blank" rel="noopener">${img(c.img) ? `<img src="${esc(img(c.img))}" alt="${esc(c.n)}">` : esc(c.n)}</a>`).join('');
   const types = (Array.isArray(st.types) ? st.types : []).map(x=>Array.isArray(x) ? `<span><b>${num(x[1])}</b> ${esc(x[0])}</span>` : '').join('');
   if(g){ g.n = num(g.n); g.w = num(g.w); g.turns = num(g.turns); }
@@ -109,7 +180,7 @@ export function deckPageHtml(d, id, site){
       ${pairs(g.mvp) ? `<p class="sub">MVP: ${pairs(g.mvp)}</p>` : ''}
       ${pairs(g.weak) ? `<p class="sub">${T('Zwakste kaart', 'Weakest card')}: ${pairs(g.weak)}</p>` : ''}
       <ul class="games">${(Array.isArray(g.list) ? g.list : []).map(x=>`<li><span class="res ${x.res === 'W' ? 'w' : 'l'}">${x.res === 'W' ? T('W', 'W') : T('V', 'L')}</span><span class="d">${esc(x.d)}</span><span>${esc(x.by || '')}${num(x.turns) ? ' · ' + T('beurt ', 'turn ') + num(x.turns) : ''}${num(x.pod) ? ' · ' + num(x.pod) + 'p' : ''}</span>${x.note ? `<span class="note">${esc(x.note)}</span>` : ''}</li>`).join('')}</ul></section>` : '';
-  const log = Array.isArray(d.log) && d.log.length ? `<section class="box"><h2>${T('Wijzigingen', 'Changes')}</h2><ul class="log">${d.log.map(e=>`<li><span class="d">${esc(e.d)}</span><span class="a ${esc(e.k)}">${esc(e.a)}</span> ${esc(e.n)}</li>`).join('')}</ul></section>` : '';
+  const log = Array.isArray(d.log) && d.log.length ? `<details class="box fold"><summary><h2>${T('Wijzigingen', 'Changes')} <span>${d.log.length}</span></h2></summary><ul class="log">${d.log.map(e=>`<li><span class="d">${esc(e.d)}</span><span class="a ${esc(e.k)}">${esc(e.a)}</span> ${esc(e.n)}</li>`).join('')}</ul></details>` : '';
   const desc = d.desc ? `<section class="box"><h2>${T('Over dit deck', 'About this deck')}</h2><p class="pre">${esc(d.desc)}</p></section>` : '';
   const primer = d.primer ? `<section class="box"><h2>Primer</h2><p class="pre">${esc(d.primer)}</p></section>` : '';
   const texts = { mox: moxText(d), arch: archText(d), txt: plainText(d) };
@@ -150,6 +221,13 @@ ul{list-style:none;margin:0;padding:0}.grp li{display:flex;gap:8px;align-items:b
 .a{font-weight:700}.a.add{color:var(--w)}.a.rem{color:var(--l)}.a.mov{color:var(--brass)}
 #pv{position:fixed;width:240px;pointer-events:none;border-radius:4.75%/3.5%;box-shadow:0 14px 40px rgba(0,0,0,.6);display:none;z-index:10}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--panel);border:1px solid var(--brass);color:var(--ink);padding:10px 16px;border-radius:10px;display:none}
+details.fold>summary{list-style:none;cursor:pointer}details.fold>summary::-webkit-details-marker{display:none}
+details.fold>summary h2{margin:0;display:flex;align-items:center;gap:8px}details.fold>summary h2::after{content:'\u25B8';color:var(--brass);margin-left:auto;transition:transform .2s}
+details.fold[open]>summary h2::after{transform:rotate(90deg)}details.fold[open]>summary{margin-bottom:10px}h2 span{color:var(--sub);font-family:Inter,sans-serif;font-size:13px;font-weight:400}
+ul.mb li{display:flex;gap:8px;align-items:baseline;padding:3px 0;break-inside:avoid}
+.ask{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin:0 0 18px;color:var(--sub)}.ask b{color:var(--ink)}
+.ask form{display:none;gap:8px;flex-wrap:wrap;margin-top:10px}.ask form.on{display:flex}.ask input{flex:1 1 180px;background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:9px 10px;font:inherit}
+.ask .st{margin-top:8px;color:var(--ink)}.ask .st a{color:var(--brass)}
 footer{color:var(--sub);font-size:12px;text-align:center;margin-top:20px}footer a{color:var(--brass)}
 </style></head><body>
 <header class="hero"><div class="wrap"><div><h1>${esc(d.name)}</h1>
@@ -162,12 +240,15 @@ footer{color:var(--sub);font-size:12px;text-align:center;margin-top:20px}footer 
 <button class="btn" data-copy="txt">${T('Kopieer lijst', 'Copy list')}</button>
 <button class="btn" id="dl">${T('Download .txt', 'Download .txt')}</button>
 </div>
+<div class="ask" id="ask"><span>${T('Nog geen Deckhand? Deckhand is op uitnodiging.', 'No Deckhand yet? Deckhand is by invitation.')}</span> <button class="btn" id="askBtn" style="padding:6px 12px;margin-left:6px">${d.by ? T('Vraag ' + esc(d.by) + ' om een uitnodiging', 'Ask ' + esc(d.by) + ' for an invite') : T('Vraag een uitnodiging', 'Ask for an invite')}</button>
+<form id="askF"><input id="askN" maxlength="60" placeholder="${T('Je naam', 'Your name')}" autocomplete="name"><input id="askM" maxlength="200" placeholder="${T('Bericht (optioneel)', 'Message (optional)')}"><button class="btn main" type="submit">${T('Versturen', 'Send')}</button></form>
+<div class="st" id="askS"></div></div>
 <div class="cols"><aside>${leaders}
 <section class="box"><h2>Stats</h2><div class="kpis">
 <span><b>${num(st.cards)}</b> ${T('kaarten', 'cards')}</span><span><b>${num(st.lands)}</b> lands</span><span><b>${typeof st.avg === 'number' ? st.avg.toFixed(2) : '–'}</b> ${T('gem. MV', 'avg MV')}</span>${num(st.price) ? `<span><b>${eur(num(st.price))}</b></span>` : ''}${num(st.bracket) ? `<span>Bracket <b>~${num(st.bracket)}</b></span>` : ''}<span><b>${num(st.gc)}</b> GC</span></div>
 ${curve.length ? `<div class="curve">${curve.map((n, i)=>`<div><s>${n || ''}</s><i style="height:${Math.round(100 * n / cmax)}%"></i>${i === curve.length - 1 ? i + '+' : i}</div>`).join('')}</div>` : ''}
 ${types ? `<div class="kpis" style="margin-top:10px;font-size:13px">${types}</div>` : ''}</section>
-</aside><main>${desc}<div class="grps">${groups}${maybe}</div>${games}${log}${primer}</main></div>
+</aside><main>${primer}${desc}<div class="grps">${groups}</div>${maybe}${games}${log}</main></div>
 <footer>${T('Gemaakt met', 'Made with')} <a href="${esc(site)}/">Deckhand</a></footer>
 </div><img id="pv" alt=""><div class="toast" id="toast"></div>
 <script>
@@ -175,6 +256,19 @@ var T=${JSON.stringify(texts).replace(/</g, '\\u003c')};
 var tt=document.getElementById('toast');function toast(s){tt.textContent=s;tt.style.display='block';clearTimeout(window._t);window._t=setTimeout(function(){tt.style.display='none'},2200)}
 document.querySelectorAll('[data-copy]').forEach(function(b){b.addEventListener('click',function(){var s=T[b.dataset.copy];(navigator.clipboard?navigator.clipboard.writeText(s):Promise.reject()).then(function(){toast(${JSON.stringify(T('Gekopieerd — plak het in de import van je site.', 'Copied — paste it into your site’s import.'))})},function(){prompt('',s)})})});
 document.getElementById('dl').addEventListener('click',function(){var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([T.txt],{type:'text/plain'}));a.download=${JSON.stringify(String(d.name || 'deck').replace(/[^\w\- ]+/g, '').trim() || 'deck')}+'.txt';a.click()});
+(function(){var ID=${JSON.stringify(id)},K='dh_ask_'+ID,S=document.getElementById('askS'),F=document.getElementById('askF'),B=document.getElementById('askBtn'),who=${JSON.stringify(d.by || T('de deler', 'the sharer'))};
+var M=${JSON.stringify({ new: T('Je vraag ligt bij ', 'Your request is with '), fwd: T(' heeft je vraag doorgestuurd naar de maker van Deckhand. Kom later terug voor het antwoord.', ' passed your request on to the maker of Deckhand. Come back later for the answer.'), ok: T('Goedgekeurd! Je persoonlijke uitnodiging: ', 'Allowed! Your personal invite: '), open: T('Open Deckhand met je uitnodiging', 'Open Deckhand with your invite'), apk: T('Android-app downloaden', 'Download the Android app'), no: T('Je vraag is afgewezen.', 'Your request was turned down.'), why: T('Reden: ', 'Reason: '), err: T('Versturen lukte niet. Probeer het later nog eens.', 'Sending failed. Try again later.'), name: T('Vul je naam in.', 'Fill in your name.') }).replace(/</g, '\\u003c')};
+var site=${JSON.stringify(site)};function rid(){try{return localStorage.getItem(K)}catch(e){return null}}
+function e(t){var x=document.createElement('span');x.textContent=t;return x.innerHTML}
+function show(r){if(!r||!r.ok)return;B.style.display='none';F.classList.remove('on');var h='';
+if(r.st==='new')h=e(M.new+who+'.');else if(r.st==='fwd')h=e(who+M.fwd);
+else if(r.st==='ok'&&r.invite){var c=r.invite;h=e(M.ok)+'<b>'+e(c.slice(0,4)+'-'+c.slice(4))+'</b><br><a href="'+site+'/?invite='+c+'">'+e(M.open)+'</a> · <a href="'+site+'/Deckhand.apk">'+e(M.apk)+'</a>'}
+else if(r.st==='no')h=e(M.no);if(r.why)h+='<br>'+e(M.why+r.why);S.innerHTML=h}
+var r0=rid();if(r0)fetch('/api/deck/'+ID+'/ask?rid='+r0).then(function(x){return x.json()}).then(show,function(){});
+B.addEventListener('click',function(){F.classList.add('on');document.getElementById('askN').focus()});
+F.addEventListener('submit',function(ev){ev.preventDefault();var n=document.getElementById('askN').value.trim();if(n.length<2){toast(M.name);return}
+var r=rid();if(!r){var a=new Uint8Array(16);crypto.getRandomValues(a);r=Array.from(a).map(function(b){return(b<16?'0':'')+b.toString(16)}).join('');try{localStorage.setItem(K,r)}catch(e){}}
+fetch('/api/deck/'+ID+'/ask',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({rid:r,name:n,msg:document.getElementById('askM').value.trim()})}).then(function(x){return x.json()}).then(function(j){if(j&&j.ok)show(j);else toast(M.err)},function(){toast(M.err)})})})();
 var pv=document.getElementById('pv');if(matchMedia('(hover:hover)').matches){document.querySelectorAll('li[data-img]').forEach(function(li){li.addEventListener('mouseenter',function(){pv.src=li.dataset.img;pv.style.display='block'});li.addEventListener('mouseleave',function(){pv.style.display='none'});li.addEventListener('mousemove',function(e){var x=e.clientX+24,y=Math.min(e.clientY-120,innerHeight-350);if(x+250>innerWidth)x=e.clientX-264;pv.style.left=x+'px';pv.style.top=Math.max(8,y)+'px'})})}
 </script></body></html>`;
 }
