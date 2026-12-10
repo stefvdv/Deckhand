@@ -4521,6 +4521,26 @@ html:not(.desk) #cardSheetOverlay.cs-deck .cs-info .csi-chip{border-radius:9px !
 .cs-info .csi-tagfield .tag-chips{max-height:84px;overflow-y:auto;margin:0 0 6px;}
 .cs-info .csi-tagx{flex:none;width:40px;height:40px;border-radius:9px;border:2px solid var(--line);background:none;color:var(--ink-text);font-size:16px;padding:0;margin-bottom:1px;}
 .cs-info .csi-pin{display:flex !important;align-items:center;gap:10px;}
+.cs-info .csi-pin .csi-pin-l{white-space:nowrap;}
+.cs-info .csi-pin .info-i{display:inline-flex !important;align-items:center;justify-content:center;line-height:1 !important;margin:0 0 0 -2px !important;width:20px !important;height:20px !important;min-width:0 !important;padding:0 !important;border:1px solid var(--sub-text) !important;border-radius:50% !important;background:none !important;color:var(--sub-text) !important;font-size:12.5px !important;flex:none;box-shadow:none !important;}
+.mvo-scrim{z-index:200;}
+.mvo-wrap{width:calc(100% - 16px);max-width:440px;display:flex;flex-direction:column;gap:8px;animation:mvoUp 220ms ease-out;margin-bottom:calc(var(--nav-h) + 8px + env(safe-area-inset-bottom));}
+html.desk .mvo-wrap{margin:auto;}
+@keyframes mvoUp{from{transform:translateY(40px);opacity:0;}to{transform:none;opacity:1;}}
+.mvo-wrap > .deckpick.mvo-sheet{width:100% !important;max-width:none;margin:0 !important;border-radius:16px !important;border:1px solid var(--hair-2) !important;padding:14px !important;}
+.mvo-syms{background:var(--ink-2);border:1px solid var(--hair-2);border-radius:14px;padding:6px;}
+.mvo-strip{display:flex;flex-direction:row-reverse;gap:6px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;}
+.mvo-strip::-webkit-scrollbar{display:none;}
+.mvo-sym{flex:none;width:40px;height:40px;display:flex;align-items:center;justify-content:center;background:var(--field);border:1px solid var(--field-line);border-radius:10px;padding:0;cursor:pointer;}
+.mvo-row{display:flex;gap:8px;align-items:center;margin-top:4px;}
+.mvo-inp{flex:1;min-width:0;background:var(--field);border:1.5px solid var(--field-line);border-radius:8px;color:var(--ink-text);padding:10px 12px;font-size:16px;font-family:'JetBrains Mono',ui-monospace,monospace;}
+.mvo-inp.mvo-bad{border-color:var(--danger);}
+.mvo-symbtn{flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center;background:var(--field);border:1.5px solid var(--field-line);border-radius:8px;padding:0;cursor:pointer;}
+.mvo-mv{font-size:13px;color:var(--sub-text);margin:8px 2px 2px;}
+.mvo-mv b{color:var(--brass);}
+.mvo-btns{display:flex;gap:8px;margin-top:12px;}
+.mvo-btns > button{flex:1;margin:0 !important;min-width:0;}
+.mvo-btns > .ghost-btn[disabled]{opacity:0.45;cursor:default;}
 /* the pinned box fills the room under the card: its tags on top, the field at its foot */
 #csTagBox.cs-tagpin{display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box;flex:0 0 auto !important;}
 #csTagBox.cs-tagpin > .tag-editor{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;}
@@ -7294,7 +7314,164 @@ function toast(msg){
   const hold = Math.min(6500, 1700 + Math.max(0, String(msg).length - 40) * 30);
   clearTimeout(toast._h); toast._h = setTimeout(()=>t.classList.remove('show'), hold);
 }
-function getDeck(id){ const d = state.decksIndex.find(d=>d.id===id) || null; if(d && !d.maybeboard) d.maybeboard = []; return d; }
+function getDeck(id){ const d = state.decksIndex.find(d=>d.id===id) || null; if(d && !d.maybeboard) d.maybeboard = []; if(d && d.mvo) applyMvo(d); return d; }
+/* 2.71: a deck's own mana cost for a card (like Moxfield's custom mana
+   value). d.mvo = { name: { mc: '{0}', o: { mc, cmc } } }: every copy of that
+   card in this deck and its maybeboard reads the new cost and mana value,
+   so it sorts, curves and averages by it -- in this deck only. o keeps the
+   card's own cost for Restore. */
+function mvoCmc(cost){
+  let n = 0;
+  (String(cost || '').match(/\{[^}]+\}/g) || []).forEach(t=>{
+    const k = t.slice(1, -1).toUpperCase();
+    if(/^\d+$/.test(k)) n += +k;
+    else if(/^[XYZ]$/.test(k)) n += 0;
+    else if(k === '\u00BD' || /^H[WUBRG]$/.test(k)) n += 0.5;
+    else if(/^2\//.test(k)) n += 2;
+    else n += 1;
+  });
+  return n;
+}
+function mvoNorm(raw){
+  let t = String(raw || '').replace(/\s+/g, '').toUpperCase();
+  if(!t) return '{0}';
+  let toks;
+  if(t.includes('{')){
+    if(!/^(\{[^{}]+\})+$/.test(t)) return null;
+    toks = t.match(/\{[^}]+\}/g).map(x=>x.slice(1, -1));
+  } else {
+    if(!/^(\d+|[WUBRGCXYZS])+$/.test(t)) return null;
+    toks = t.match(/\d+|[WUBRGCXYZS]/g);
+  }
+  const ok = (k)=>/^(\d{1,2}|[WUBRGCXYZS]|\u00BD|H[WUBRG]|[WUBRG2C]\/[WUBRGP]|[WUBRG]\/[WUBRG]\/P)$/.test(k);
+  if(!toks.every(ok)) return null;
+  return toks.map(k=>'{' + k + '}').join('');
+}
+function applyMvo(d){
+  const m = d && d.mvo; if(!m) return;
+  const one = (c)=>{
+    const o = c && m[c.name]; if(!o) return;
+    if(c.mana_cost !== o.mc) c.mana_cost = o.mc;
+    const v = mvoCmc(o.mc); if(c.cmc !== v) c.cmc = v;
+  };
+  (d.cards || []).forEach(one); (d.maybeboard || []).forEach(one);
+}
+function mvoRestore(d, name){
+  const o = d && d.mvo && d.mvo[name]; if(!o) return;
+  const put = (c)=>{
+    if(!c || c.name !== name) return;
+    if(o.o.mc == null) delete c.mana_cost; else c.mana_cost = o.o.mc;
+    c.cmc = o.o.cmc;
+  };
+  (d.cards || []).forEach(put); (d.maybeboard || []).forEach(put);
+  delete d.mvo[name];
+  if(!Object.keys(d.mvo).length) delete d.mvo;
+}
+/* every mana symbol of the game, most used first */
+function mvoSymbols(){
+  const C = ['W','U','B','R','G'], H = ['W/U','U/B','B/R','R/G','G/W','W/B','U/R','B/G','R/W','G/U'];
+  const out = C.concat(['C']);
+  for(let i = 0; i <= 16; i++) out.push(String(i));
+  out.push('X','Y','Z','S');
+  H.forEach(x=>out.push(x));
+  C.forEach(x=>out.push('2/' + x));
+  C.forEach(x=>out.push(x + '/P'));
+  H.forEach(x=>out.push(x + '/P'));
+  C.forEach(x=>out.push('C/' + x));
+  out.push('20', '\u00BD');
+  C.forEach(x=>out.push('H' + x));
+  return out;
+}
+function mvoSymSvg(k, px){
+  if(/^[WUBRGC]$/.test(k)) return manaIconSvg(k, px);
+  const p = k.split('/');
+  if(p.length >= 2) return manaHybridSvg(p[0], p[1], px);
+  return manaGenericSvg(k, px);
+}
+/* the Change mana cost tab: slides up over the foot of the card page; the
+   symbol bar opens above it and scrolls from right to left */
+function openMvoSheet(d, card, el){
+  if(!d || !card) return;
+  document.getElementById('mvoScrim')?.remove();
+  const nl = appLang() === 'nl', name = card.name;
+  const cur = d.mvo && d.mvo[name];
+  const own = cur ? (cur.o.mc || rawManaCost(Object.assign({}, card, { mana_cost: undefined }))) : rawManaCost(card);
+  const ownMv = cur ? cur.o.cmc : (card.cmc || 0);
+  const sc = document.createElement('div');
+  sc.className = 'deckpick-scrim mvo-scrim'; sc.id = 'mvoScrim';
+  sc.innerHTML = `<div class="mvo-wrap">
+      <div class="mvo-syms" hidden><div class="mvo-strip">${mvoSymbols().map(k=>`<button type="button" class="mvo-sym" data-k="${escapeHtml(k)}" title="{${escapeHtml(k)}}" aria-label="{${escapeHtml(k)}}">${mvoSymSvg(k, 28)}</button>`).join('')}</div></div>
+      <div class="deckpick mvo-sheet">
+        <h4>${nl ? 'Mana cost aanpassen' : 'Change mana cost'}</h4>
+        <div class="dp-sub">${escapeHtml(name)} \u00B7 ${nl ? 'alleen in dit deck' : 'this deck only'}</div>
+        <div class="mvo-row"><input type="text" id="mvoInp" class="mvo-inp" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${escapeHtml(cur ? cur.mc : own)}"><button type="button" class="mvo-symbtn" id="mvoSymBtn" aria-label="${nl ? 'Mana-symbolen' : 'Mana symbols'}" title="${nl ? 'Mana-symbolen' : 'Mana symbols'}">${manaIconSvg('U', 22)}</button></div>
+        <div class="mvo-mv" id="mvoMv"></div>
+        <div class="mvo-btns"><button type="button" class="primary-btn" id="mvoSave">${nl ? 'Opslaan' : 'Save'}</button><button type="button" class="dp-cancel" id="mvoCancel">${trS('Cancel')}</button><button type="button" class="ghost-btn" id="mvoReset"${cur ? '' : ' disabled'}>${nl ? 'Herstel' : 'Restore'}</button></div>
+      </div>
+    </div>`;
+  document.body.appendChild(sc);
+  const wrap = sc.querySelector('.mvo-wrap'), inp = sc.querySelector('#mvoInp'), mvEl = sc.querySelector('#mvoMv');
+  const syms = sc.querySelector('.mvo-syms'), strip = sc.querySelector('.mvo-strip');
+  // the tab's foot sits on the card page's bar (+ / - / ...), like a drawer
+  try{
+    const bar = el && el.querySelector('.cs-info');
+    if(bar && !isDesk()){ const top = bar.getBoundingClientRect().top; if(top > 120) wrap.style.marginBottom = Math.max(0, window.innerHeight - top + 6) + 'px'; }
+  }catch(e){}
+  const paintMv = ()=>{
+    const n = mvoNorm(inp.value);
+    inp.classList.toggle('mvo-bad', n == null);
+    mvEl.innerHTML = n == null
+      ? (nl ? 'Gebruik symbolen zoals {3}{R}{R}' : 'Use symbols like {3}{R}{R}')
+      : `${nl ? 'Mana value' : 'Mana value'} <b>${mvoCmc(n)}</b>${mvoCmc(n) !== ownMv ? ` <span class="mvo-was">(${nl ? 'origineel' : 'original'} ${ownMv})</span>` : ''}`;
+  };
+  paintMv();
+  inp.addEventListener('input', paintMv);
+  inp.addEventListener('keydown', (e)=>{ if(e.key === 'Enter'){ e.preventDefault(); sc.querySelector('#mvoSave').click(); } });
+  let closed = false;
+  const close = ()=>{ if(closed) return; closed = true; if(state._localCsClose === close) state._localCsClose = null; sc.remove(); };
+  state._localCsClose = close;
+  sc.addEventListener('click', (e)=>{ if(e.target === sc) close(); });
+  sc.querySelector('#mvoCancel').addEventListener('click', close);
+  sc.querySelector('#mvoSymBtn').addEventListener('click', ()=>{
+    syms.hidden = !syms.hidden;
+    if(!syms.hidden) requestAnimationFrame(()=>{ strip.scrollLeft = 0; });   // row-reverse: 0 is the right end
+  });
+  // a symbol goes in where the cursor is (at the end when it isn't there)
+  strip.querySelectorAll('.mvo-sym').forEach(b=>{
+    b.addEventListener('pointerdown', (e)=>e.preventDefault());
+    b.addEventListener('click', ()=>{
+      const t = '{' + b.dataset.k + '}', v = inp.value;
+      const focused = document.activeElement === inp;
+      const a = focused ? inp.selectionStart : v.length, z = focused ? inp.selectionEnd : v.length;
+      inp.value = v.slice(0, a) + t + v.slice(z);
+      if(focused){ try{ inp.setSelectionRange(a + t.length, a + t.length); }catch(e){} }
+      paintMv();
+    });
+  });
+  const done = (msg)=>{
+    close();
+    try{ d.updatedAt = Date.now(); scheduleSave(d); }catch(e){}
+    try{ render(); }catch(e){}
+    if(msg) toast(msg);
+  };
+  sc.querySelector('#mvoSave').addEventListener('click', ()=>{
+    const n = mvoNorm(inp.value);
+    if(n == null){ inp.focus(); paintMv(); return; }
+    if(n === own){ if(cur){ mvoRestore(d, name); done(nl ? 'Originele mana cost terug' : 'Original mana cost back'); } else close(); return; }
+    if(!d.mvo) d.mvo = {};
+    if(!d.mvo[name]){
+      const c0 = (d.cards || []).concat(d.maybeboard || []).find(c=>c && c.name === name) || card;
+      d.mvo[name] = { mc: n, o: { mc: c0.mana_cost == null ? null : c0.mana_cost, cmc: c0.cmc || 0 } };
+    } else d.mvo[name].mc = n;
+    applyMvo(d);
+    done((nl ? 'Mana value nu ' : 'Mana value now ') + mvoCmc(n));
+  });
+  sc.querySelector('#mvoReset').addEventListener('click', ()=>{
+    if(!cur) return;
+    mvoRestore(d, name);
+    done(nl ? 'Originele mana cost terug' : 'Original mana cost back');
+  });
+}
 
 /* ---- deck construction history ----
    Every add / removal / board move / Admiral change is logged on the deck
@@ -9514,13 +9691,17 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.70';
+const APP_VERSION = '2.71';
 const CHANGELOG_NOTES = {
   en: [
-    "Android: notice when share is decided"
+    "Change a card's mana cost per deck",
+    "Card menu in a new order",
+    "Pin tags explains itself"
   ],
   nl: [
-    "Android: melding als delen beslist is"
+    "Mana cost aanpassen per deck",
+    "Kaartmenu in nieuwe volgorde",
+    "Uitleg bij Tags vastzetten"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -9530,6 +9711,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-10';
 const CHANGELOG_HISTORY = [
+  { v: '2.70', d: '2026-12-10',
+    en: ["Android: notice when share is decided"],
+    nl: ["Android: melding als delen beslist is"] },
   { v: '2.69', d: '2026-12-10',
     en: ["Deckhand is now by invitation", "Shares carry a personal invite", "Hear when your share is decided"],
     nl: ["Deckhand is nu op uitnodiging", "Delen geeft een persoonlijke uitnodiging", "Bericht als je deelverzoek beslist is"] },
@@ -11904,7 +12088,7 @@ document.addEventListener('click', (e)=>{
     closeNameSuggest();
   }
   if(state._localCsClose){
-    const inside = e.target.closest && (e.target.closest('.cselect') || e.target.closest('#tradeBarHost') || e.target.closest('.tag-add-row'));
+    const inside = e.target.closest && (e.target.closest('.cselect') || e.target.closest('#tradeBarHost') || e.target.closest('.tag-add-row') || e.target.closest('#mvoScrim'));   // 2.71: the mana cost tab handles its own taps
     if(!inside){
       e.preventDefault();
       e.stopPropagation();
@@ -20224,7 +20408,7 @@ function costPipsHtml(card){
     const k = t.slice(1, -1).toUpperCase();
     if(/^[WUBRGC]$/.test(k)) return manaIconSvg(k, 16);
     const parts = k.split('/');
-    if(parts.length === 2) return manaHybridSvg(parts[0], parts[1], 16);
+    if(parts.length >= 2) return manaHybridSvg(parts[0], parts[1], 16);
     return manaGenericSvg(k, 16);
   }).join('');
 }
@@ -23889,10 +24073,28 @@ function csInfoPanel(el, cfg){
   if(d && (loc === 'main' || loc === 'maybe') && el.id === 'cardSheetOverlay'){
     const pin = document.createElement('label');
     pin.className = 'ghost-btn csi-item csi-pin';
-    pin.innerHTML = `<span class="ib">${ICONS.tag}</span><span class="csi-pin-l">${nl ? 'Tags vastzetten' : 'Pin tags'}</span><span class="toggle-switch"><input type="checkbox" id="csTagPin" ${state._csTagPin ? 'checked' : ''}><span class="track"></span><span class="knob"></span></span>`;
+    pin.innerHTML = `<span class="ib">${ICONS.tag}</span><span class="csi-pin-l">${nl ? 'Tags vastzetten' : 'Pin tags'}</span>${infoBtnHtml(nl ? 'Tags vastzetten: het tagvak blijft open terwijl je door de kaarten van dit deck swipet, zodat je snel achter elkaar kunt taggen.' : 'Pin tags: the tag box stays open while you swipe through this deck\'s cards, so you can tag one card after another.')}<span class="toggle-switch"><input type="checkbox" id="csTagPin" ${state._csTagPin ? 'checked' : ''}><span class="track"></span><span class="knob"></span></span>`;
     menu.appendChild(pin);
     pin.querySelector('#csTagPin').addEventListener('change', (e)=>{ menu.hidden = true; csTagPinSet(el, d, card, e.target.checked); });
+    pin.querySelector('.info-i').addEventListener('click', (e)=>{ e.preventDefault(); });
   }
+  // 2.71: this deck's own mana cost for the card
+  let mvoB = null;
+  if(d && (loc === 'main' || loc === 'maybe')){
+    mvoB = document.createElement('button');
+    mvoB.type = 'button'; mvoB.className = 'ghost-btn csi-item'; mvoB.id = 'csManaCost';
+    mvoB.innerHTML = `<span class="ib">${manaGenericSvg('#', 18)}</span>${nl ? 'Mana cost aanpassen' : 'Change mana cost'}`;
+    mvoB.addEventListener('click', ()=>{ openMvoSheet(d, card, el); });
+    menu.appendChild(mvoB);
+  }
+  // top to bottom: Pin tags, Price alert, Share, (the rest), Change mana cost, Change printing
+  { const items = Array.from(menu.children);
+    const pinI = items.find(x=>x.classList.contains('csi-pin'));
+    const shareI = items.find(x=>/Share$/.test(x.id || ''));
+    const printI = items.find(x=>/Print/.test(x.id || ''));
+    const firsts = [pinI, pw, shareI].filter(Boolean), lasts = [mvoB, printI].filter(Boolean);
+    const mid = items.filter(x=>!firsts.includes(x) && !lasts.includes(x));
+    firsts.concat(mid, lasts).forEach(x=>menu.appendChild(x)); }
   menu.querySelectorAll('.csi-item:not(.csi-pin)').forEach(b=>b.addEventListener('click', ()=>{ menu.hidden = true; }));
   // hidden real buttons for + and − (clicked on behalf of the stepper)
   const keep = document.createElement('div'); keep.hidden = true;
