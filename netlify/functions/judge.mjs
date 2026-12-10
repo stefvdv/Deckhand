@@ -6,10 +6,9 @@
    free AI service to answer from THAT material only, and returns
      { ok, answer, reasoning, cites: ["603.2", ...], confident, provider, cached }.
 
-   2.59: Claude Sonnet first (ANTHROPIC_API_KEY, paid per question, a few
-   cents), then the free ones as reserve: Google Gemini (GEMINI_API_KEY),
-   Groq (GROQ_API_KEY), Cerebras (CEREBRAS_API_KEY) -- each only when its key
-   is set. When all of them fail the app falls back to its own rule search.
+   2.68: Claude Sonnet only (ANTHROPIC_API_KEY, paid per question, a few
+   cents); the free reserves (Gemini, Groq, Cerebras) are gone. When Claude
+   fails the app falls back to its own rule search.
 
    Guards, because a public endpoint is a free AI for anyone who finds it:
    - size limits on everything that comes in;
@@ -22,14 +21,7 @@ import crypto from 'node:crypto';
 
 const MAX_Q = 500, MAX_CARDS = 5, MAX_RULES = 40, MAX_RULE_CHARS = 18000, MAX_CARD_CHARS = 2500;
 
-const GROQ_MODELS = ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile'];
-// 1.16: Google Gemini first (GEMINI_API_KEY, free in Google AI Studio). Its
-// own models in turn; GEMINI_MODEL (comma-separated) overrides the list.
-export const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
-const GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-2.5-flash'];
-const listOf = (v)=>String(v || '').split(',').map(x=>x.trim()).filter(Boolean);
-const CEREBRAS_MODELS = ['gpt-oss-120b', 'llama-3.3-70b'];
-// 2.59: Claude first. CLAUDE_MODEL overrides the model, CLAUDE_EFFORT the depth.
+// CLAUDE_MODEL overrides the model, CLAUDE_EFFORT the depth.
 const CLAUDE_MODEL = 'claude-sonnet-5-5';
 const REPLY_SCHEMA = {
   type: 'object',
@@ -131,34 +123,7 @@ export function parseReply(text){
   return { answer: o.answer.trim().slice(0, 600), reasoning: String(o.reasoning || '').trim().slice(0, 2000), cites, confident: o.confident !== false };
 }
 
-async function chat(fetchImpl, url, key, model, sys, user, jsonMode = true){
-  const gem = /^gemini/.test(model);
-  // Gemini thinks before it answers and counts that in max_tokens: more room
-  const req = { model, temperature: 0.1, max_tokens: gem ? 6000 : 1200,
-    messages: [{ role: 'system', content: sys }, { role: 'user', content: user }] };
-  if(jsonMode){
-    req.response_format = { type: 'json_object' };
-    if(gem) req.reasoning_effort = 'medium';
-  }
-  // one slow model must not eat the whole wait: give up on it after 28 s
-  const ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-  const tm = ctl ? setTimeout(()=>{ try{ ctl.abort(); }catch(e){} }, 28000) : null;
-  let res;
-  try{
-    res = await fetchImpl(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key },
-      body: JSON.stringify(req), signal: ctl ? ctl.signal : undefined
-    });
-  }finally{ if(tm) clearTimeout(tm); }
-  // a model that does not do JSON mode: once more without it (the prompt asks for JSON anyway)
-  if(res.status === 400 && jsonMode) return chat(fetchImpl, url, key, model, sys, user, false);
-  if(!res.ok){ const e = new Error('http ' + res.status); e.status = res.status; throw e; }
-  const j = await res.json();
-  return j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content || '';
-}
-
-/* Each provider, each model in turn, until one answers in shape. */
+/* Claude answers, in shape, or the error says why not. */
 export async function askProviders(env, fetchImpl, sys, user, mkClaude = claudeClient){
   let last = 'down';
   if(env.ANTHROPIC_API_KEY){
@@ -173,24 +138,7 @@ export async function askProviders(env, fetchImpl, sys, user, mkClaude = claudeC
       try{ console.log('judge: claude failed', e && (e.status || ''), e && e.message); }catch(e2){}
     }
   }
-  const lanes = [];
-  if(env.GEMINI_API_KEY) lanes.push({ name: 'gemini', url: GEMINI_URL, key: env.GEMINI_API_KEY, models: env.GEMINI_MODEL ? listOf(env.GEMINI_MODEL) : GEMINI_MODELS });
-  if(env.GROQ_API_KEY) lanes.push({ name: 'groq', url: 'https://api.groq.com/openai/v1/chat/completions', key: env.GROQ_API_KEY, models: env.GROQ_MODEL ? [env.GROQ_MODEL] : GROQ_MODELS });
-  if(env.CEREBRAS_API_KEY) lanes.push({ name: 'cerebras', url: 'https://api.cerebras.ai/v1/chat/completions', key: env.CEREBRAS_API_KEY, models: env.CEREBRAS_MODEL ? [env.CEREBRAS_MODEL] : CEREBRAS_MODELS });
-  if(!lanes.length) return { error: env.ANTHROPIC_API_KEY ? last : 'nokey' };
-  for(const ln of lanes) for(const m of ln.models){
-    try{
-      const out = parseReply(await chat(fetchImpl, ln.url, ln.key, m, sys, user));
-      if(out) return Object.assign(out, { provider: ln.name, model: m });
-      last = 'shape';
-    }catch(e){
-      last = e && e.status === 429 ? 'quota' : 'down';
-      try{ console.log('judge:', ln.name, m, 'failed', e && (e.status || ''), e && e.message); }catch(e2){}
-      // Groq's 429 holds for all its models today: next provider. Gemini
-      // counts per model, so its next model still has room.
-      if(e && e.status === 429 && ln.name !== 'gemini') break;
-    }
-  }
+  if(!env.ANTHROPIC_API_KEY) return { error: 'nokey' };
   return { error: last };
 }
 
