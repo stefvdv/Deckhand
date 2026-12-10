@@ -3,6 +3,7 @@
    straight from dist/. This code only answers what needs a server, at the
    SAME addresses the app already uses on Netlify:
      /.netlify/functions/judge | share-gate | sync | news | push-subscribe
+     /.netlify/functions/move  (2.67: the one-time move from the old address)
      POST /  (feedback and share requests, Netlify's form format) -> a mail
      the data files (oracle-slim.jsonl.gz, ...) -> from GitHub's data branch
    Storage: D1 (binding DB). Keys: Cloudflare secrets (see wrangler.jsonc). */
@@ -54,6 +55,46 @@ async function onForm(req, env){
   return new Response('unknown form', { status: 400 });
 }
 
+/* The move (2.67): the app on the old Netlify address sends all of a
+   device's data here once and gets a one-time code; the app on this address
+   collects it with that code (and the parcel is gone). Pieces of 600k
+   characters keep every row well under D1's size limit. */
+const OLD_SITE = 'https://deckhandcompanion.netlify.app';
+const MOVE_PIECE = 600000, MOVE_MAX = 40_000_000, MOVE_KEEP = 3 * 86400000;
+async function onMove(req, env){
+  const db = env.DB;
+  if(!db) return json({ ok: false, error: 'store' }, 503);
+  const st = kvStore(db, 'move');
+  if(req.method === 'POST'){
+    const origin = req.headers.get('origin') || '';
+    if(origin && origin !== OLD_SITE && origin !== new URL(req.url).origin) return json({ ok: false, error: 'origin' }, 403);
+    const ip = req.headers.get('cf-connecting-ip') || '';
+    if(!(await underLimit(db, 'mv|' + await sha(ip), 30)) || !(await underLimit(db, 'mv|all', 3000))) return json({ ok: false, error: 'limit' }, 429);
+    const text = await req.text();
+    if(!text || text.length > MOVE_MAX || text[0] !== '{') return json({ ok: false, error: 'size' }, 413);
+    await st.get('-');                                   // makes the tables on a first call
+    await db.prepare("DELETE FROM kv WHERE ns = 'move' AND t < ?").bind(Date.now() - MOVE_KEEP).run();
+    const b = new Uint8Array(16); crypto.getRandomValues(b);
+    const code = Array.from(b).map(x=>x.toString(16).padStart(2, '0')).join('');
+    const n = Math.ceil(text.length / MOVE_PIECE), now = Date.now(), ins = [];
+    for(let i = 0; i < n; i++) ins.push(db.prepare('INSERT INTO kv (ns, k, v, t) VALUES (?, ?, ?, ?)').bind('move', code + ':' + i, text.slice(i * MOVE_PIECE, (i + 1) * MOVE_PIECE), now));
+    ins.push(db.prepare('INSERT INTO kv (ns, k, v, t) VALUES (?, ?, ?, ?)').bind('move', code, JSON.stringify({ n, len: text.length }), now));
+    for(let i = 0; i < ins.length; i += 20) await db.batch(ins.slice(i, i + 20));
+    return json({ ok: true, code });
+  }
+  if(req.method === 'GET'){
+    const code = String(new URL(req.url).searchParams.get('c') || '').toLowerCase();
+    if(!/^[0-9a-f]{32}$/.test(code)) return json({ ok: false, error: 'code' }, 400);
+    const meta = await st.get(code, { type: 'json' });
+    if(!meta || !(meta.n > 0)) return json({ ok: false, error: 'gone' }, 404);
+    const parts = [];
+    for(let i = 0; i < meta.n; i++){ const p = await st.get(code + ':' + i); if(p == null) return json({ ok: false, error: 'gone' }, 404); parts.push(p); }
+    await db.prepare("DELETE FROM kv WHERE ns = 'move' AND (k = ? OR k LIKE ?)").bind(code, code + ':%').run();
+    return new Response(parts.join(''), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+  }
+  return json({ ok: false }, 405);
+}
+
 async function onData(name, req){
   const r = await fetch('https://raw.githubusercontent.com/stefvdv/Deckhand/data/' + name, { cf: { cacheTtl: 300 } });
   const h = new Headers(r.headers);
@@ -101,6 +142,7 @@ export default {
         const r = await newsFn.handler();
         return new Response(r.body, { status: r.statusCode || 200, headers: Object.assign({}, r.headers || {}, CORS) });
       }
+      if(path === '/.netlify/functions/move') return onMove(req, env);
       if(path === '/.netlify/functions/push-subscribe'){
         // Web push is not on the Cloudflare side (yet): the Android app checks for itself.
         return json({ ok: false, error: 'off' }, 501);
