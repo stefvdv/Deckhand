@@ -4122,6 +4122,11 @@ button.win-banner.pro-winb{pointer-events:auto;border:none;cursor:pointer;font-f
 .pro-mode-b b{font-family:'Cinzel',serif;font-size:18px;color:var(--brass);}
 .pro-mode-b span{font-size:13px;color:var(--sub-text);line-height:1.4;}
 .pro-pick-in, .pro-pick-link{display:flex;gap:8px;flex:none;}
+.deckpick-scrim > .deckpick.br-sheet.pro-turn{position:fixed !important;left:50% !important;top:50% !important;margin:0 !important;border-radius:16px !important;border:1px solid var(--hair-2) !important;width:min(560px, calc(100vw - 16px)) !important;max-width:none !important;max-height:min(84vh, 760px) !important;padding-bottom:16px !important;}
+.deckpick-scrim > .deckpick.br-sheet.pro-turn.sw{width:min(560px, calc(100vh - 16px)) !important;max-height:min(calc(100vw - 16px), 760px) !important;}
+.pro-pick-dq{display:flex;flex:none;}
+.pro-pick-dq input{flex:1;min-width:0;background:var(--field);border:1.5px solid var(--field-line);color:var(--ink-text);border-radius:10px;padding:9px 12px;font-size:15px;}
+.pro-deck em{font-style:normal;font-size:11px;color:var(--brass);}
 .pro-pick-in input, .pro-pick-link input{flex:1;min-width:0;background:var(--field);border:1.5px solid var(--field-line);color:var(--ink-text);border-radius:10px;padding:11px 12px;font-size:16px;}
 .pro-pick-in .ghost-btn, .pro-pick-link .ghost-btn{flex:none;margin:0;}
 .pro-pick-in .primary-btn{flex:none;width:auto;margin:0;padding:0 22px;}
@@ -10223,29 +10228,19 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '3.4';
+const APP_VERSION = '3.5';
 const CHANGELOG_NOTES = {
   en: [
-    "Edge counters no longer cut off",
-    "Mana and energy: hold to add",
-    "Storm and XP: hold resets to 0",
-    "XP and energy swapped places",
-    "Menu counters only switch on/off",
-    "Name stays put when the menu opens",
-    "Same players: pick decks again",
-    "Restore list: newest on top",
-    "Middle button looks the same everywhere"
+    "Pick sheets turn to the player",
+    "Decks: most played first",
+    "Search your decks by name or cmdr",
+    "Searched commander counts as a deck"
   ],
   nl: [
-    "Tellers aan de rand vallen niet meer af",
-    "Mana en energy: vasthouden telt op",
-    "Storm en XP: vasthouden zet op 0",
-    "XP en energy van plaats gewisseld",
-    "Menutellers alleen aan/uit zetten",
-    "Naam blijft staan bij open menu",
-    "Zelfde spelers: decks opnieuw kiezen",
-    "Herstellen: nieuwste bovenaan",
-    "Middenknop overal dezelfde stijl"
+    "Keuzevensters draaien naar speler",
+    "Decks: meest gespeeld eerst",
+    "Zoek in decks op naam of commander",
+    "Gezochte commander telt als deck"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -10255,6 +10250,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-13';
 const CHANGELOG_HISTORY = [
+  { v: '3.4', d: '2026-12-13',
+    en: ["Edge counters no longer cut off", "Mana and energy: hold to add", "Storm and XP: hold resets to 0", "XP and energy swapped places", "Menu counters only switch on/off", "Name stays put when the menu opens", "Same players: pick decks again", "Restore list: newest on top", "Middle button looks the same everywhere"],
+    nl: ["Tellers aan de rand vallen niet meer af", "Mana en energy: vasthouden telt op", "Storm en XP: vasthouden zet op 0", "XP en energy van plaats gewisseld", "Menutellers alleen aan/uit zetten", "Naam blijft staan bij open menu", "Zelfde spelers: decks opnieuw kiezen", "Herstellen: nieuwste bovenaan", "Middenknop overal dezelfde stijl"] },
   { v: '3.3', d: '2026-12-13',
     en: ["Drain and Extort buttons fit again", "Restart: same players or new ones"],
     nl: ["Drain en Extort passen weer", "Opnieuw: zelfde spelers of nieuwe"] },
@@ -42904,10 +42902,23 @@ function proNameAddCmdr(n, info){
   let x = a.find(y=>proNameKey(y.n) === k);
   if(!x){ x = { n: String(n).trim().slice(0, 24), c: [] }; a.unshift(x); }
   const same = (c)=>c.n === info.n && (c.deckId || '') === (info.deckId || '') && (c.deck || '') === (info.deck || '');
-  const keep = { n: info.n, n2: info.n2 || undefined, art: info.art || '', deck: info.deck || '', deckId: info.deckId || '', src: info.src || '', url: info.url || '', cards: info.cards || undefined, t: Date.now() };
-  x.c = [keep].concat((x.c || []).filter(c=>!same(c))).slice(0, 12);
+  const prev = (x.c || []).find(c=>same(c));
+  const keep = { n: info.n, n2: info.n2 || undefined, art: info.art || '', deck: info.deck || '', deckId: info.deckId || '', src: info.src || '', url: info.url || '', cards: info.cards || undefined, t: Date.now(), k: ((prev && prev.k) || (prev ? 1 : 0)) + 1 };
+  x.c = [keep].concat((x.c || []).filter(c=>!same(c))).slice(0, 40);
   x.t = Date.now();
   proNamesSave(a);
+}
+/* 3.5: a sheet opened from a tile turns to that player, like the tile */
+function proSheetTurn(m, idx){
+  const ps = ensureLifePlayers();
+  if(!m || !ps[idx]) return;
+  const rot = ((lifeSeatRot(idx, ps.length) % 360) + 360) % 360;
+  if(!rot) return;
+  const sh = m.querySelector('.deckpick');
+  if(!sh) return;
+  sh.classList.add('pro-turn');
+  if(rot % 180) sh.classList.add('sw');
+  sh.style.setProperty('transform', `translate(-50%, -50%) rotate(${rot}deg)`, 'important');
 }
 /* 3.1: a dialog opened from a life-counter sheet rises above it */
 function proOnTop(id){ const e = document.getElementById(id); if(e) e.style.zIndex = 9600; }
@@ -42988,6 +42999,7 @@ function proWhoPicker(i){
   paint();
   m.addEventListener('click', (e)=>{ if(e.target === m) close(); });
   brSheetOpen(m, 'proWhoSheet');
+  proSheetTurn(m, i);
 }
 /* 2.96: asked once -- your own name (optional), also used to sign decks */
 function maybeAskMyName(){
@@ -43778,19 +43790,48 @@ function openProCmdrPicker(i){
   m.className = 'deckpick-scrim'; m.id = 'proPickSheet'; m.style.zIndex = 9000;
   const taken = new Set(ps.filter((q, j)=>j !== i && q.cmdr && q.cmdr.deckId).map(q=>q.cmdr.deckId));
   const decks = proSeatIsOther(p) ? [] : proOwnDecks();   // 3.1: someone else plays their own decks
-  // bottom-up: the search field is first, at the foot; results stack above it
+  // 3.5: one list of this player's decks -- the ones they played before (a
+  // searched commander or a loaded link counts as a deck too) and, for the
+  // owner, their own decks -- most picked first
+  const W = p.who ? proNameGet(p.who) : null;
+  const past = W && W.c ? W.c.filter(c=>!c.deckId || getDeck(c.deckId)) : [];
+  const items = past.map(c=>({ c, d: c.deckId ? getDeck(c.deckId) : null, k: c.k || 1, t: c.t || 0 }));
+  decks.forEach(d=>{ if(!items.some(x=>x.d && x.d.id === d.id)) items.push({ c: null, d, k: 0, t: 0 }); });
+  items.sort((x, y)=>(y.k - x.k) || (y.t - x.t) || String(x.d ? x.d.name : x.c.deck || x.c.n).localeCompare(String(y.d ? y.d.name : y.c.deck || y.c.n)));
+  const itemTitle = (x)=>x.d ? x.d.name : (x.c.deck || proCmdrName(x.c));
+  const itemSub = (x)=>x.d ? (x.d.admiral ? proCmdrName({ n: x.d.admiral.name, n2: x.d.partner ? x.d.partner.name : undefined }) : '') : (x.c.deck ? proCmdrName(x.c) : 'Commander');
+  const itemArt = (x)=>x.d ? proDeckArt(x.d) : x.c.art;
+  const itemHay = (x)=>[itemTitle(x), itemSub(x), x.c ? x.c.n : '', x.c && x.c.n2 ? x.c.n2 : ''].join(' ').toLowerCase();
+  // bottom-up: the commander search is first, at the foot; results stack above it
   m.innerHTML = `<div class="deckpick br-sheet pro-pick">
-    <div class="pro-pick-in"><input id="proPickQ" type="search" autocomplete="off" placeholder="${nl ? 'Zoek een ' + w + '…' : 'Search a ' + w + '…'}"><button type="button" class="ghost-btn" id="proPickNone">${nl ? 'Zonder' : 'None'}</button></div>
+    <div class="pro-pick-in"><input id="proPickQ" type="search" autocomplete="off" placeholder="${nl ? 'Zoek een ' + w + ' (alle)…' : 'Search a ' + w + ' (all)…'}"><button type="button" class="ghost-btn" id="proPickNone">${nl ? 'Zonder' : 'None'}</button></div>
     <div class="pro-pick-res" id="proPickRes"></div>
     <div class="pro-pick-link"><input id="proPickUrl" type="url" autocomplete="off" placeholder="${nl ? 'Of plak een decklink (Moxfield, Archidekt, Deckhand)' : 'Or paste a deck link (Moxfield, Archidekt, Deckhand)'}"><button type="button" class="ghost-btn" id="proPickLoad">${nl ? 'Laden' : 'Load'}</button></div>
-    ${(()=>{ const W = p.who ? proNameGet(p.who) : null; const past = W && W.c ? W.c.filter(c=>!c.deckId || getDeck(c.deckId)) : []; return past.length ? `<div class="pro-pick-decks"><div class="glog-tally-h">${nl ? 'Eerder gespeeld door ' : 'Played before by '}${escapeHtml(p.who)}</div><div class="pro-deckrow">${past.map((c, k)=>`<button type="button" class="pro-deck" data-ppast="${k}"><span class="pd-art" style="background-image:url('${proSafeArt(c.art) || ''}')"></span><b>${escapeHtml(c.deck || proCmdrName(c))}</b><small>${escapeHtml(c.deck ? proCmdrName(c) : (nl ? 'Commander' : 'Commander'))}</small></button>`).join('')}</div></div>` : ''; })()}
-    ${decks.length ? `<div class="pro-pick-decks"><div class="glog-tally-h">${nl ? 'Mijn decks' : 'My decks'}</div><div class="pro-deckrow">${decks.map(d=>`<button type="button" class="pro-deck${taken.has(d.id) ? ' taken' : ''}" data-pdeck="${proAttr(d.id)}"><span class="pd-art" style="background-image:url('${proSafeArt(proDeckArt(d)) || ''}')"></span><b>${escapeHtml(d.name)}</b><small>${escapeHtml(d.admiral ? d.admiral.name : fmtLabelOf(deckFormat(d)))}</small></button>`).join('')}</div></div>` : ''}
-    <div class="br-title"><b>${escapeHtml(p.name)}: ${nl ? 'kies een ' + w : 'choose a ' + w}</b><span>${nl ? 'Kies een van je decks, zoek een ' + w + ' of laad een deck via een link.' : 'Pick one of your decks, search a ' + w + ' or load a deck by link.'}</span></div>
+    ${items.length ? `<div class="pro-pick-dq"><input id="proPickDQ" type="search" autocomplete="off" placeholder="${nl ? 'Zoek in de decks (naam of commander)…' : 'Search the decks (name or commander)…'}"></div>
+    <div class="pro-pick-decks"><div class="glog-tally-h">Decks</div><div class="pro-deckrow" id="proDeckRow"></div></div>` : ''}
+    <div class="br-title"><b>${escapeHtml(p.name)}: ${nl ? 'kies een ' + w : 'choose a ' + w}</b><span>${nl ? 'Kies een deck, zoek een ' + w + ' of laad een deck via een link.' : 'Pick a deck, search a ' + w + ' or load a deck by link.'}</span></div>
   </div>`;
   const close = ()=>brSheetClose('proPickSheet');
   m.addEventListener('click', (e)=>{ if(e.target === m) close(); });
   brSheetOpen(m, 'proPickSheet');
+  proSheetTurn(m, i);
   const res = m.querySelector('#proPickRes'), q = m.querySelector('#proPickQ');
+  const row = m.querySelector('#proDeckRow'), dq = m.querySelector('#proPickDQ');
+  const paintDecks = ()=>{
+    if(!row) return;
+    const f = dq ? dq.value.trim().toLowerCase() : '';
+    const shown = items.map((x, k)=>({ x, k })).filter(o=>!f || itemHay(o.x).includes(f));
+    row.innerHTML = shown.map(({ x, k })=>`<button type="button" class="pro-deck${x.d && taken.has(x.d.id) ? ' taken' : ''}" data-pdk="${k}"><span class="pd-art" style="background-image:url('${proSafeArt(itemArt(x)) || ''}')"></span><b>${escapeHtml(itemTitle(x))}</b><small>${escapeHtml(itemSub(x))}</small>${x.k ? `<em>${x.k}×</em>` : ''}</button>`).join('')
+      || `<div class="empty-note">${nl ? 'Geen deck gevonden.' : 'No deck found.'}</div>`;
+    row.scrollLeft = 0;
+    row.querySelectorAll('[data-pdk]').forEach(b=>b.addEventListener('click', ()=>{
+      const x = items[+b.dataset.pdk]; if(!x) return;
+      close();
+      proSetCmdr(i, x.d ? proCmdrFromDeck(x.d) : { n: x.c.n, n2: x.c.n2, art: x.c.art, deck: x.c.deck, src: x.c.src, url: x.c.url, cards: x.c.cards });
+    }));
+  };
+  paintDecks();
+  if(dq) dq.addEventListener('input', paintDecks);
   let seq = 0;
   const show = async ()=>{
     const my = ++seq, v = q.value;
@@ -43803,14 +43844,6 @@ function openProCmdrPicker(i){
   q.addEventListener('input', show);
   q.addEventListener('keydown', (e)=>{ if(e.key === 'Enter'){ const b = res.querySelector('[data-pn]'); if(b) b.click(); } });
   m.querySelector('#proPickNone').addEventListener('click', ()=>{ close(); proSetCmdr(i, null); });
-  m.querySelectorAll('[data-pdeck]').forEach(b=>b.addEventListener('click', ()=>{ const d = getDeck(b.dataset.pdeck); if(!d) return; close(); proSetCmdr(i, proCmdrFromDeck(d)); }));
-  m.querySelectorAll('[data-ppast]').forEach(b=>b.addEventListener('click', ()=>{
-    const W = proNameGet(p.who), past = W && W.c ? W.c.filter(c=>!c.deckId || getDeck(c.deckId)) : [], c = past[+b.dataset.ppast];
-    if(!c) return;
-    close();
-    const d = c.deckId ? getDeck(c.deckId) : null;
-    proSetCmdr(i, d ? proCmdrFromDeck(d) : { n: c.n, n2: c.n2, art: c.art, deck: c.deck, src: c.src, url: c.url, cards: c.cards });
-  }));
   const load = async ()=>{
     const u = m.querySelector('#proPickUrl').value.trim();
     if(!u) return;
@@ -43821,7 +43854,7 @@ function openProCmdrPicker(i){
   };
   m.querySelector('#proPickLoad').addEventListener('click', load);
   m.querySelector('#proPickUrl').addEventListener('keydown', (e)=>{ if(e.key === 'Enter') load(); });
-  if(!isDesk() || !decks.length) setTimeout(()=>{ try{ q.focus(); }catch(e){} }, 80);
+  if(!isDesk() && !items.length) setTimeout(()=>{ try{ q.focus(); }catch(e){} }, 80);
 }
 /* A commander that leads one of your own decks: your deck, or someone else
    playing that commander. */
@@ -43845,6 +43878,7 @@ function proPickName(i, name, id, closePicker){
     m.querySelectorAll('[data-own]').forEach(b=>b.addEventListener('click', ()=>{ pick = +b.dataset.own; brSheetClose('proOwnSheet'); }));
     m.addEventListener('click', (e)=>{ if(e.target === m) brSheetClose('proOwnSheet'); });
     brSheetOpen(m, 'proOwnSheet', ()=>{ if(pick == null) return; setTimeout(()=>proSetCmdr(i, pick >= 0 ? proCmdrFromDeck(mine[pick]) : plain), 0); });
+    proSheetTurn(m, i);
   }, 120);
 }
 /* A deck by link: Deckhand (/d/...), Moxfield or Archidekt. */
