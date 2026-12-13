@@ -4116,6 +4116,24 @@ button.win-banner.pro-winb{pointer-events:auto;border:none;cursor:pointer;font-f
 #lifeHubArrow{position:absolute;z-index:8;pointer-events:none;border-radius:50%;transition:transform .5s cubic-bezier(.3,.7,.3,1);}
 #lifeHubArrow i{position:absolute;left:50%;top:100%;margin-top:3px;transform:translateX(-50%);width:0;height:0;border-left:clamp(8px, 1.3vmin, 14px) solid transparent;border-right:clamp(8px, 1.3vmin, 14px) solid transparent;border-top:clamp(11px, 1.7vmin, 19px) solid var(--gold);filter:drop-shadow(0 1px 2px rgba(0,0,0,0.7));}
 #lifeProHub i{font:700 20px/1 'JetBrains Mono',monospace;font-style:normal;}
+/* 3.11: the time of day in the hub -- tablets and PCs, where the hub is big */
+#lifeProHub em{display:none;font:600 11px/1 'JetBrains Mono',monospace;font-style:normal;color:var(--sub-text);}
+/* 3.11: the pass button breathes when the turn runs long */
+@keyframes proBreathe{0%, 100%{transform:scale(1);box-shadow:0 0 0 0 transparent;}50%{transform:scale(1.07);box-shadow:0 0 22px 3px var(--gold);}}
+.pro-name.turn.pro-breathe{animation:proBreathe 2.8s ease-in-out infinite;}
+@media (prefers-reduced-motion: reduce){ .pro-name.turn.pro-breathe{animation-duration:5s;} }
+@media (min-width: 700px) and (min-height: 700px){
+  #lifeOverlay #lifeCogBtn{width:clamp(110px, 20vmin, 230px);height:clamp(110px, 20vmin, 230px);}
+  #lifeOverlay #lifeProHub{gap:clamp(3px, 0.8vmin, 8px);}
+  #lifeOverlay #lifeProHub b{font-size:clamp(12px, 2.3vmin, 25px);}
+  #lifeOverlay #lifeProHub i{font-size:clamp(22px, 4vmin, 46px);}
+  #lifeOverlay #lifeProHub em{display:block;font-size:clamp(12px, 2.2vmin, 24px);}
+  /* 3.11: the buttons at the foot of a tile, bigger again */
+  #lifeOverlay .life-card-v2.pro .life-face.front{padding-bottom:clamp(72px, 25cqmin, 136px);}
+  #lifeOverlay .pro-name{height:clamp(48px, 17cqmin, 90px);max-width:min(72cqw, 560px);padding:0 clamp(20px, 6cqmin, 40px);font-size:clamp(15px, 7cqmin, 34px);}
+  #lifeOverlay .pro-bar > .lctr{height:clamp(40px, 14.5cqmin, 78px);padding:0 clamp(12px, 3.6cqmin, 22px);gap:clamp(6px, 2cqmin, 11px);font-size:clamp(18px, 6.6cqmin, 33px);}
+  #lifeOverlay .pro-bar > .lctr i{width:clamp(24px, 8.4cqmin, 46px);height:clamp(24px, 8.4cqmin, 46px);}
+}
 #proArrow .pa-arc{fill:none;stroke:#fff;stroke-width:7;stroke-linecap:round;stroke-dasharray:0.1 17;}
 #proArrow .pa-head{fill:#fff;}
 #proArrow{filter:drop-shadow(0 2px 4px rgba(0,0,0,0.7));position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:9500;}
@@ -10289,17 +10307,23 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '3.10';
+const APP_VERSION = '3.11';
 const CHANGELOG_NOTES = {
   en: [
-    "PC: left click zooms at once",
-    "PC deck: back to top at the left",
-    "PC tabs: own back to top button"
+    "Life: one tap on your tile heals",
+    "Life: arrow onto yourself heals",
+    "Tablet: bigger buttons at tile foot",
+    "Mulligan: arrow at who goes first",
+    "Pass button breathes on long turns",
+    "Tablet/PC: bigger hub with the time"
   ],
   nl: [
-    "Pc: linkerklik zoomt meteen",
-    "Pc-deck: naar boven-knop links",
-    "Pc-tabs: eigen naar boven-knop"
+    "Levens: één tik op eigen tegel",
+    "Levens: pijl op jezelf",
+    "Tablet: grotere knoppen onderaan",
+    "Mulligan: pijl naar wie begint",
+    "Beurtknop ademt bij lange beurt",
+    "Tablet/pc: groter midden met tijd"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -10309,6 +10333,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-13';
 const CHANGELOG_HISTORY = [
+  { v: '3.10', d: '2026-12-13',
+    en: ["PC: left click zooms at once", "PC deck: back to top at the left", "PC tabs: own back to top button"],
+    nl: ["Pc: linkerklik zoomt meteen", "Pc-deck: naar boven-knop links", "Pc-tabs: eigen naar boven-knop"] },
   { v: '3.9', d: '2026-12-13',
     en: ["PC tabs: bars as wide as the cards", "PC: Find in deck: name field in its tab", "PC: no tab buttons left behind", "PC: left click shows the card big", "PC: right click closes, never goes back"],
     nl: ["Pc-tabs: balken zo breed als kaarten", "Pc: Zoek in deck: naamveld in de tab", "Pc: geen losse tabknoppen meer", "Pc: linkerklik toont kaart groot", "Pc: rechterklik sluit, nooit terug"] },
@@ -43243,10 +43270,17 @@ function proChipHtml(C, p, idx){
   return `<button type="button" class="lctr${C.mana ? ' lctr-m' : ''}" data-lctr="${C.k}" data-idx="${idx}" title="${proAttr(lctrName(C))}"><i>${lctrIco(C)}</i><b>${v[C.k] || 0}</b></button>`;
 }
 const PRO_LAND_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 19l6-10 4 6 3-4 5 8z"/><path d="M4 4l16 16"/></svg>';
+/* 3.11: the turn has run long for its round -- later rounds may take longer */
+function proTurnLong(){
+  const L = state.life, P = L.pro;
+  if(proStage() !== 'play' || !P || !P.turnT0) return false;
+  const r = Math.max(1, L.turnNum || 1), thr = Math.min(240, 45 + 20 * (r - 1)) * 1000;
+  return Date.now() - P.turnT0 > thr;
+}
 function proBarHtml(p, idx, isTurn){
   const on = p.ctrOn || {}, nl = proNL();
   const land = proStage() === 'play' || proStage() === 'over' ? `<button type="button" class="lctr pro-land" data-pland="${idx}" title="${nl ? 'Gemiste landdrop (vasthouden: −1)' : 'Missed land drop (hold: −1)'}"><i>${PRO_LAND_SVG}</i><b>${proSt(p).missed || 0}</b></button>` : '';
-  return `<div class="pro-bar">${on.tax ? proChipHtml(LCTR[0], p, idx) : ''}<button type="button" class="pro-name${isTurn ? ' turn' : ''}" data-pname="${idx}">${isTurn ? (nl ? 'Beurt doorgeven' : 'Pass the turn') : escapeHtml(p.name)}</button>${land}</div>`;
+  return `<div class="pro-bar">${on.tax ? proChipHtml(LCTR[0], p, idx) : ''}<button type="button" class="pro-name${isTurn ? ' turn' : ''}${isTurn && proTurnLong() ? ' pro-breathe' : ''}" data-pname="${idx}">${isTurn ? (nl ? 'Beurt doorgeven' : 'Pass the turn') : escapeHtml(p.name)}</button>${land}</div>`;
 }
 function proCmdrFaceHtml(p, idx){
   const nl = proNL(), w = proCmdrWord();
@@ -43593,15 +43627,16 @@ function wireProGrid(){
   grid.querySelectorAll('.pro-menu').forEach(menu=>{ menu.scrollTop = menu.scrollHeight; });
   proEdgeCalc();
   wireProDrag(grid);
-  if(proStage() === 'play') proTickStart();
+  if(proStage() === 'play' || proStage() === 'mull') proTickStart();   // 3.11: the hub and its arrow from the mulligans on
   proHubPlace();
 }
 /* Drag from your tile to another: that player takes damage from you. A
-   double tap on your own tile: your life up or down. */
+   tap on your own tile (3.11: one tap), or the arrow back onto it: your
+   life up or down. */
 function wireProDrag(grid){
   if(grid._proW) return;
   grid._proW = true;
-  let g = null, lastTap = null;
+  let g = null;
   const cardAt = (x, y)=>{ const el = document.elementFromPoint(x, y); if(el && el.closest && el.closest('#lifeCogBtn')) return -2; const c = el && el.closest && el.closest('#lifeGrid .life-card-v2[data-idx]'); return c ? +c.dataset.idx : -1; };
   const unhold = ()=>{ if(g && g.hold){ clearTimeout(g.hold); g.hold = null; } };
   grid.addEventListener('pointerdown', (e)=>{
@@ -43633,11 +43668,11 @@ function wireProDrag(grid){
       const t = cardAt(e.clientX, e.clientY);
       if(t === -2){ const ps = ensureLifePlayers(); if(ps.some((q, j)=>j !== G.idx && !q.defeated)) proOpenPop(G.idx, G.idx, true); }
       else if(t >= 0 && t !== G.idx && !ensureLifePlayers()[t].defeated) proOpenPop(t, G.idx);
+      else if(t === G.idx && !ensureLifePlayers()[t].defeated) proOpenPop(G.idx, -1);   // 3.11: the arrow back onto yourself -- your own life
       return;
     }
-    const now = Date.now();
-    if(lastTap && lastTap.idx === G.idx && now - lastTap.t < 380){ lastTap = null; if(!ensureLifePlayers()[G.idx].defeated) proOpenPop(G.idx, -1); }
-    else lastTap = { idx: G.idx, t: now };
+    // 3.11: one tap on your own tile -- your life up or down
+    if(!ensureLifePlayers()[G.idx].defeated) proOpenPop(G.idx, -1);
   };
   grid.addEventListener('pointerup', (e)=>end(e, false));
   grid.addEventListener('pointercancel', (e)=>end(e, true));
@@ -43662,6 +43697,7 @@ function proArrow(x1, y1, x2, y2, tIdx, sIdx){
   s.innerHTML = `<path class="pa-arc" d="M${x1} ${y1}Q${qx} ${qy} ${ex} ${ey}"/><path class="pa-head" d="M${x2} ${y2}L${p1[0]} ${p1[1]}L${p2[0]} ${p2[1]}Z"/>`;
   const col = '#fff';
   if(tIdx === -2){ const ps = ensureLifePlayers(); document.querySelectorAll('#lifeGrid .life-card-v2[data-idx]').forEach(c=>{ const j = +c.dataset.idx; if(j !== sIdx && ps[j] && !ps[j].defeated){ c.classList.add('pro-target'); c.style.setProperty('--ac', col); } }); }
+  if(tIdx >= 0 && tIdx === sIdx){ const t = document.querySelector(`#lifeGrid .life-card-v2[data-idx="${tIdx}"]`); if(t){ t.classList.add('pro-target'); t.style.setProperty('--ac', col); } }   // 3.11: onto yourself
   if(tIdx >= 0 && tIdx !== sIdx){ const t = document.querySelector(`#lifeGrid .life-card-v2[data-idx="${tIdx}"]`); if(t){ t.classList.add('pro-target'); t.style.setProperty('--ac', col); t.querySelector('.life-face')?.classList.add('pro-dimd'); }
     // 2.99: the others' life totals step back, so the chosen one stands out
     document.querySelectorAll('#lifeGrid .life-card-v2[data-idx]').forEach(c=>{ const j = +c.dataset.idx; if(j !== tIdx && j !== sIdx) c.classList.add('pro-off'); }); }
@@ -43861,8 +43897,9 @@ let _proTick = null;
 function proTickStart(){
   if(_proTick) return;
   _proTick = setInterval(()=>{
-    if(!state.lifeOpen || proStage() !== 'play'){ clearInterval(_proTick); _proTick = null; proHubPlace(); return; }
+    if(!state.lifeOpen || (proStage() !== 'play' && proStage() !== 'mull')){ clearInterval(_proTick); _proTick = null; proHubPlace(); return; }
     proHubPlace();
+    { const b = document.querySelector('#lifeGrid .pro-name.turn'); if(b) b.classList.toggle('pro-breathe', proTurnLong()); }   // 3.11
   }, 1000);
 }
 let _proHubDeg = 45;
@@ -43870,12 +43907,13 @@ function proHubPlace(){
   const cog = document.getElementById('lifeCogBtn');
   if(!cog) return;
   let el = document.getElementById('lifeProHub');
-  if(proStage() !== 'play'){ if(el) el.remove(); document.getElementById('lifeHubArrow')?.remove(); return; }
+  if(proStage() !== 'play' && !(proStage() === 'mull' && state.life.turnIdx != null)){ if(el) el.remove(); document.getElementById('lifeHubArrow')?.remove(); return; }
   const L = state.life, P = L.pro, nl = proNL();
   let fresh = false;
-  if(!el){ el = document.createElement('span'); el.id = 'lifeProHub'; el.innerHTML = '<b></b><i></i>'; el.style.transition = 'none'; el.style.transform = `rotate(${_proHubDeg}deg)`; cog.appendChild(el); fresh = true; }
+  if(!el){ el = document.createElement('span'); el.id = 'lifeProHub'; el.innerHTML = '<b></b><i></i><em></em>'; el.style.transition = 'none'; el.style.transform = `rotate(${_proHubDeg}deg)`; cog.appendChild(el); fresh = true; }
   el.querySelector('b').textContent = (nl ? 'Ronde ' : 'Round ') + (L.turnNum || 1);
-  el.querySelector('i').textContent = proClock(Date.now() - (P.turnT0 || Date.now()));
+  el.querySelector('i').textContent = proStage() === 'play' ? proClock(Date.now() - (P.turnT0 || Date.now())) : proClock(0);
+  { const d = new Date(), tm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); const em = el.querySelector('em'); if(em && em.textContent !== tm) em.textContent = tm; }   // 3.11: the time of day
   const card = document.querySelector(`#lifeGrid .life-card-v2[data-idx="${L.turnIdx}"]`);
   if(card){
     const a = cog.getBoundingClientRect(), b = card.getBoundingClientRect();
