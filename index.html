@@ -4664,6 +4664,14 @@ html.desk #dlPanelBox.dk-side > .panel-card > .adv-go-row{order:99;justify-conte
 html.desk #dlPanelBox.dk-side .dl-panel-x{display:none !important;}
 html.desk #dlPanelBox.dk-side #bulkText{flex:1 1 auto;height:auto;min-height:max(200px, calc(100vh - var(--dk-tab-top, 120px) - 150px));max-height:none;margin:0;}
 html.desk #dlPanelBox.dk-side .adv-row{display:grid;grid-template-columns:120px minmax(0,1fr);align-items:center;gap:10px;}
+/* 3.9 PC tabs: the gold title bar goes -- the card's own black bar stands at
+   the very top; every black bar is as wide as the cards under it (and always
+   clear of the fold and x buttons at the top right) */
+html.desk .dk-tab .overlay-inner:has(.ov-head-lbl) > .ov-cap{display:none !important;}
+html.desk .dk-tab .overlay-inner:has(.ov-head-lbl) > main{padding-top:0 !important;}
+html.desk .dk-tab .edh-sec.ov-head{margin-top:0 !important;padding-top:0 !important;}
+html.desk .dk-tab .edh-sec.ov-head > .ov-head-lbl{margin-top:0 !important;}
+html.desk .dk-tab .edh-sec > .section-label{box-sizing:border-box;align-self:center;margin-left:auto !important;margin-right:auto !important;width:min(calc(100% - 4px), calc(100% - 164px));width:min(calc(round(down, 100% + 7px, var(--dk-cw, 200px) + 7px) - 7px), calc(100% - 164px));max-width:100%;}
 @keyframes dkTabIn{from{transform:translateX(40px);opacity:0.2;clip-path:inset(0 0 0 100% round 0 0 14px 14px);}to{transform:none;opacity:1;clip-path:inset(0 0 0 0 round 0 0 14px 14px);}}
 /* the big card on hover never takes the mouse */
 #cardZoomBox.hover{pointer-events:none;z-index:10070;}   /* 2.80: over the live suggestions too */
@@ -10278,19 +10286,21 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '3.8';
+const APP_VERSION = '3.9';
 const CHANGELOG_NOTES = {
   en: [
-    "PC: cards keep their size by a tab",
-    "PC: folded tab is a small frame",
-    "PC: Similar opens in the same tab",
-    "PC: one tab at a time"
+    "PC tabs: bars as wide as the cards",
+    "PC: Find in deck: name field in its tab",
+    "PC: no tab buttons left behind",
+    "PC: left click shows the card big",
+    "PC: right click closes, never goes back"
   ],
   nl: [
-    "Pc: kaarten houden hun maat bij tab",
-    "Pc: ingeklapte tab is klein kader",
-    "Pc: Similar opent in dezelfde tab",
-    "Pc: steeds maar één tab open"
+    "Pc-tabs: balken zo breed als kaarten",
+    "Pc: Zoek in deck: naamveld in de tab",
+    "Pc: geen losse tabknoppen meer",
+    "Pc: linkerklik toont kaart groot",
+    "Pc: rechterklik sluit, nooit terug"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -10300,6 +10310,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-13';
 const CHANGELOG_HISTORY = [
+  { v: '3.8', d: '2026-12-13',
+    en: ["PC: cards keep their size by a tab", "PC: folded tab is a small frame", "PC: Similar opens in the same tab", "PC: one tab at a time"],
+    nl: ["Pc: kaarten houden hun maat bij tab", "Pc: ingeklapte tab is klein kader", "Pc: Similar opent in dezelfde tab", "Pc: steeds maar één tab open"] },
   { v: '3.7', d: '2026-12-13',
     en: ["PC: the x closes only the tab", "PC: tabs reach the right edge", "PC: fold tabs with a triangle", "PC: Find and Bulk edit as tabs", "PC: column titles no longer overlap", "PC: toolbar keeps its words", "PC: smaller backup note"],
     nl: ["Pc: kruisje sluit alleen de tab", "Pc: tabs tot de rechterrand", "Pc: tab inklappen met driehoekje", "Pc: Zoek en Bulk bewerken als tab", "Pc: kolomkopjes overlappen niet", "Pc: werkbalk houdt zijn woorden", "Pc: kleinere back-upmelding"] },
@@ -12679,22 +12692,8 @@ document.addEventListener('click', (e)=>{
   e.preventDefault(); e.stopPropagation();
   closeDeckFilterPanel(d, true);
 }, true);
-/* 1.131 PC: a click anywhere on the page outside the find field, its
-   funnel and its filter closes find-in-deck: the add field is back. A click
-   on a card still opens (or zooms) that card. Esc does the same; the back
-   button does not. */
-document.addEventListener('click', (e)=>{
-  if(!isDesk() || state.screen !== 'decklist' || !state.dlSearchOpen || state.dlPanel !== 'dsearch') return;
-  if(state.modal || (state.overlayStack && state.overlayStack.length)) return;
-  if(state._csPopShut && Date.now() - state._csPopShut < 600) return;   // it closed a card menu
-  const t = e.target;
-  if(!t || !t.closest || !t.isConnected) return;
-  if(t.closest('.dk-find, #dockSearchBtn, #dlPanelBox, #nameSuggest, .cselect-panel, .otag-pop, #inAppConfirm, .overlay, .modal-backdrop, .menu-pop, #cardZoomBox, .toast, #toTopBtn')) return;
-  // 1.137: a click elsewhere only folds the filter away -- what was filled in
-  // stays; the x in the field or Esc closes find-in-deck
-  const d = getDeck(state.activeDeckId);
-  if(d) closeDeckFilterPanel(d, true);
-}, true);
+/* 1.131 PC: (3.9) a click beside the Find tab folds it, like every tab --
+   the general rule for tabs does that; what was filled in stays */
 /* An open dropdown or context menu claims the next tap: touching anything
    outside it closes the menu and NOTHING else happens — the element under the
    finger is not activated. (Capture phase, so it runs before any handler.) */
@@ -18136,7 +18135,7 @@ function deckMeterHtml(d){
       <button class="dk-tool${state.dkTab === 'history' ? ' active' : ''}" id="dockHist" title="${NL ? 'Geschiedenis' : 'History'}" data-lbl="${NL ? 'Geschiedenis' : 'History'}">${HIST_ICO}</button>`;
     return `<div class="deck-dock dk-desk" id="deckMeterRow" data-dm="${dockMode(d)}">
     <div class="dk-mid"><div class="dk-types">${dockTypeCounts(d)}</div>
-      ${state.dlSearchOpen
+      ${false   /* 3.9: the name search is in the Find tab */
         ? `<div class="dk-add dk-find" style="--nb:1"><input id="dockSearchInput" class="dock-search" type="text" enterkeyhint="search" placeholder="${trS('Find in deck…')}" value="${escapeHtml(state.dlSearchQ||'')}" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="in-chev dk-filt${(state.dlPanel==='dsearch' || dlFilterSet()) ? ' on' : ''}" id="dockFilterChev" title="${trS('Advanced filter')}" aria-label="${trS('Advanced filter')}">${funnelSvg()}</button></div>`
         : `<div class="dk-add" style="--nb:2"><input id="dkAddQ" type="text" placeholder="${NL ? 'Kaart toevoegen…' : 'Add a card…'}" autocomplete="off" autocapitalize="off" spellcheck="false" value="${escapeHtml(state._dkAddQ || '')}"><button type="button" class="in-chev dk-filt${(state.advOpen || dkAdvActive()) ? ' on' : ''}" id="dkAddFilt" title="${trS('Advanced filter')}" aria-label="${trS('Advanced filter')}">${funnelSvg()}</button><button type="button" class="in-chev dk-sort${state._dkAdvOwn && state.searchSort !== 'name' ? ' active' : ''}" id="dkAddSort" title="${trS('Sort')}" aria-label="${trS('Sort')}">${SORT_ICON}</button><div class="dk-add-list" id="dkAddList" hidden></div></div>`}
       ${tools}</div>
@@ -20931,6 +20930,7 @@ function dlPanelHtml(d){
     if(f.name) f.name = '';
     return `<div class="panel-card df-compact" style="display:flex;flex-direction:column-reverse;">
       ${advGoHtml('dfGo')}
+      ${isDesk() ? `<div class="adv-row"><label>${appLang() === 'nl' ? 'Kaartnaam' : 'Card name'}</label><input id="dfName" class="col-filter-input" value="${escapeHtml(state.dlSearchQ || '')}" autocomplete="off" autocapitalize="off" spellcheck="false"></div>` : ''}
       <div class="adv-row"><label>${trS('Oracle text')}${advInfo('oracle')}</label><input id="dfText" class="col-filter-input" value="${escapeHtml(f.text||'')}" autocomplete="off"></div>
       <div class="adv-row"><label>Type</label><input id="dfType" class="col-filter-input" value="${escapeHtml(f.type||'')}" autocomplete="off"></div>
       <div class="adv-row"><label>${trS('Colors')}${advInfo('deckColors')}</label><div class="color-check-row">${colorOrder.map(c=>`<label class="ccheck"><input type="checkbox" data-dfci="${c}" ${f.ci && f.ci.includes(c)?'checked':''}><span class="mana-check">${manaIconSvg(c, 26)}</span></label>`).join('')}</div></div>
@@ -22530,6 +22530,17 @@ function wireDlPanel(d){
   document.querySelector('.dl-panel-x')?.addEventListener('click', ()=>{ try{ history.back(); }catch(e){ state.dlPanel = null; render(); } });
   if(state.dlPanel==='dsearch'){
     const f = state.dlFilter || (state.dlFilter = { ci: [] });
+    {   // 3.9 PC: the card name, first field of the Find tab -- narrows as you type
+      const dn = document.getElementById('dfName');
+      if(dn){
+        dn.addEventListener('input', ()=>{
+          state.dlSearchQ = dn.value;
+          clearTimeout(state._dnT);
+          state._dnT = setTimeout(()=>{ const box = document.getElementById('decklistBox'); if(box){ box.innerHTML = categorizedListHtml(d); wireDecklistInteractions(d); } }, 120);
+        });
+        dn.addEventListener('keydown', e=>{ if(e.key === 'Enter'){ e.preventDefault(); try{ dn.blur(); }catch(err){} } });
+      }
+    }
     try{ placeDeskFilter(); }catch(e){}
     requestAnimationFrame(()=>{ try{ placeDeskFilter(); syncDeckFiltBtn(); }catch(e){} });
     // No live filtering anymore — fields only collect values; the Search
@@ -23785,7 +23796,7 @@ function wireMeterRow(d){
     if(state.dlPanel !== 'dsearch') toggleDlPanel(d, 'dsearch');
     state._dsAuto = true;   // 2.45: it came with the bar, so it goes with it
     try{ syncDeckFiltBtn(); }catch(err){}
-    const ot = document.getElementById('dfText');
+    const ot = (isDesk() && document.getElementById('dfName')) || document.getElementById('dfText');   // 3.9 PC: the cursor in Card name
     if(ot){ try{ ot.focus(); ot.setSelectionRange(ot.value.length, ot.value.length); }catch(err){} }
     else { state._dlSearchFocus = true; updateDeckMeter(d); }
     scrollToPageFoot();
@@ -32059,6 +32070,18 @@ function dkTabMeasure(){
   if(de.style.getPropertyValue('--dk-cw') !== cw) de.style.setProperty('--dk-cw', cw);
 }
 window.addEventListener('resize', ()=>{ try{ if(document.documentElement.classList.contains('dk-tab-on')) dkTabMeasure(); }catch(e){} });
+/* 3.9 PC: however a tab opens or closes, the tab state follows a frame later
+   -- no fold and x buttons left standing without their tab */
+{
+  let raf = 0;
+  const go = ()=>{ raf = 0; try{ if(isDesk() || document.documentElement.classList.contains('dk-tab-on')) dkTabSync(); }catch(e){} };
+  try{
+    new MutationObserver(()=>{
+      if(raf) return;
+      if(state.screen === 'decklist' || document.documentElement.classList.contains('dk-tab-on')) raf = requestAnimationFrame(go);
+    }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  }catch(e){}
+}
 /* 3.8 PC: close every tab but this one -- overlays straight from the stack
    (their history entries stay behind inert), the page's own tabs in place */
 function dkTabsCloseExcept(keepEl){
@@ -32089,7 +32112,8 @@ function dkSideClose(){
   if(box && d){
     box.className = ''; box.innerHTML = dlPanelHtml(d);
     document.querySelectorAll('[data-panel]').forEach(x=>x.classList.remove('active'));
-    if(wasSearch){ if(!state.dlSearchOpen){ state.dlFilter = { ci: [] }; state.dlFilterOn = false; } try{ refreshDecklistBox(d); }catch(e){} }
+    if(wasSearch && isDesk()){ state.dlSearchOpen = false; state.dlSearchQ = ''; state._dsHeld = false; state._dsAuto = false; }   // 3.9: the Find tab is the search -- closed, the whole deck is back
+    if(wasSearch){ if(!state.dlSearchOpen){ state.dlFilter = { ci: [] }; state.dlFilterOn = false; } try{ refreshDecklistBox(d); }catch(e){} if(isDesk()){ try{ updateDeckMeter(d); }catch(e){} } }
     try{ syncDeckFiltBtn(); }catch(e){}
   }
 }
@@ -32216,6 +32240,7 @@ window.addEventListener('resize', ()=>{ try{ dkTabSync(); }catch(e){} });
    card pages and the top navigation are left alone. */
 document.addEventListener('click', (e)=>{
   if(!isDesk() || state.screen !== 'decklist' || !document.documentElement.classList.contains('dk-tab-on')) return;
+  if(!e.isTrusted) return;   // 3.9: the card's own click (the right button opens its menu through it) is no click beside
   const t = e.target;
   if(!t || !t.closest || !t.isConnected) return;
   // 2.80: folded, the bar opens on a click; everything beside it works as usual
@@ -45456,8 +45481,15 @@ document.addEventListener('contextmenu', (e)=>{
   if(!pcFinePointer()) return;
   const tg = ctxCardTarget(e.target);
   if(!tg){
+    // 3.9 PC: the right mouse button closes what is open (the big card, the
+    // card menu, a pick list, a menu, a window, a tab) -- one thing a click,
+    // and never a page back
+    if(isDesk() && !(e.target.closest && e.target.closest('input, textarea, [contenteditable="true"], .sel-text'))){
+      e.preventDefault(); e.stopPropagation();
+      try{ deskRightClose(); }catch(err){}
+      return;
+    }
     if(csPopTop() && !e.target.closest('.overlay.cs-pop')){ csPopCloseNow(); return; }
-    if(deskGutterBack(e)){ e.preventDefault(); e.stopPropagation(); }   // 2.51
     return;
   }
   e.preventDefault(); e.stopPropagation();
@@ -45470,21 +45502,23 @@ document.addEventListener('contextmenu', (e)=>{
   try{ tg.click(); }catch(err){}
   setTimeout(()=>{ if(state._csPopAt && Date.now() - state._csPopAt.t >= 1100) state._csPopAt = null; }, 1250);
 }, true);
-/* 2.51 PC: the right mouse button on the empty sides, left and right of the
-   app, works as the back button. Only on the bare background (or the dim
-   backdrop around a sheet) -- never on anything that is part of the app. */
-function deskGutterBack(e){
-  if(!isDesk()) return false;
-  const t = e.target;
-  if(!t || !t.matches) return false;
-  const bare = t === document.documentElement || t === document.body || t.id === 'root' || t.matches('.deckpick-scrim, .modal-backdrop, .card-preview-backdrop');
-  if(!bare) return false;
-  const app = document.querySelector('.app');
-  if(!app) return false;
-  const r = app.getBoundingClientRect();
-  if(e.clientX >= r.left && e.clientX <= r.right) return false;
-  try{ appBackStep(false); }catch(_){ try{ history.back(); }catch(__){} }
-  return true;
+/* 3.9 PC: the right mouse button closes the top thing that is open */
+function deskRightClose(){
+  if(state._rcZoomShut && Date.now() - state._rcZoomShut < 700){ state._rcZoomShut = 0; return true; }   // the big card: already put away
+  if(csPopTop()){ csPopCloseNow(); return true; }
+  if(document.getElementById('inAppConfirm') || document.getElementById('inAppPrompt') || document.getElementById('nselPop')) return false;   // a question waits for its answer
+  const tmp = document.getElementById('tileMenuPop'); if(tmp){ tmp.remove(); return true; }
+  if(state._localCsClose){ const f = state._localCsClose; state._localCsClose = null; try{ f(); }catch(e){} return true; }
+  if(state.openCSelect){ state.openCSelect = null; try{ csRerender(); }catch(e){} return true; }
+  if(state.modal){ closeModal(); return true; }
+  try{ if(dkAdvOpenDesk()){ dkAdvCloseDesk(); return true; } }catch(e){}
+  const st = state.overlayStack || [];
+  if(st.length){
+    if(dkTabEntry(st[st.length - 1])) dkTabCloseTop(); else closeTopOverlay();
+    return true;
+  }
+  if(document.documentElement.classList.contains('dk-tab-on')){ dkTabCloseTop(); return true; }
+  return false;
 }
 // 2.48: where the mouse last pressed -- a card opened by that press shows its popup there
 document.addEventListener('pointerdown', (e)=>{ if(e.isTrusted) window._csPtr = { x: e.clientX, y: e.clientY }; }, true);
@@ -45749,6 +45783,7 @@ const cardZoom = (function(){
     // 1.45: a click (left or right) on the card that is zoomed only closes it
     let tg = null; try{ tg = ctxCardTarget(e.target); }catch(err){}
     if(tg && tg === state._zoomTg) state._zoomEat = Date.now();
+    if(e.button === 2) state._rcZoomShut = Date.now();   // 3.9
     hide();
   }, true);
   window.addEventListener('wheel', ()=>{ if(open) hide(); }, { passive: true, capture: true });
@@ -45827,6 +45862,7 @@ function deskLongPress(tg, e){
     const scope = tg.closest('.overlay') || document.querySelector('.app > main') || document;
     if(scope.querySelector('.sr-tile.selected, .sc-tile.selected, .vg-card.dl-msel, .col-tile.csel')) return;   // picking already: a click picks
     e.preventDefault(); e.stopPropagation();
+    if(state._zoomEat && Date.now() - state._zoomEat < 700 && state._zoomTg === tg){ state._zoomEat = 0; return; }   // 3.9: a click on the big card's own tile only put it away
     if(wait && waitTg === tg && Date.now() - waitAt <= DESK_DBL_MS){
       clearTimeout(wait); wait = null; waitTg = null;
       deskLongPress(tg, e);
@@ -45836,7 +45872,9 @@ function deskLongPress(tg, e){
     waitTg = tg; waitAt = Date.now();
     // 1.103: a plain click no longer opens the card's page (the right
     // mouse button shows everything); other tile actions still run
-    wait = setTimeout(()=>{ wait = null; waitTg = null; state._deskNoPage = Date.now(); try{ if(tg.isConnected) tg.click(); }catch(err){} }, DESK_DBL_MS);
+    // 3.9: ...it shows the card big beside the mouse (zoomTake)
+    const cx = e.clientX, cy = e.clientY;
+    wait = setTimeout(()=>{ wait = null; waitTg = null; state._deskNoPage = Date.now(); state._deskClickAt = { x: cx, y: cy, el: tg, t: Date.now() }; try{ if(tg.isConnected) tg.click(); }catch(err){} }, DESK_DBL_MS);
   }, true);
   // the next press anywhere starts something new: a card page it opens may show
   window.addEventListener('pointerdown', (e)=>{ if(e.isTrusted) state._deskNoPage = 0; }, true);
@@ -46128,6 +46166,7 @@ document.addEventListener('keydown', (e)=>{
    the pointer. It stays put while the mouse moves over that card and goes
    the moment the mouse leaves it; brushing over many cards shows nothing. */
 const HOVER_ZOOM_MS = 600;   // 1.130: a little later (was 350)
+const HOVER_ZOOM_ON = false;   // 3.9: off -- a left click shows the card big
 {
   let t = null, tg = null, mx = 0, my = 0;
   const srcOf = (el)=>{
@@ -46141,6 +46180,7 @@ const HOVER_ZOOM_MS = 600;   // 1.130: a little later (was 350)
   document.addEventListener('mousemove', (e)=>{ mx = e.clientX; my = e.clientY; }, { capture: true, passive: true });
   document.addEventListener('mouseover', (e)=>{
     if(!isDesk() || !pcFinePointer()) return;
+    if(!HOVER_ZOOM_ON) return;   // 3.9: the left click shows the card big now
     const el = ctxCardTarget(e.target);
     if(el === tg) return;
     stop();
@@ -46167,10 +46207,18 @@ const HOVER_ZOOM_MS = 600;   // 1.130: a little later (was 350)
 }
 function zoomTake(card){
   const np = state._deskNoPage;
+  let zel = null;
   if(np){
     state._deskNoPage = 0;
     const cp = state._csPopAt;
-    if(Date.now() - np < 2500 && !(cp && Date.now() - cp.t < 1200)) return true;
+    if(Date.now() - np < 2500 && !(cp && Date.now() - cp.t < 1200)){
+      // 3.9 PC: the left click shows the card big, beside the mouse
+      const k = state._deskClickAt; state._deskClickAt = null;
+      if(!k || Date.now() - k.t > 2500) return true;
+      zel = k.el;
+      const s0 = zel.tagName === 'IMG' ? (zel.dataset.artsrc || zel.currentSrc || zel.getAttribute('src') || '') : (zel.getAttribute('data-himg') || '');
+      state._zoomAt = { x: k.x, y: k.y, src: s0, t: Date.now() };
+    }
   }
   const z = state._zoomAt;
   if(!z || Date.now() - z.t > 800) return false;
@@ -46182,6 +46230,8 @@ function zoomTake(card){
   }catch(e){}
   if(!src) src = String(z.src || '').replace('/small/', '/large/').replace('/normal/', '/large/');
   cardZoom.show(src, z.x, z.y, card);
+  document.getElementById('cardZoomBox')?.classList.remove('hover');
+  if(zel){ state._zoomTg = zel; try{ cardZoom.price(zoomPriceText(zel)); }catch(e){} try{ cardZoom.marks(zoomCardOf(zel)); }catch(e){} }
   return true;
 }
 /* Any text input the user focuses gets the keyboard's 🔍 Enter key unless it
