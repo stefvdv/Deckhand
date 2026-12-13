@@ -4013,6 +4013,8 @@ button.win-banner.pro-winb{pointer-events:auto;border:none;cursor:pointer;font-f
 .lset-names{display:flex;flex-direction:column;gap:6px;}
 .lset-names > .lr-row{margin:0;}
 .pe-c.pe-p svg{width:14px;height:14px;}
+#lifeBub{position:fixed;z-index:9700;pointer-events:none;min-width:34px;padding:4px 10px;box-sizing:border-box;border-radius:999px;background:rgba(0,0,0,0.82);border:2px solid var(--gold);color:#fff;font:700 clamp(18px, 2.6vmin, 30px)/1.1 'JetBrains Mono',monospace;text-align:center;box-shadow:0 4px 14px rgba(0,0,0,0.6);opacity:0;transition:opacity .25s ease;}
+#lifeBub.on{opacity:1;transition:none;}
 .life-face.pro-dim, .life-face.pro-dimd{box-shadow:inset 0 0 0 100vmax rgba(0,0,0,0.42);border-radius:inherit;}
 .life-card-v2.pro-off .lval-row, .life-card-v2.pro-off .lval2{opacity:.32;transition:opacity .15s;}
 .pm-strip > .pm-mt{display:none;}
@@ -4090,6 +4092,8 @@ button.win-banner.pro-winb{pointer-events:auto;border:none;cursor:pointer;font-f
 .pro-bar > .pro-name{grid-column:2;}
 #lifeProHub{position:absolute;inset:0;border-radius:50%;background:rgba(0,0,0,0.64);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--gold);pointer-events:none;transition:transform .35s ease;}
 #lifeProHub b{font:700 11.5px/1 'Inter',sans-serif;text-transform:uppercase;letter-spacing:.5px;}
+#lifeHubArrow{position:absolute;z-index:8;pointer-events:none;border-radius:50%;transition:transform .35s ease;}
+#lifeHubArrow i{position:absolute;left:50%;top:100%;margin-top:3px;transform:translateX(-50%);width:0;height:0;border-left:clamp(8px, 1.3vmin, 14px) solid transparent;border-right:clamp(8px, 1.3vmin, 14px) solid transparent;border-top:clamp(11px, 1.7vmin, 19px) solid var(--gold);filter:drop-shadow(0 1px 2px rgba(0,0,0,0.7));}
 #lifeProHub i{font:700 20px/1 'JetBrains Mono',monospace;font-style:normal;}
 #proArrow .pa-arc{fill:none;stroke:#fff;stroke-width:7;stroke-linecap:round;stroke-dasharray:0.1 17;}
 #proArrow .pa-head{fill:#fff;}
@@ -10199,23 +10203,23 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '2.99';
+const APP_VERSION = '3.0';
 const CHANGELOG_NOTES = {
   en: [
-    "Advanced: the others dim on a target",
-    "Pro and Casual now Advanced and Basic",
-    "Tablet: bigger life counter buttons",
-    "Menu: mana counters right in view",
-    "Undo and redo say what they did",
-    "PC: bigger mana curve"
+    "60 cards and Duel pick 1v1 at once",
+    "Infect: the + adds poison",
+    "Hub: arrow toward whose turn it is",
+    "Hub menu closes after 4 seconds",
+    "Set life closes after 4 seconds",
+    "Counters show their number live"
   ],
   nl: [
-    "Uitgebreid: anderen dimmen bij doel",
-    "Pro en Casual heten Uitgebreid en Basis",
-    "Tablet: grotere knoppen life counter",
-    "Menu: mana-tellers direct zichtbaar",
-    "Ongedaan/opnieuw zegt wat het deed",
-    "Pc: grotere manacurve"
+    "60 kaarten en Duel kiezen meteen 1v1",
+    "Infect: de + geeft gif",
+    "Midden: pijltje naar wie aan de beurt",
+    "Middenmenu sluit na 4 seconden",
+    "Levens instellen sluit na 4 seconden",
+    "Tellers tonen hun getal live"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -10225,6 +10229,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-13';
 const CHANGELOG_HISTORY = [
+  { v: '2.99', d: '2026-12-13',
+    en: ["Advanced: the others dim on a target", "Pro and Casual now Advanced and Basic", "Tablet: bigger life counter buttons", "Menu: mana counters right in view", "Undo and redo say what they did", "PC: bigger mana curve"],
+    nl: ["Uitgebreid: anderen dimmen bij doel", "Pro en Casual heten Uitgebreid en Basis", "Tablet: grotere knoppen life counter", "Menu: mana-tellers direct zichtbaar", "Ongedaan/opnieuw zegt wat het deed", "Pc: grotere manacurve"] },
   { v: '2.98', d: '2026-12-12',
     en: ["Pro: several menus open at once", "Pro: bigger Drain and Extort buttons", "Pro: counters without names", "Pro: tap the name to close the menu", "Pro: menu closes sooner"],
     nl: ["Pro: meerdere menu's tegelijk open", "Pro: grotere Drain- en Extort-knoppen", "Pro: counters zonder namen", "Pro: tik op de naam om te sluiten", "Pro: menu sluit eerder"] },
@@ -42124,6 +42131,8 @@ function renderLifeOverlay(){
     document.getElementById('mJudge')?.addEventListener('click', ()=>{ state.life.menuOpen = false; renderLifeOverlay(); try{ openJudgePopup(); }catch(e){} });
     document.getElementById('mLifeSettings').addEventListener('click', ()=>_lifeSub('lifeSet','settingsOpen','historyOpen'));
     document.addEventListener('click', closeLifeMenuOnce, {once:true});
+    lifeMenuIdle();   // 3.0: closes by itself after 4 s without a touch
+    document.getElementById('lifeMenuPop')?.addEventListener('pointerdown', lifeMenuIdle, true);
     // The shield sits over the whole table, under the menu: any tap outside
     // the menu lands here first, closes the menu, and goes NO further — the
     // tap-hold zones use pointer events, so only a physical layer stops them.
@@ -42187,6 +42196,23 @@ function renderLifeOverlay(){
       else rollDie(parseInt(v, 10));
     }));
   }
+}
+let _lmT = null;
+function lifeMenuIdle(){
+  clearTimeout(_lmT);
+  _lmT = setTimeout(()=>{
+    if(!state.lifeOpen || !state.life.menuOpen) return;
+    state.life.menuOpen = false;
+    document.removeEventListener('click', closeLifeMenuOnce);
+    renderLifeOverlay();
+  }, 4000);
+}
+/* 3.0: a pad left alone for 4 s closes (nothing is set) */
+function idleClose(el, close){
+  let t = null;
+  const kick = ()=>{ clearTimeout(t); t = setTimeout(()=>{ if(el.isConnected) close(); }, 4000); };
+  ['pointerdown', 'keydown', 'input'].forEach(ev=>el.addEventListener(ev, kick, true));
+  kick();
 }
 function closeLifeMenuOnce(){ if(!state.lifeOpen){ state.life.menuOpen=false; return; } if(state.life.menuOpen){ state.life.menuOpen=false; renderLifeOverlay(); } }
 function renderHistoryPanel(){
@@ -42534,6 +42560,32 @@ window.addEventListener('resize', ()=>{
   _lifeWideWas = w;
   layoutLifeCards();
 });
+/* 3.0: while a counter is pressed its number floats just above it (above
+   the finger), turned the way its player reads, and fades soon after */
+function lifeBubGeo(el){
+  if(!el || !el.isConnected) return null;
+  let th = 0;
+  for(let n = el; n && n !== document.body; n = n.parentElement){
+    const t = getComputedStyle(n).transform;
+    const m = t && t !== 'none' && t.match(/matrix\(([^)]+)\)/);
+    if(m){ const v = m[1].split(',').map(parseFloat); th += Math.atan2(v[1], v[0]); }
+  }
+  const r = el.getBoundingClientRect(), h = el.offsetHeight / 2 + 8;
+  return { x: r.left + r.width / 2 + Math.sin(th) * h, y: r.top + r.height / 2 - Math.cos(th) * h, deg: th * 180 / Math.PI };
+}
+let _bubT = null;
+function lifeBubAt(g, text){
+  if(!g) return;
+  let b = document.getElementById('lifeBub');
+  if(!b){ b = document.createElement('div'); b.id = 'lifeBub'; b.setAttribute('aria-hidden', 'true'); document.body.appendChild(b); }
+  b.textContent = String(text);
+  b.style.left = g.x + 'px'; b.style.top = g.y + 'px';
+  b.style.transform = `translate(-50%,-50%) rotate(${g.deg}deg) translateY(-50%)`;
+  b.classList.add('on');
+  clearTimeout(_bubT);
+  _bubT = setTimeout(()=>b.classList.remove('on'), 750);
+}
+function lifeBub(el, text){ lifeBubAt(lifeBubGeo(el), text); }
 function wireTapHold(el, onTap, onHold, holdMs, repeatMs){
   holdMs = holdMs || 550;
   let timer=null, rep=null, moved=false, startX=0, startY=0, held=false;
@@ -42590,6 +42642,7 @@ function openSetLifePopup(idx){
   const inp = document.getElementById('setLifeInput');
   inp.addEventListener('keydown', e=>{ if(e.key==='Enter') commit(); });
   setTimeout(()=>{ inp.focus(); inp.select(); }, 50);
+  idleClose(el, close);
 }
 function wireLifeGrid(){
   document.querySelectorAll('.lbtn').forEach(b=>{
@@ -42624,7 +42677,7 @@ function wireLifeGrid(){
   document.querySelectorAll('.lctr[data-lctr]').forEach(b=>{
     const C = lctrAll().find(x=>x.k === b.dataset.lctr), p = ensureLifePlayers()[+b.dataset.idx];
     if(!C || !p) return;
-    const step = (dv)=>{ p.ctr = p.ctr || {}; p.ctr[C.k] = Math.max(0, (p.ctr[C.k] || 0) + dv); const v = b.querySelector('b'); if(v) v.textContent = b.classList.contains('pm-mt') && !p.ctr[C.k] ? '' : p.ctr[C.k]; if(b.classList.contains('pm-mt')) b.classList.toggle('on', p.ctr[C.k] > 0 || !!(p.ctrOn && p.ctrOn[C.k])); lifeAutosave(); };
+    const step = (dv)=>{ p.ctr = p.ctr || {}; p.ctr[C.k] = Math.max(0, (p.ctr[C.k] || 0) + dv); lifeBub(b, p.ctr[C.k]); const v = b.querySelector('b'); if(v) v.textContent = b.classList.contains('pm-mt') && !p.ctr[C.k] ? '' : p.ctr[C.k]; if(b.classList.contains('pm-mt')) b.classList.toggle('on', p.ctr[C.k] > 0 || !!(p.ctrOn && p.ctrOn[C.k])); lifeAutosave(); };
     ['pointerdown', 'touchstart', 'mousedown', 'click'].forEach(ev=>b.addEventListener(ev, (e)=>e.stopPropagation(), { passive: true }));
     // Mana: from an empty pool every tap adds one, as long as the taps keep
     // coming (within 1.5 s of each other); after that a tap spends one again.
@@ -43165,6 +43218,7 @@ function proLifePad(idx){
   m.addEventListener('click', (e)=>{ if(e.target === m) close(); });
   show();
   brSheetOpen(m, 'proLifePad');
+  idleClose(m, close);
 }
 /* ---- pressing: a tap, or a held finger that repeats ---- */
 /* 2.90: on a phone the click of a tap comes after pointerup -- by then a
@@ -43211,7 +43265,7 @@ function wireProGrid(){
     proPress(b, ()=>{ if(proStage() === 'play' && L.turnIdx === i && !ensureLifePlayers()[i].defeated) proPassTurn(); else proOpenMenu(i); }, ()=>proOpenMenu(i), 520, 0);
   });
   grid.querySelectorAll('[data-pwin]').forEach(b=>proPress(b, ()=>{ const id = L.pro && L.pro.gid; if(id && proGameGet(id)) openProGameInfo(id); }));
-  grid.querySelectorAll('[data-pland]').forEach(b=>{ const i = +b.dataset.pland; proPress(b, ()=>proMenuAct(i, 'land'), ()=>proMenuAct(i, 'land-'), 520, 0); });
+  grid.querySelectorAll('[data-pland]').forEach(b=>{ const i = +b.dataset.pland; const act = (k)=>{ const g = lifeBubGeo(b); proMenuAct(i, k); lifeBubAt(g, proSt(ensureLifePlayers()[i]).missed || 0); }; proPress(b, ()=>act('land'), ()=>act('land-'), 520, 0); });
   grid.querySelectorAll('.pro-bar, .pro-ctrs, .pro-edge').forEach(x=>['pointerdown', 'touchstart'].forEach(ev=>x.addEventListener(ev, (e)=>e.stopPropagation(), { passive: true })));
   // the damage / life panel
   grid.querySelectorAll('.pro-pop').forEach(pop=>{
@@ -43339,6 +43393,7 @@ function proPopTimer(){
 function proPopStep(d){
   const L = state.life, pp = L._pp;
   if(!pp) return;
+  if(pp.inf) d = -d;   // 3.0: poison is a counter -- the + adds one
   pp.t = Date.now(); proPopTimer();
   const ps = ensureLifePlayers(), t = ps[pp.idx];
   if(!t) return;
@@ -43521,7 +43576,7 @@ function proHubPlace(){
   const cog = document.getElementById('lifeCogBtn');
   if(!cog) return;
   let el = document.getElementById('lifeProHub');
-  if(proStage() !== 'play'){ if(el) el.remove(); return; }
+  if(proStage() !== 'play'){ if(el) el.remove(); document.getElementById('lifeHubArrow')?.remove(); return; }
   const L = state.life, P = L.pro, nl = proNL();
   let fresh = false;
   if(!el){ el = document.createElement('span'); el.id = 'lifeProHub'; el.innerHTML = '<b></b><i></i>'; el.style.transition = 'none'; el.style.transform = `rotate(${_proHubDeg}deg)`; cog.appendChild(el); fresh = true; }
@@ -43540,6 +43595,21 @@ function proHubPlace(){
     if(fresh){ void el.offsetWidth; el.style.transition = ''; }
     el.style.transform = `rotate(${_proHubDeg}deg)`;
   } else if(fresh){ void el.offsetWidth; el.style.transition = ''; }
+  proHubArrow(cog, !!card);
+}
+/* 3.0: a small triangle outside the ring, turning with the hub toward the
+   player whose turn it is */
+function proHubArrow(cog, show){
+  let a = document.getElementById('lifeHubArrow');
+  if(!show || state.life.menuOpen || !cog.parentElement){ if(a) a.remove(); return; }
+  const fresh = !a;
+  if(fresh){ a = document.createElement('span'); a.id = 'lifeHubArrow'; a.setAttribute('aria-hidden', 'true'); a.innerHTML = '<i></i>'; a.style.transition = 'none'; }
+  if(a.parentElement !== cog.parentElement) cog.parentElement.appendChild(a);
+  const w = cog.offsetWidth;
+  a.style.left = cog.style.left || '50%'; a.style.top = cog.style.top || '50%';
+  a.style.width = w + 'px'; a.style.height = w + 'px';
+  a.style.transform = `translate(-50%,-50%) rotate(${_proHubDeg}deg)`;
+  if(fresh){ void a.offsetWidth; a.style.transition = ''; }
 }
 /* ---- choosing a commander ---- */
 function proOwnDecks(){
@@ -44210,6 +44280,8 @@ function renderModal(){
       document.querySelectorAll('[data-lifefmt]').forEach(x=>x.classList.toggle('active', x===b));
       // every seat preview shows the new starting life at once
       document.querySelectorAll('.llay-grid b').forEach(x=>{ x.textContent = String(lifeStart()); });
+      // 3.0: 60 cards and Duel Commander are two-player formats -- the 1v1 table is picked (another can still be chosen)
+      if(b.dataset.lifefmt === 'constructed' || b.dataset.lifefmt === 'duel') document.querySelector('[data-setup-lay="2f"]')?.click();
     }));
     let picked = (LIFE_LAYOUTS.find(x=>x.id===state.life.layout) ? state.life.layout : '4q');
     document.querySelectorAll('[data-setup-lay]').forEach(b=>{
