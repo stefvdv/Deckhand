@@ -4063,9 +4063,9 @@ button.win-banner.pro-winb{pointer-events:auto;border:none;cursor:pointer;font-f
 .pro-pop .pp-tg{position:absolute;left:50%;bottom:clamp(6px, 3cqmin, 14px);transform:translateX(-50%);z-index:3;display:flex;gap:clamp(14px, 8cqmin, 30px);pointer-events:auto;}
 .pro-pop .pp-tg .pp-t{width:clamp(48px, 24cqmin, 64px);height:clamp(48px, 24cqmin, 64px);border-width:2px;background:rgba(0,0,0,0.55);box-shadow:0 2px 8px rgba(0,0,0,0.5);}
 .pro-pop .pp-tg .pp-t.on{background:rgba(232,190,88,0.22);}
-.pro-pop .pp-tg .pp-t.pp-a{width:auto;padding:0 clamp(12px, 5cqmin, 20px);gap:6px;border-radius:999px;color:#fff;}
-.pro-pop .pp-tg .pp-t.pp-a svg{width:clamp(20px, 9cqmin, 28px);height:clamp(20px, 9cqmin, 28px);flex:none;}
-.pro-pop .pp-tg .pp-t.pp-a span{font:800 clamp(13px, 6cqmin, 18px)/1 'Inter',sans-serif;}
+#lifeOverlay .pro-pop .pp-tg .pp-t.pp-a{width:auto;min-width:0;padding:0 clamp(14px, 5cqmin, 26px);gap:clamp(6px, 2cqmin, 10px);border-radius:999px;color:#fff;white-space:nowrap;}
+#lifeOverlay .pro-pop .pp-tg .pp-t.pp-a svg{width:clamp(20px, 8cqmin, 34px);height:clamp(20px, 8cqmin, 34px);flex:none;}
+#lifeOverlay .pro-pop .pp-tg .pp-t.pp-a span{font:800 clamp(13px, 5cqmin, 24px)/1 'Inter',sans-serif;}
 .pro-pop .pp-tg .pp-t svg{width:clamp(24px, 12cqmin, 32px);height:clamp(24px, 12cqmin, 32px);}
 .pro-menu{justify-content:flex-end;}
 .pm-big{flex:1 1 auto;min-height:clamp(46px, 24cqmin, 70px);max-height:150px;display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:clamp(4px, 2.5cqmin, 10px);width:100%;max-width:460px;align-self:center;}
@@ -10211,21 +10211,15 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '3.2';
+const APP_VERSION = '3.3';
 const CHANGELOG_NOTES = {
   en: [
-    "Middle drag: Drain and Extort in tile",
-    "PC: curve cards read from the top",
-    "Mana counters count one per tap",
-    "Mulligan cards spread out more",
-    "Turn arrow travels round the ring"
+    "Drain and Extort buttons fit again",
+    "Restart: same players or new ones"
   ],
   nl: [
-    "Naar midden slepen: Drain en Extort",
-    "Pc: curvekaarten van boven af",
-    "Mana-tellers tellen 1 per tik",
-    "Mulligankaarten verder uit elkaar",
-    "Beurtpijl draait rond de ring"
+    "Drain en Extort passen weer",
+    "Opnieuw: zelfde spelers of nieuwe"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -10235,6 +10229,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-13';
 const CHANGELOG_HISTORY = [
+  { v: '3.2', d: '2026-12-13',
+    en: ["Middle drag: Drain and Extort in tile", "PC: curve cards read from the top", "Mana counters count one per tap", "Mulligan cards spread out more", "Turn arrow travels round the ring"],
+    nl: ["Naar midden slepen: Drain en Extort", "Pc: curvekaarten van boven af", "Mana-tellers tellen 1 per tik", "Mulligankaarten verder uit elkaar", "Beurtpijl draait rond de ring"] },
   { v: '3.1', d: '2026-12-13',
     en: ["Who are you: wide field for new names", "Forget a name: question on top", "Hold a name to change it", "Other players: no owner decks shown"],
     nl: ["Wie ben je: breed veld voor nieuwe naam", "Naam vergeten: vraag staat bovenop", "Houd een naam vast om te wijzigen", "Andere spelers: geen eigen decks"] },
@@ -41920,15 +41917,54 @@ function flipCoin(){
 function restartLife(){
   openInAppConfirm(trS('Reset all life totals, poison, Admiral damage, and medals?'), (ok)=>{
     if(!ok) return;
-    doRestartLife();
+    proAskSamePlayers();
   }, { danger:true });
 }
-function doRestartLife(){
+/* 3.3: after a restart, the same people can sit down again: names (and in
+   Advanced their commanders) carry over, or the table starts from scratch. */
+function proAskSamePlayers(){
+  const L = state.life, nl = proNL();
+  const ps = L.players || [];
+  const wasPro = !!(L.pro && L.pro.on);
+  const seats = ps.map(p=>({ name: p.name, who: p.who, whoDone: !!p.whoDone, cmdr: p.cmdr ? JSON.parse(JSON.stringify(p.cmdr)) : null, cmdrDone: !!p.cmdrDone }));
+  const named = ps.some((p, i)=>(p.who || (p.name && !/^(Player|Speler) \d+$/.test(p.name))) || p.cmdr);
+  if(!named){ doRestartLife(); return; }
+  const list = seats.map(q=>q.name + (wasPro && q.cmdr ? ' (' + proCmdrName(q.cmdr) + ')' : '')).join(', ');
+  openInAppConfirm((nl ? 'Dezelfde spelers? ' : 'Same players? ') + list, (same)=>{
+    if(!same){ doRestartLife({ fresh: true }); return; }
+    if(wasPro) proRestartSame(seats);
+    else doRestartLife();
+  }, { ok: nl ? 'Ja, dezelfde' : 'Yes, the same', cancel: nl ? 'Nieuwe spelers' : 'New players', must: true });
+}
+/* Same table, same people, same commanders: straight on to who goes first. */
+function proRestartSame(seats){
+  const L = state.life, lay = L.layout, cnt = L.count;
+  doRestartLife({ noSetup: true });
+  L.layout = lay; L.count = cnt;
+  L.setupDone = true; L.expandedIdx = null;
+  const ps = ensureLifePlayers();
+  ps.forEach(p=>{ p.life = lifeStart(L.count); p.poison = 0; p.dmg = []; p.defeated = false; p.defeatMsg = ''; p.medal = false; });
+  L.pro = proNewState(); L._pm = null; L._pms = []; L._pp = null;
+  proPrepPlayers();
+  L.turnIdx = null; L.startIdx = null; L.turnNum = 1;
+  ps.forEach((p, i)=>{
+    const q = seats[i]; if(!q) return;
+    p.name = q.name;
+    if(q.who){ p.who = q.who; }
+    p.whoDone = q.whoDone;
+    if(q.cmdr) p.cmdr = q.cmdr;
+    p.cmdrDone = q.cmdrDone || !!q.cmdr;
+  });
+  renderLifeOverlay();
+  proCmdrsDone();
+}
+function doRestartLife(o){
+  o = o || {};
   state.life.pro = null; state.life._pm = null; state.life._pms = []; state.life._pp = null;   // 2.89
   state.life.pc = null;   // 1.55: a fresh planar deck order
   if(state.life.expandedIdx !== null) closeTopOverlay(); // drop damage mode + its history entry
   // The table keeps its names between games — only the numbers reset.
-  state.life._keepNames = (state.life.players || []).map(p=>p.name);
+  state.life._keepNames = o.fresh ? null : (state.life.players || []).map(p=>p.name);
   state.life.players = null;
   state.life.history = [];
   state.life.gameId = Date.now().toString(36);   // 1.46: a new save slot
@@ -41939,6 +41975,7 @@ function doRestartLife(){
   state.life.turnNum = 1;
   ensureLifePlayers();
   lifeLog('↺ Game restarted.');
+  if(o.noSetup) return;
   renderLifeOverlay();
   openModal('lifeSetup');
 }
