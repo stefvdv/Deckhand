@@ -4887,6 +4887,9 @@ html.desk #dlPanelBox.dl-popup.dl-pop-sm{width:min(360px, calc(100vw - 32px));} 
 /* back to the top: a gold button at the lower right that rides along */
 #toTopBtn{position:fixed;right:24px;bottom:24px;z-index:41;width:52px;height:52px;border-radius:50%;background:var(--brass);color:#0A1A28;border:none;box-shadow:0 8px 22px rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;padding:0;}
 #toTopBtn[hidden]{display:none;}
+#dkTabTop{position:fixed;z-index:39;width:48px;height:48px;border-radius:50%;background:var(--brass);color:#0A1A28;border:none;box-shadow:0 8px 22px rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;padding:0;}
+#dkTabTop[hidden]{display:none;}
+#dkTabTop svg{width:24px;height:24px;}
 #toTopBtn svg{width:26px;height:26px;}
 /* ===== 1.104 phone ===== */
 /* Find in deck: the field ends where its filter icon ends -- it no longer
@@ -10286,21 +10289,17 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '3.9';
+const APP_VERSION = '3.10';
 const CHANGELOG_NOTES = {
   en: [
-    "PC tabs: bars as wide as the cards",
-    "PC: Find in deck: name field in its tab",
-    "PC: no tab buttons left behind",
-    "PC: left click shows the card big",
-    "PC: right click closes, never goes back"
+    "PC: left click zooms at once",
+    "PC deck: back to top at the left",
+    "PC tabs: own back to top button"
   ],
   nl: [
-    "Pc-tabs: balken zo breed als kaarten",
-    "Pc: Zoek in deck: naamveld in de tab",
-    "Pc: geen losse tabknoppen meer",
-    "Pc: linkerklik toont kaart groot",
-    "Pc: rechterklik sluit, nooit terug"
+    "Pc: linkerklik zoomt meteen",
+    "Pc-deck: naar boven-knop links",
+    "Pc-tabs: eigen naar boven-knop"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -10310,6 +10309,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-13';
 const CHANGELOG_HISTORY = [
+  { v: '3.9', d: '2026-12-13',
+    en: ["PC tabs: bars as wide as the cards", "PC: Find in deck: name field in its tab", "PC: no tab buttons left behind", "PC: left click shows the card big", "PC: right click closes, never goes back"],
+    nl: ["Pc-tabs: balken zo breed als kaarten", "Pc: Zoek in deck: naamveld in de tab", "Pc: geen losse tabknoppen meer", "Pc: linkerklik toont kaart groot", "Pc: rechterklik sluit, nooit terug"] },
   { v: '3.8', d: '2026-12-13',
     en: ["PC: cards keep their size by a tab", "PC: folded tab is a small frame", "PC: Similar opens in the same tab", "PC: one tab at a time"],
     nl: ["Pc: kaarten houden hun maat bij tab", "Pc: ingeklapte tab is klein kader", "Pc: Similar opent in dezelfde tab", "Pc: steeds maar één tab open"] },
@@ -32248,7 +32250,7 @@ document.addEventListener('click', (e)=>{
     if(t.closest('.dk-tab') && !t.closest('#dkTabX, #dkTabMin')){ e.preventDefault(); e.stopPropagation(); dkTabFold(false); }
     return;
   }
-  if(t.closest('.overlay, .dk-tab, #dkTabX, #dkTabMin, .dk-add, .deck-dock .dk-tool, #advSlot, .menu-pop, .cselect-panel, .cselect-pop, #nselPop, .modal-backdrop, #inAppConfirm, #inAppPrompt, .toast, #tourScrim, .brand-banner, .app > header, nav, .card-preview-backdrop')) return;
+  if(t.closest('.overlay, .dk-tab, #dkTabX, #dkTabMin, #dkTabTop, #toTopBtn, .dk-add, .deck-dock .dk-tool, #advSlot, .menu-pop, .cselect-panel, .cselect-pop, #nselPop, .modal-backdrop, #inAppConfirm, #inAppPrompt, .toast, #tourScrim, .brand-banner, .app > header, nav, .card-preview-backdrop')) return;
   e.preventDefault(); e.stopPropagation();
   try{ dkTabFold(true); }catch(err){}   // 2.80: folds to a bar, no longer closes
 }, true);
@@ -45862,19 +45864,24 @@ function deskLongPress(tg, e){
     const scope = tg.closest('.overlay') || document.querySelector('.app > main') || document;
     if(scope.querySelector('.sr-tile.selected, .sc-tile.selected, .vg-card.dl-msel, .col-tile.csel')) return;   // picking already: a click picks
     e.preventDefault(); e.stopPropagation();
-    if(state._zoomEat && Date.now() - state._zoomEat < 700 && state._zoomTg === tg){ state._zoomEat = 0; return; }   // 3.9: a click on the big card's own tile only put it away
     if(wait && waitTg === tg && Date.now() - waitAt <= DESK_DBL_MS){
-      clearTimeout(wait); wait = null; waitTg = null;
+      clearTimeout(wait); wait = null; waitTg = null; state._zoomEat = 0;
       deskLongPress(tg, e);
       return;
     }
+    if(state._zoomEat && Date.now() - state._zoomEat < 700 && state._zoomTg === tg){ state._zoomEat = 0; return; }   // 3.9: a click on the big card's own tile only put it away
     clearTimeout(wait);
     waitTg = tg; waitAt = Date.now();
+    try{ zoomNow(tg, e.clientX, e.clientY); }catch(err){}   // 3.10: the big card at once -- no wait for a second click
     // 1.103: a plain click no longer opens the card's page (the right
     // mouse button shows everything); other tile actions still run
     // 3.9: ...it shows the card big beside the mouse (zoomTake)
     const cx = e.clientX, cy = e.clientY;
-    wait = setTimeout(()=>{ wait = null; waitTg = null; state._deskNoPage = Date.now(); state._deskClickAt = { x: cx, y: cy, el: tg, t: Date.now() }; try{ if(tg.isConnected) tg.click(); }catch(err){} }, DESK_DBL_MS);
+    wait = setTimeout(()=>{
+      wait = null; waitTg = null; state._deskNoPage = Date.now(); state._deskClickAt = { x: cx, y: cy, el: tg, t: Date.now() };
+      try{ if(tg.isConnected) tg.click(); }catch(err){}
+      if(state._deskClickAt){ state._deskClickAt = null; state._deskNoPage = 0; try{ cardZoom.hide(); }catch(err){} }   // 3.10: this tile's click does something else
+    }, DESK_DBL_MS);
   }, true);
   // the next press anywhere starts something new: a card page it opens may show
   window.addEventListener('pointerdown', (e)=>{ if(e.isTrusted) state._deskNoPage = 0; }, true);
@@ -46023,8 +46030,10 @@ document.addEventListener('keydown', (e)=>{
       // 2.48: it stands just beside the page's content, not at the window's far edge
       if(on){
         const ap = document.querySelector('.app');
-        const r = ap ? ap.getBoundingClientRect().right : window.innerWidth;
-        const x = Math.round(Math.min(r + 16, window.innerWidth - 24 - 52));
+        const ar = ap ? ap.getBoundingClientRect() : null;
+        const r = ar ? ar.right : window.innerWidth;
+        // 3.10: on the deck it stands at the LEFT of the cards -- the right is the tabs' side
+        const x = state.screen === 'decklist' ? Math.round(Math.max(24, (ar ? ar.left : 0) - 16 - 52)) : Math.round(Math.min(r + 16, window.innerWidth - 24 - 52));
         if(btn.style.left !== x + 'px'){ btn.style.left = x + 'px'; btn.style.right = 'auto'; }
       }
       const lbl = appLang() === 'nl' ? 'Terug naar boven' : 'Back to top';
@@ -46035,6 +46044,40 @@ document.addEventListener('keydown', (e)=>{
   window.addEventListener('scroll', soon, { passive: true });
   window.addEventListener('resize', soon);
   setInterval(soon, 1000);   // page changes without a scroll
+}
+/* 3.10 PC: a tab scrolled down gets its own back-to-top button, at the
+   right of its cards */
+{
+  let b = null, cur = null, t = 0;
+  const tabNow = ()=>document.querySelector('body > .overlay.dk-tab:not(.swipe-leaving), .app > main > .dk-tab:not([hidden]), #dlPanelBox.dk-side:has(> .panel-card)');
+  const sync = ()=>{
+    t = 0;
+    const de = document.documentElement;
+    const tab = (isDesk() && state.screen === 'decklist' && de.classList.contains('dk-tab-on') && !de.classList.contains('dk-tab-min')) ? tabNow() : null;
+    const on = !!tab && tab.scrollTop > 400;
+    if(on && !b){
+      b = document.createElement('button');
+      b.id = 'dkTabTop'; b.type = 'button';
+      b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
+      b.addEventListener('click', (e)=>{ e.stopPropagation(); const tb = cur; if(tb){ try{ tb.scrollTo({ top: 0, behavior: 'smooth' }); }catch(err){ tb.scrollTop = 0; } } });
+      document.body.appendChild(b);
+    }
+    if(b){
+      b.hidden = !on; cur = tab;
+      if(on){
+        const r = tab.getBoundingClientRect(), sbw = Math.max(0, tab.offsetWidth - tab.clientWidth);
+        const x = Math.round(r.right - sbw - 16 - 48) + 'px', y = Math.round(r.bottom - 16 - 48) + 'px';
+        if(b.style.left !== x) b.style.left = x;
+        if(b.style.top !== y) b.style.top = y;
+      }
+      const lbl = appLang() === 'nl' ? 'Terug naar boven' : 'Back to top';
+      if(b.title !== lbl){ b.title = lbl; b.setAttribute('aria-label', lbl); }
+    }
+  };
+  const soon = ()=>{ if(!t) t = requestAnimationFrame(sync); };
+  document.addEventListener('scroll', soon, { capture: true, passive: true });
+  window.addEventListener('resize', soon);
+  setInterval(soon, 1000);
 }
 /* 2.96 PC: Add a card's filter closes on a click beside it */
 function dkAdvOpenDesk(){
@@ -46205,6 +46248,17 @@ const HOVER_ZOOM_ON = false;   // 3.9: off -- a left click shows the card big
   }, true);
   document.addEventListener('mousedown', ()=>{ clearTimeout(t); t = null; }, true);
 }
+/* 3.10 PC: the big card straight from the clicked tile's picture */
+function zoomNow(tg, x, y){
+  const s0 = tg.tagName === 'IMG' ? (tg.dataset.artsrc || tg.currentSrc || tg.getAttribute('src') || '') : (tg.getAttribute('data-himg') || '');
+  const src = /scryfall\.io/.test(s0) ? s0.replace('/small/', '/large/').replace('/normal/', '/large/') : s0;
+  if(!src) return false;
+  cardZoom.show(src, x, y, zoomCardOf(tg), tg.tagName === 'IMG' ? (tg.getAttribute('alt') || '') : '');
+  document.getElementById('cardZoomBox')?.classList.remove('hover');
+  state._zoomTg = tg;
+  try{ cardZoom.price(zoomPriceText(tg)); }catch(e){}
+  return true;
+}
 function zoomTake(card){
   const np = state._deskNoPage;
   let zel = null;
@@ -46215,6 +46269,7 @@ function zoomTake(card){
       // 3.9 PC: the left click shows the card big, beside the mouse
       const k = state._deskClickAt; state._deskClickAt = null;
       if(!k || Date.now() - k.t > 2500) return true;
+      if(cardZoom.isOpen() && state._zoomTg === k.el) return true;   // 3.10: already shown at the click
       zel = k.el;
       const s0 = zel.tagName === 'IMG' ? (zel.dataset.artsrc || zel.currentSrc || zel.getAttribute('src') || '') : (zel.getAttribute('data-himg') || '');
       state._zoomAt = { x: k.x, y: k.y, src: s0, t: Date.now() };
