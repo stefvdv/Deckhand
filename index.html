@@ -4105,6 +4105,7 @@ button.win-banner.pro-winb{pointer-events:auto;border:none;cursor:pointer;font-f
 .pro-pick-in, .pro-pick-link{display:flex;gap:8px;flex:none;}
 .pro-pick-in input, .pro-pick-link input{flex:1;min-width:0;background:var(--field);border:1.5px solid var(--field-line);color:var(--ink-text);border-radius:10px;padding:11px 12px;font-size:16px;}
 .pro-pick-in .ghost-btn, .pro-pick-link .ghost-btn{flex:none;margin:0;}
+.pro-pick-in .primary-btn{flex:none;width:auto;margin:0;padding:0 22px;}
 .pro-pick-res{display:flex;flex-direction:column-reverse;gap:6px;flex:none;}
 .pro-hit{display:flex;align-items:center;gap:10px;width:100%;padding:6px;border-radius:10px;border:1.5px solid var(--field-line);background:var(--field);color:var(--ink-text);text-align:left;font-size:14.5px;cursor:pointer;}
 .pd-art{flex:none;width:54px;height:40px;border-radius:6px;background:var(--ink-deep) center/cover no-repeat;}
@@ -10203,23 +10204,19 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '3.0';
+const APP_VERSION = '3.1';
 const CHANGELOG_NOTES = {
   en: [
-    "60 cards and Duel pick 1v1 at once",
-    "Infect: the + adds poison",
-    "Hub: arrow toward whose turn it is",
-    "Hub menu closes after 4 seconds",
-    "Set life closes after 4 seconds",
-    "Counters show their number live"
+    "Who are you: wide field for new names",
+    "Forget a name: question on top",
+    "Hold a name to change it",
+    "Other players: no owner decks shown"
   ],
   nl: [
-    "60 kaarten en Duel kiezen meteen 1v1",
-    "Infect: de + geeft gif",
-    "Midden: pijltje naar wie aan de beurt",
-    "Middenmenu sluit na 4 seconden",
-    "Levens instellen sluit na 4 seconden",
-    "Tellers tonen hun getal live"
+    "Wie ben je: breed veld voor nieuwe naam",
+    "Naam vergeten: vraag staat bovenop",
+    "Houd een naam vast om te wijzigen",
+    "Andere spelers: geen eigen decks"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -10229,6 +10226,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-13';
 const CHANGELOG_HISTORY = [
+  { v: '3.0', d: '2026-12-13',
+    en: ["60 cards and Duel pick 1v1 at once", "Infect: the + adds poison", "Hub: arrow toward whose turn it is", "Hub menu closes after 4 seconds", "Set life closes after 4 seconds", "Counters show their number live"],
+    nl: ["60 kaarten en Duel kiezen meteen 1v1", "Infect: de + geeft gif", "Midden: pijltje naar wie aan de beurt", "Middenmenu sluit na 4 seconden", "Levens instellen sluit na 4 seconden", "Tellers tonen hun getal live"] },
   { v: '2.99', d: '2026-12-13',
     en: ["Advanced: the others dim on a target", "Pro and Casual now Advanced and Basic", "Tablet: bigger life counter buttons", "Menu: mana counters right in view", "Undo and redo say what they did", "PC: bigger mana curve"],
     nl: ["Uitgebreid: anderen dimmen bij doel", "Pro en Casual heten Uitgebreid en Basis", "Tablet: grotere knoppen life counter", "Menu: mana-tellers direct zichtbaar", "Ongedaan/opnieuw zegt wat het deed", "Pc: grotere manacurve"] },
@@ -42829,6 +42829,25 @@ function proNameAddCmdr(n, info){
   x.t = Date.now();
   proNamesSave(a);
 }
+/* 3.1: a dialog opened from a life-counter sheet rises above it */
+function proOnTop(id){ const e = document.getElementById(id); if(e) e.style.zIndex = 9600; }
+/* 3.1: a remembered name gets another spelling -- the seats, your own name
+   and the remembered commanders follow */
+function proNameRename(old, nw){
+  nw = String(nw || '').trim().slice(0, 24);
+  const ko = proNameKey(old), kn = proNameKey(nw);
+  if(!nw || nw === old) return false;
+  const a = proNamesAll();
+  if(kn !== ko && a.some(x=>proNameKey(x.n) === kn)) return 'dup';
+  const x = a.find(y=>proNameKey(y.n) === ko);
+  if(x){ x.n = nw; proNamesSave(a); } else proNameTouch(nw);
+  if(proNameKey(proMyName()) === ko){ try{ localStorage.setItem(LS_PREFIX + 'authorName', nw); }catch(e){} }
+  ensureLifePlayers().forEach(q=>{ if(q.who && proNameKey(q.who) === ko){ q.who = nw; q.name = nw; } });
+  try{ lifeAutosave(); }catch(e){}
+  return true;
+}
+/* 3.1: a seat taken by someone else -- not the owner of this phone */
+function proSeatIsOther(p){ const me = proMyName(); return !!(p && p.who && me && proNameKey(p.who) !== proNameKey(me)); }
 function proNameDel(n){ const k = proNameKey(n); proNamesSave(proNamesAll().filter(x=>proNameKey(x.n) !== k)); }
 /* "Name · deck" -- who a player was and what they played */
 function proWhoLabel(q){ if(!q) return ''; const d = q.deck || q.cmdr || ''; return q.name + (d ? ' · ' + d : ''); }
@@ -42856,19 +42875,30 @@ function proWhoPicker(i){
     const row = (n, sub, own)=>`<div class="pro-who-r${taken.has(proNameKey(n)) ? ' taken' : ''}"><button type="button" class="pro-who-b" data-pwn="${proAttr(n)}"><b>${escapeHtml(n)}${own ? ` <em>${nl ? 'ik' : 'me'}</em>` : ''}</b>${sub ? `<span>${escapeHtml(sub)}</span>` : ''}</button>${own ? '' : `<button type="button" class="pro-who-del" data-pwdel="${proAttr(n)}" aria-label="${nl ? 'Verwijderen' : 'Remove'}">✕</button>`}</div>`;
     const subOf = (x)=>x && x.c && x.c.length ? x.c.slice(0, 3).map(c=>c.deck || c.n).join(', ') : '';
     m.innerHTML = `<div class="deckpick br-sheet pro-who">
-      <div class="pro-pick-in"><input id="pwQ" type="text" maxlength="24" autocomplete="off" placeholder="${nl ? 'Nieuwe naam…' : 'New name…'}"><button type="button" class="primary-btn" id="pwAdd">${nl ? 'Kies' : 'Pick'}</button></div>
+      <div class="pro-pick-in"><input id="pwQ" type="text" maxlength="24" autocomplete="off" enterkeyhint="done" placeholder="${nl ? 'Nieuwe speler: typ een naam…' : 'New player: type a name…'}"><button type="button" class="primary-btn" id="pwAdd">${nl ? 'Kies' : 'Pick'}</button></div>
       <div class="pro-who-list">
         ${me ? row(me, subOf(proNameGet(me)), true) : ''}
         ${list.map(x=>row(x.n, subOf(x), false)).join('')}
         ${!me && !list.length ? `<div class="hint" style="padding:6px 2px;">${nl ? 'Nog geen namen. Typ hieronder je naam.' : 'No names yet. Type your name below.'}</div>` : ''}
       </div>
       <button type="button" class="ghost-btn" id="pwSkip">${nl ? 'Overslaan (' + escapeHtml(p.name) + ')' : 'Skip (' + escapeHtml(p.name) + ')'}</button>
-      <div class="br-title"><b>${nl ? 'Stoel ' + (i + 1) + ': wie ben je?' : 'Seat ' + (i + 1) + ': who are you?'}</b><span>${nl ? 'Per naam onthoudt de app welke commanders en decks je speelt.' : 'For each name the app remembers the commanders and decks played.'}</span></div>
+      <div class="br-title"><b>${nl ? 'Stoel ' + (i + 1) + ': wie ben je?' : 'Seat ' + (i + 1) + ': who are you?'}</b><span>${nl ? 'Kies een naam, of typ onderaan een nieuwe. Houd een naam vast om hem te wijzigen.' : 'Pick a name, or type a new one at the foot. Hold a name to change it.'}</span></div>
     </div>`;
-    m.querySelectorAll('[data-pwn]').forEach(b=>b.addEventListener('click', ()=>{ if(b.closest('.taken')){ toast(nl ? 'Die naam zit al aan tafel.' : 'That name is already at the table.'); return; } pick(b.dataset.pwn); }));
+    m.querySelectorAll('[data-pwn]').forEach(b=>proPress(b, ()=>{ if(b.closest('.taken')){ toast(nl ? 'Die naam zit al aan tafel.' : 'That name is already at the table.'); return; } pick(b.dataset.pwn); }, ()=>{
+      // 3.1: hold a name to change it
+      const old = b.dataset.pwn;
+      openInAppPrompt(nl ? 'Naam wijzigen' : 'Change name', nl ? 'Naam' : 'Name', old, (v)=>{
+        if(v == null) return;
+        const r = proNameRename(old, v);
+        if(r === 'dup') toast(nl ? 'Die naam bestaat al.' : 'That name already exists.');
+        else if(r){ renderLifeGrid(); paint(); }
+      });
+      proOnTop('inAppPrompt');
+    }, 520, 0));
     m.querySelectorAll('[data-pwdel]').forEach(b=>b.addEventListener('click', ()=>{
       const n = b.dataset.pwdel;
       openInAppConfirm(nl ? `${n} vergeten? De potjes blijven bewaard.` : `Forget ${n}? The games stay saved.`, (ok)=>{ if(ok){ proNameDel(n); paint(); } }, { ok: nl ? 'Vergeten' : 'Forget', danger: true });
+      proOnTop('inAppConfirm');
     }));
     const q = m.querySelector('#pwQ');
     m.querySelector('#pwAdd').addEventListener('click', ()=>{ const v = q.value.trim(); if(v){ if(taken.has(proNameKey(v))){ toast(nl ? 'Die naam zit al aan tafel.' : 'That name is already at the table.'); return; } pick(v); } });
@@ -43659,7 +43689,7 @@ function openProCmdrPicker(i){
   const m = document.createElement('div');
   m.className = 'deckpick-scrim'; m.id = 'proPickSheet'; m.style.zIndex = 9000;
   const taken = new Set(ps.filter((q, j)=>j !== i && q.cmdr && q.cmdr.deckId).map(q=>q.cmdr.deckId));
-  const decks = proOwnDecks();
+  const decks = proSeatIsOther(p) ? [] : proOwnDecks();   // 3.1: someone else plays their own decks
   // bottom-up: the search field is first, at the foot; results stack above it
   m.innerHTML = `<div class="deckpick br-sheet pro-pick">
     <div class="pro-pick-in"><input id="proPickQ" type="search" autocomplete="off" placeholder="${nl ? 'Zoek een ' + w + '…' : 'Search a ' + w + '…'}"><button type="button" class="ghost-btn" id="proPickNone">${nl ? 'Zonder' : 'None'}</button></div>
@@ -43710,7 +43740,7 @@ function openProCmdrPicker(i){
 function proPickName(i, name, id, closePicker){
   const nl = proNL();
   const low = String(name).toLowerCase();
-  const mine = proOwnDecks().filter(d=>(d.admiral && d.admiral.name.toLowerCase() === low) || (d.partner && d.partner.name.toLowerCase() === low));
+  const mine = (proSeatIsOther(ensureLifePlayers()[i]) ? [] : proOwnDecks()).filter(d=>(d.admiral && d.admiral.name.toLowerCase() === low) || (d.partner && d.partner.name.toLowerCase() === low));
   const plain = { n: name, art: id ? guideArtUrl(id) : '' };
   closePicker();
   if(!mine.length){ proSetCmdr(i, plain); return; }
