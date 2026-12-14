@@ -6811,9 +6811,12 @@ async function ensureCmdrBans(force){
       next = d.has_more ? d.next_page : null;
     }
     if(names.size){
+      const before = (state.cmdrBans && state.cmdrBans.names || []).join('|');
       state.cmdrBans = { t: Date.now(), names: Array.from(names).sort((a,b)=>a.localeCompare(b)) };
       try{ localStorage.setItem(LS_PREFIX+'cmdrBans', JSON.stringify(state.cmdrBans)); }catch(e){}
       _cmdrBansTouchUi();
+      // 3.21: a list that moved while the app is open is news now, not next start
+      if(before && before !== state.cmdrBans.names.join('|')) setTimeout(()=>{ try{ maybeShowFormatChanges(); }catch(e){} }, 400);
     }
   }catch(e){}
   finally{ _cmdrBansLoading = false; }
@@ -9058,11 +9061,55 @@ const GAME_CHANGERS = new Set([
   'Aura Shards','Coalition Victory','Grand Arbiter Augustin IV','Notion Thief',
   'Ancient Tomb','Chrome Mox','Field of the Dead','Glacial Chasm','Grim Monolith','Lion\'s Eye Diamond','Mana Vault','Mishra\'s Workshop','Mox Diamond','Panoptic Mirror','The One Ring','The Tabernacle at Pendrell Vale'
 ]);
+/* 3.21: the live list (Scryfall is:gamechanger, refreshed daily) rules
+   over a card's stored flag: a flag saved in a deck never changes when WotC
+   updates the list, the live list does. */
+let _gcLive = null;
+function gcLiveSet(){
+  if(_gcLive) return _gcLive.set;
+  let g = null; try{ g = JSON.parse(localStorage.getItem(LS_PREFIX+'gcList')||'null'); }catch(e){}
+  if(g && Array.isArray(g.names) && g.names.length > 20){ _gcLive = { t: g.t || 0, names: g.names, set: new Set(g.names) }; return _gcLive.set; }
+  return null;
+}
+/* 3.21: the "Permanent Fast Mana" Game Changers (Brackets update of
+   14 Dec 2026): none in bracket 3, at most three in bracket 4. */
+const GC_FAST_MANA = new Set(['Ancient Tomb','Chrome Mox','Gaea\'s Cradle','Gemstone Caverns','Grim Monolith','Lion\'s Eye Diamond','Mana Vault','Mishra\'s Workshop','Mox Amber','Mox Diamond','Mox Opal','Serra\'s Sanctum']);
+function isGcFastMana(c){ return !!c && isGameChanger(c) && GC_FAST_MANA.has(frontFace(c).name || c.name); }
 function isGameChanger(c){
   if(!c) return false;
-  // The card's own Scryfall flag rules whenever present — always current.
+  const live = gcLiveSet();
+  if(live){ const n = frontFace(c).name || c.name; return live.has(n) || live.has(c.name); }
+  // The card's own Scryfall flag rules whenever present.
   if(typeof c.game_changer === 'boolean') return c.game_changer;
   return GAME_CHANGERS.has(frontFace(c).name || c.name);
+}
+let _gcLoading = false;
+async function ensureGcList(force){
+  gcLiveSet();
+  if(!force && _gcLive && Date.now() - (_gcLive.t || 0) < 12*60*60*1000) return false;
+  if(_gcLoading) return false;
+  _gcLoading = true;
+  try{
+    const names = new Set();
+    let next = `${SF_BASE}/cards/search?order=name&unique=cards&q=${encodeURIComponent('is:gamechanger')}`, guard = 0;
+    while(next && guard < 4){
+      guard++;
+      const r = await sfFetch(next, 0, true);
+      if(!r.ok) break;
+      const d = await r.json();
+      (d.data||[]).forEach(c=>{ if(c && c.name) names.add(c.name.split(' // ')[0]); });
+      next = d.has_more ? d.next_page : null;
+    }
+    if(names.size > 20 && !next){
+      const list = Array.from(names).sort((a,b)=>a.localeCompare(b));
+      const before = _gcLive ? _gcLive.names.join('|') : '';
+      _gcLive = { t: Date.now(), names: list, set: new Set(list) };
+      try{ localStorage.setItem(LS_PREFIX+'gcList', JSON.stringify({ t: _gcLive.t, names: list })); }catch(e){}
+      return before !== list.join('|');
+    }
+  }catch(e){}
+  finally{ _gcLoading = false; }
+  return false;
 }
 function gcMarkHtml(c){ return isGameChanger(c) ? `<span class="gc-mark" title="Game Changer"><span>GC</span></span>` : ''; }
 /* The bottom-left badge rail: UB, the spoiler 🔮 (matching the Spoilers
@@ -10491,15 +10538,19 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '3.20';
+const APP_VERSION = '3.21';
 const CHANGELOG_NOTES = {
   en: [
-    "Deck search no longer spills over",
-    "Tablet: menu ring sits close to judge"
+    "News shows Game Changer changes",
+    "Commander list shows Game Changers",
+    "Brackets follow the Dec 14 update",
+    "Android: push on bans and GC changes"
   ],
   nl: [
-    "Deck zoeken loopt niet meer over",
-    "Tablet: menuring dicht om de judge"
+    "Nieuws toont Game Changer-wijzigingen",
+    "Commander-lijst toont Game Changers",
+    "Brackets volgen update van 14 dec",
+    "Android: melding bij bans en GC"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -10509,6 +10560,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-14';
 const CHANGELOG_HISTORY = [
+  { v: '3.20', d: '2026-12-14',
+    en: ["Deck search no longer spills over", "Tablet: menu ring sits close to judge"],
+    nl: ["Deck zoeken loopt niet meer over", "Tablet: menuring dicht om de judge"] },
   { v: '3.19', d: '2026-12-14',
     en: ["Game list scrolls in its own box", "Hold a game to change or delete it"],
     nl: ["Potjeslijst scrolt in eigen vak", "Houd een potje vast: aanpassen/weg"] },
@@ -11562,7 +11616,8 @@ function formatSnapshotNow(){
     p: Object.keys(autoSets.previewMeta||{}).filter(isPreviewSet).map(c=>autoSets.names[c]||c).sort(),
     pc: Object.keys(autoSets.previewMeta||{}).filter(isPreviewSet).reduce((m,c)=>{ m[c] = autoSets.previewSeen[c]||0; return m; }, {}),
     r: (RULES_OVERRIDE.quick||[]).join('\n') + '|' + (RULES_OVERRIDE.full||[]).join('\n'),
-    fb: newsBanLists()
+    fb: newsBanLists(),
+    gc: (gcLiveSet() && _gcLive) ? _gcLive.names.slice() : null   // 3.21: Commander's Game Changers
   };
 }
 /* 2.13: the ban lists the app keeps itself, per format (Admiral's comes
@@ -11626,6 +11681,14 @@ function maybeShowFormatChanges(){
       if(add.length || del.length) banMoves.push({ f, add, del });
     });
     now.fb = nfb;
+    // 3.21: Game Changers in and out (a list first seen is only noted;
+    // half the list gone at once is a broken download)
+    let gcIn = [], gcOut = [];
+    if(!now.gc) now.gc = prev.gc || null;
+    else if(prev.gc){
+      gcIn = diff(now.gc, prev.gc); gcOut = diff(prev.gc, now.gc);
+      if(gcOut.length > 15 && gcOut.length > prev.gc.length / 2){ now.gc = prev.gc; gcIn = []; gcOut = []; }
+    }
     // UB sets are ordinary sets to the app; only Admiral's rules single
     // them out, so the popup never announces them.
     const ubAdded = [], ubRemoved = [];
@@ -11645,7 +11708,7 @@ function maybeShowFormatChanges(){
     const rCap = arr=>arr.length > 6 ? arr.slice(0, 6).concat([(appLang() === 'nl' ? '… en ' : '… and ') + (arr.length - 6) + (appLang() === 'nl' ? ' meer' : ' more')]) : arr;
     const rNew = rulesChanged ? rCap(diff(rLines(now.r), rLines(prev.r)).map(rPlain)) : [];
     const rGone = rulesChanged ? rCap(diff(rLines(prev.r), rLines(now.r)).map(rPlain)) : [];
-    if(!banned.length && !unbanned.length && !ubAdded.length && !ubRemoved.length && !newSets.length && !spoiled.length && !rulesChanged && !banMoves.length){
+    if(!banned.length && !unbanned.length && !ubAdded.length && !ubRemoved.length && !newSets.length && !spoiled.length && !rulesChanged && !banMoves.length && !gcIn.length && !gcOut.length){
       // nothing to tell: what this start knows is the new baseline (lists
       // seen for the first time included)
       try{ localStorage.setItem(LS_PREFIX+'formatSnap', JSON.stringify(now)); }catch(e){}
@@ -11655,9 +11718,9 @@ function maybeShowFormatChanges(){
     // sets or spoilers → the Spoilers page; ban moves → that format's ban
     // list; a rules rewrite → Admiral's rules.
     const dest = (newSets.length || spoiled.length || ubAdded.length || ubRemoved.length) ? 'spoilers'
-               : (banned.length || unbanned.length || banMoves.length) ? 'bans'
+               : (banned.length || unbanned.length || banMoves.length || gcIn.length || gcOut.length) ? 'bans'
                : 'rules';
-    const banFmt = (banned.length || unbanned.length) ? 'admiral' : (banMoves[0] ? banMoves[0].f : 'admiral');
+    const banFmt = (banned.length || unbanned.length) ? 'admiral' : (banMoves[0] ? banMoves[0].f : (gcIn.length || gcOut.length) ? 'commander' : 'admiral');
     if(document.getElementById('formatChangeScrim') || document.getElementById('showcaseOverlay')) return;  // next launch
     // 1.41: another note on screen -- this one follows when it closes. The
     // snapshot only moves on when THIS note is dismissed, so whatever piles
@@ -11676,6 +11739,8 @@ function maybeShowFormatChanges(){
         ${sec(NLf ? '🚫 Nieuw verboden in Admiral' : '🚫 Newly banned in Admiral', banned)}
         ${sec(NLf ? '✅ Niet meer verboden in Admiral' : '✅ Unbanned in Admiral', unbanned)}
         ${banMoves.map(m=>sec((NLf ? '🚫 Nieuw verboden in ' : '🚫 Newly banned in ') + escapeHtml(fmtLabelOf(m.f)), m.add) + sec((NLf ? '✅ Niet meer verboden in ' : '✅ Unbanned in ') + escapeHtml(fmtLabelOf(m.f)), m.del)).join('')}
+        ${sec(NLf ? '⚡ Nieuwe Game Changers (Commander)' : '⚡ New Game Changers (Commander)', gcIn)}
+        ${sec(NLf ? '➖ Geen Game Changer meer' : '➖ No longer a Game Changer', gcOut)}
         ${sec(inlIco('planet', 15) + (NLf ? 'Universes Beyond-sets erbij' : 'Universes Beyond sets added'), ubAdded)}
         ${sec(inlIco('planet', 15) + (NLf ? 'Universes Beyond-sets eraf' : 'Universes Beyond sets removed'), ubRemoved)}
         ${rulesChanged ? `<p style="margin:8px 0 2px;"><strong>📜 ${NLf ? 'De Admiral-regels zijn bijgewerkt' : 'The Admiral rules were updated'}</strong></p>`
@@ -13239,9 +13304,9 @@ const GUIDE_Q = [
   { k:'colors', colors:true, q:['Welke kleuren?', 'Which colours?'], s:['Tik één keer voor "graag", twee keer voor "liever niet".', 'Tap once for "yes please", twice for "rather not".'] },
   { k:'power', q:['Hoe sterk mag het deck zijn?', 'How strong should the deck be?'], s:['Volgens de officiële Commander Brackets.', 'By the official Commander Brackets.'], o:[
     { v:'casual', l:['Casual', 'Casual'], d:['Ontspannen potjes, precons en zelfgemaakte thema’s. (bracket 1–2)', 'Relaxed games, precons and homebrew themes. (brackets 1–2)'], p:{ br:[1, 2] } },
-    { v:'focused', l:['Gemiddeld', 'Focused'], d:['Een sterk plan, maar zonder snelle combo’s. (bracket 3)', 'A strong plan, but no fast combos. (bracket 3)'], p:{ br:[3] } },
-    { v:'high', l:['Sterk', 'Strong'], d:['Alles uit de kast, maar nog geen toernooi. (bracket 4)', 'Everything out, short of a tournament. (bracket 4)'], p:{ br:[4] } },
-    { v:'cedh', l:['cEDH', 'cEDH'], d:['Toernooiniveau: zo snel en sterk als het kan. (bracket 5)', 'Tournament level: as fast and strong as it gets. (bracket 5)'], p:{ br:[5] } }
+    { v:'focused', l:['Gemiddeld', 'Focused'], d:['Een sterk plan, zonder 2-kaart-combo’s of snelle mana. (bracket 3, Clash)', 'A strong plan, no 2-card combos or fast mana. (bracket 3, Clash)'], p:{ br:[3] } },
+    { v:'high', l:['Sterk', 'Strong'], d:['Krachtig, met hooguit 6 Game Changers. (bracket 4, High-Power)', 'Powerful, at most 6 Game Changers. (bracket 4, High-Power)'], p:{ br:[4] } },
+    { v:'cedh', l:['Onbeperkt', 'Unlimited'], d:['Geen grenzen, tot cEDH-niveau. (bracket 5, Unlimited)', 'No limits, up to cEDH. (bracket 5, Unlimited)'], p:{ br:[5] } }
   ]},
   { k:'budget', q:['Wat is je budget?', 'What is your budget?'], o:[
     { v:'low', l:['Tot €50', 'Up to €50'], p:{ bu:[1, .4, 0] } },
@@ -30303,7 +30368,7 @@ function printProxyImages(d, imgs){
 /* ── Bracket estimate ─ the WotC power brackets, approximated from local
    signals: Game Changer count and 2-card combos. No GC and no combo ≈
    bracket 2 (core); a few of either ≈ 3 (upgraded); heavy ≈ 4 (optimized).
-   Bracket 5 (cEDH) is a human claim, never an app's — we cap at 4. ── */
+   3.21: the limits of the 14 Dec 2026 update are in bracketEstimate. ── */
 function comboEndsGames(c){
   const r = String((c && c.r) || '').toLowerCase();
   if(!r) return false;
@@ -30334,7 +30399,7 @@ function bracketChipText(e){ return `⚔ Bracket ${e.manual ? '' : '~'}${e.b} ·
 function bracketChipHtml(d, c2){
   const e = bracketShown(d, c2);
   const NL = appLang() === 'nl';
-  const tip = e.manual ? (NL ? 'Zelf ingesteld · tik om te wijzigen' : 'Set by you · tap to change') : (NL ? 'Schatting uit Game Changers en 2-kaart-combo\u2019s · tik om zelf in te stellen' : 'Estimate from Game Changers and 2-card combos · tap to set it yourself');
+  const tip = e.manual ? (NL ? 'Zelf ingesteld · tik om te wijzigen' : 'Set by you · tap to change') : (NL ? 'Schatting uit Game Changers, snelle mana, extra beurten en 2-kaart-combo\u2019s · tik om zelf in te stellen' : 'Estimate from Game Changers, fast mana, extra turns and 2-card combos · tap to set it yourself');
   return `<div class="dl-bracket" id="dlBracket" role="button" tabindex="0" data-notr title="${escapeHtml(tip)}" style="cursor:pointer;"><span class="dlb-t">${bracketChipText(e)}</span>${e.manual ? ' <span class="dlb-ed" aria-hidden="true">\u270e</span>' : ''}${e.why ? `<span class="dlb-why" style="display:block;margin-top:3px;font-size:12px;letter-spacing:0;color:var(--sub-text);-webkit-text-fill-color:var(--sub-text);background:none;white-space:pre-line;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;">${escapeHtml(e.why)}</span>` : ''}</div>`;
 }
 // 2.60: a tap on the bracket chip sets it yourself, with your reasoning
@@ -30345,7 +30410,7 @@ document.addEventListener('click', (ev)=>{
   if(d) openBracketSheet(d);
 });
 const _bkC2 = new Map();   // deck id -> 2-card combos found (not saved)
-const BRACKET_NAMES = { 1: ['Exhibition', 'Exhibition'], 2: ['Core', 'Core'], 3: ['Upgraded', 'Upgraded'], 4: ['Optimized', 'Optimized'], 5: ['cEDH', 'cEDH'] };
+const BRACKET_NAMES = { 1: ['Exhibition', 'Exhibition'], 2: ['Battlecruiser', 'Battlecruiser'], 3: ['Clash', 'Clash'], 4: ['High-Power', 'High-Power'], 5: ['Unlimited', 'Unlimited'] };   // 3.21: Brackets update of 14 Dec 2026
 function openBracketSheet(d){
   if(!d) return;
   const nl = appLang() === 'nl';
@@ -30363,7 +30428,7 @@ function openBracketSheet(d){
     </div>
     <label for="bkWhy" style="display:block;font-size:13px;color:var(--sub-text);margin:2px 0 4px;">${nl ? 'Redenering' : 'Reasoning'}</label>
     <textarea id="bkWhy" rows="4" maxlength="1000" placeholder="${nl ? 'Waarom dit bracket? Bijv. 2 Game Changers, geen combo\u2019s, geen extra beurten.' : 'Why this bracket? E.g. 2 Game Changers, no combos, no extra turns.'}" style="width:100%;box-sizing:border-box;margin:0 0 6px;background:var(--ink-2);border:2px solid var(--brass-dim);border-radius:8px;color:var(--ink-text);padding:10px;font-size:15px;font-family:inherit;resize:vertical;">${escapeHtml(e.why)}</textarea>
-    <small style="display:block;font-size:12px;color:var(--sub-text);margin:0 0 12px;">${nl ? `Schatting: ${e.gc} Game Changer${e.gc === 1 ? '' : 's'}${e.c2 ? ` · ${e.c2} 2-kaart-combo${e.c2 === 1 ? '' : '\u2019s'}` : ''}.` : `Estimate: ${e.gc} Game Changer${e.gc === 1 ? '' : 's'}${e.c2 ? ` · ${e.c2} two-card combo${e.c2 === 1 ? '' : 's'}` : ''}.`}</small>
+    <small style="display:block;font-size:12px;color:var(--sub-text);margin:0 0 12px;">${nl ? `Schatting: ${e.gc} Game Changer${e.gc === 1 ? '' : 's'}${e.fm ? ` (${e.fm} snelle mana)` : ''}${e.xt ? ` · ${e.xt} extra-beurtkaart${e.xt === 1 ? '' : 'en'}` : ''}${e.c2 ? ` · ${e.c2} 2-kaart-combo${e.c2 === 1 ? '' : '\u2019s'}` : ''}. Massale landvernietiging telt de app niet.` : `Estimate: ${e.gc} Game Changer${e.gc === 1 ? '' : 's'}${e.fm ? ` (${e.fm} fast mana)` : ''}${e.xt ? ` · ${e.xt} extra-turn card${e.xt === 1 ? '' : 's'}` : ''}${e.c2 ? ` · ${e.c2} two-card combo${e.c2 === 1 ? '' : 's'}` : ''}. Mass land denial is not counted.`}</small>
     <div style="display:flex;gap:10px;"><button class="dp-cancel" id="bkCancel" style="flex:1;margin:0;">${nl ? 'Annuleren' : 'Cancel'}</button><button class="primary-btn" id="bkSave" style="flex:1;margin:0;">${nl ? 'Opslaan' : 'Save'}</button></div>
   </div>`;
   const paint = ()=>el.querySelectorAll('[data-bk]').forEach(b=>{ b.style.borderColor = (+b.dataset.bk === pick) ? 'var(--brass)' : 'var(--line)'; });
@@ -30382,14 +30447,24 @@ function openBracketSheet(d){
     toast(pick ? (nl ? `Bracket ${pick} opgeslagen.` : `Bracket ${pick} saved.`) : (nl ? 'Bracket volgt weer de schatting.' : 'Bracket follows the estimate again.'));
   });
 }
+/* 3.21: the limits of the Brackets update of 14 Dec 2026 --
+   1-2: no Game Changers, at most 1 extra-turn card, no 2-card combos;
+   3 Clash: up to 3 GC but none of the permanent fast mana, no 2-card combos;
+   4 High-Power: up to 6 GC, at most 3 of them fast mana;
+   5 Unlimited: anything beyond that. Mass land denial is left to you. */
 function bracketEstimate(d, combos2){
-  let gc = 0;
-  d.cards.concat(deckLeaders(d)).forEach(c=>{ try{ if(isGameChanger(c)) gc++; }catch(e){} });
+  let gc = 0, fm = 0, xt = 0;
+  const seenXt = new Set();
+  d.cards.concat(deckLeaders(d)).forEach(c=>{
+    try{ if(isGameChanger(c)){ gc++; if(isGcFastMana(c)) fm++; } }catch(e){}
+    try{ const n = c.name; if(!seenXt.has(n) && /\btakes? an extra turn\b|\bextra turns? after this one\b/i.test(oracleAllText(c) || '')){ seenXt.add(n); xt++; } }catch(e){}
+  });
   const c2 = combos2 == null ? 0 : combos2;
   let b = 2;
-  if(gc > 0 || c2 > 0) b = 3;
-  if(gc > 3 || c2 >= 2) b = 4;
-  return { b, gc, c2 };
+  if(gc > 0) b = 3;
+  if(fm > 0 || c2 > 0 || gc > 3 || xt > 1) b = 4;
+  if(gc > 6 || fm > 3) b = 5;
+  return { b, gc, c2, fm, xt };
 }
 /* ── Price history ─ the daily breadcrumbs the recorder has been leaving
    since v421, drawn as a brass line. Young histories say so honestly. ── */
@@ -31145,6 +31220,7 @@ async function fillBanList(fmt, box){
       const B = fmtBanSets(fmt);
       window._banCache[fmt] = { names: B.names, more: false, total: B.names.length, restricted: B.restrictedNames };
     } else if(fmt === 'commander' && state.cmdrBans && Array.isArray(state.cmdrBans.names) && state.cmdrBans.names.length > 20){
+      try{ await ensureGcList(false); }catch(e){}
       // 2.13: the list the deck checks (and the news note) use
       const n = state.cmdrBans.names.slice().sort((a,b)=>a.localeCompare(b));
       window._banCache.commander = { names: n, more: false, total: n.length };
@@ -31168,7 +31244,15 @@ async function fillBanList(fmt, box){
       + whyHtml
       + `<div>${isConstructedFmt(fmt) ? `<div class="ban-sub">${trS('Banned')} · ${b.names.length}</div>` : ''}${b.names.length ? grid(b.names) : `<div class="l2">${trS('Nothing banned beyond ante, Conspiracy and sticker cards.')}</div>`}</div>`
       + (b.more ? `<div class="l2">… ${b.total} total — full list on Scryfall.</div>` : '')
-      + (b.restricted && b.restricted.length ? `<div><div class="ban-sub">${trS('Restricted — 1 copy')} · ${b.restricted.length}</div>${grid(b.restricted)}</div>` : '');
+      + (b.restricted && b.restricted.length ? `<div><div class="ban-sub">${trS('Restricted — 1 copy')} · ${b.restricted.length}</div>${grid(b.restricted)}</div>` : '')
+      + (fmt === 'commander' && gcLiveSet() ? (()=>{
+          // 3.21: the Game Changers ride along with Commander's list
+          const NLb = appLang() === 'nl', all = _gcLive.names;
+          const fm = all.filter(n=>GC_FAST_MANA.has(n)), rest = all.filter(n=>!GC_FAST_MANA.has(n));
+          return `<div><div class="ban-sub">Game Changers · ${all.length}</div>`
+            + (fm.length ? `<div class="l2">${NLb ? 'Snelle mana (permanent)' : 'Permanent fast mana'} · ${fm.length}</div>${grid(fm)}` : '')
+            + `<div class="l2">${NLb ? 'Overige' : 'Others'} · ${rest.length}</div>${grid(rest)}</div>`;
+        })() : '');
   }catch(e){ box.innerHTML = '<span class="l2">Couldn\u2019t load this ban list right now.</span>'; }
 }
 async function openBanCardPreview(btn){
@@ -38906,7 +38990,7 @@ document.addEventListener('click', (e)=>{ if(e.target.closest && e.target.closes
    4.3 the app downloads it and opens Android's installer itself; an older
    app hands the download to the browser. Android always asks the person to
    confirm, and the same signature means every deck and card stays. */
-const APK_LATEST = '1.7';
+const APK_LATEST = '1.8';
 /* The APK line restarted at 1.0 too (it was 3.0 ... 5.0). An app from the old
    line is always older than any app from the new one. */
 function apkCmp(a, b){
@@ -46154,6 +46238,7 @@ try{
         // hoort de spoilerpagina te openen, niet stilletjes thuis te landen.
         const pages = { decks:'decks', search:'search', browse:'browse', collection:'collection',
                         extras:'settings', settings:'settings', spoilers:'spoilers', news:'news' };
+        if(_goParam === 'bans'){ openBanListSheet('commander'); return; }   // 3.21: from the ban/Game Changer push
         if(_goParam === 'wants'){ state.colFilter.binder = '__wants__'; switchPage('collection'); return; }
         if(pages[_goParam]) switchPage(pages[_goParam]);
       }catch(e){}
@@ -47552,6 +47637,9 @@ function appBackStep(viaHistory){
 }
 render();
 loadSettings().then(()=>{ render(); try{ ensureCmdrBans(); }catch(e){} });
+// 3.21: Game Changers and the Commander banlist are checked at start too, so
+// a WotC update reaches the news note without opening a deck first
+setTimeout(async ()=>{ try{ if(await ensureGcList(false)) maybeShowFormatChanges(); }catch(e){} }, 12000);
 // 2.13: once a day, quietly, every format's ban list -- so the news note
 // knows what changed, in Commander as much as in Modern
 setTimeout(()=>{ BAN_LIVE_FMTS.filter(f=>f !== 'vintage').forEach(f=>{ try{ ensureFmtBans(f); }catch(e){} }); }, 20000);
