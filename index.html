@@ -10488,19 +10488,15 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '3.17';
+const APP_VERSION = '3.18';
 const CHANGELOG_NOTES = {
   en: [
-    "Life counter: a short guide in Basic",
-    "Advanced: a guided walk, step by step",
-    "Guide shows each gesture as it goes",
-    "Guide again: Settings → Show the guide"
+    "Sharing: link with or without the guide",
+    "Maker: test the guide as a newcomer"
   ],
   nl: [
-    "Life counter: korte uitleg bij Basis",
-    "Uitgebreid: uitleg stap voor stap",
-    "Uitleg toont elk gebaar met animatie",
-    "Opnieuw: Instellingen → Uitleg opnieuw"
+    "Delen: link met of zonder uitleg",
+    "Maker: uitleg testen als nieuweling"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -10510,6 +10506,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-14';
 const CHANGELOG_HISTORY = [
+  { v: '3.17', d: '2026-12-14',
+    en: ["Life counter: a short guide in Basic", "Advanced: a guided walk, step by step", "Guide shows each gesture as it goes", "Guide again: Settings → Show the guide"],
+    nl: ["Life counter: korte uitleg bij Basis", "Uitgebreid: uitleg stap voor stap", "Uitleg toont elk gebaar met animatie", "Opnieuw: Instellingen → Uitleg opnieuw"] },
   { v: '3.16', d: '2026-12-14',
     en: ["Middle menu is a ring around the judge", "Maybeboard: type, mana value, name", "Scryfall tags start switched off", "Scryfall tags keep your own tags safe", "New cards show as a picture too"],
     nl: ["Middenmenu is een ring om de judge", "Maybeboard: type, manawaarde, naam", "Scryfall-tags staan standaard uit", "Scryfall-tags laten je eigen tags heel", "Nieuwe kaarten ook als plaatje"] },
@@ -16018,8 +16017,8 @@ function createNewDeck(name, fmt, cmd, partner){
   // explanation (once per device)
   let tipFirst = false, tipAdm = false;
   try{
-    tipFirst = !(state.decksIndex || []).length && !localStorage.getItem(LS_PREFIX + 'firstDeckTips');
-    tipAdm = (fmt || '') === 'admiral' && !(state.decksIndex || []).some(x=>deckFormat(x) === 'admiral') && !localStorage.getItem(LS_PREFIX + 'admiralTips');
+    tipFirst = (state._asNew || !(state.decksIndex || []).length) && !localStorage.getItem(LS_PREFIX + 'firstDeckTips');
+    tipAdm = (fmt || '') === 'admiral' && (state._asNew || !(state.decksIndex || []).some(x=>deckFormat(x) === 'admiral')) && !localStorage.getItem(LS_PREFIX + 'admiralTips');
   }catch(e){}
   // Born where you stand: creating a deck while inside a folder files it there.
   const homeFolder = (state.screen === 'decks' && !isFmtFolder(state.folderNav)) ? (state.folderNav || null) : null;
@@ -38986,12 +38985,12 @@ function apkUpdateCheck(){
     openApkUpdateSheet();
   }catch(e){}
 }
-function shareAppText(lang, invite){
+function shareAppText(lang, invite, guide){
   // ?v=<version>: every release is a link WhatsApp has never seen, so it
   // fetches the preview card (og-image.png) fresh instead of reusing an old
   // cached one -- shares within one version still reuse the good card.
   // 2.69: the invite rides in the link (and as a code to type in the app).
-  const S = DECKHAND_SITE, site = S + (invite ? '?invite=' + invite : '?v=' + APP_VERSION), apk = S + 'Deckhand.apk?v=' + APK_LATEST;   // 2.40: never a cached older app
+  const S = DECKHAND_SITE, site = S + (invite ? '?invite=' + invite : '?v=' + APP_VERSION) + (guide === false ? '&guide=0' : ''), apk = S + 'Deckhand.apk?v=' + APK_LATEST;   // 2.40: never a cached older app
   const nice = invite ? invite.slice(0, 4) + '-' + invite.slice(4) : '';
   if(lang === 'nl') return `Deckhand — de complete Magic: The Gathering-app. Gratis, zonder reclame.
 ${site}${invite ? `
@@ -40198,6 +40197,7 @@ async function openMakerPanel(){
           <button type="button" class="ghost-btn" id="mkOwner">${T('Makerscode opnieuw', 'Maker code again')}</button>
           <button type="button" class="ghost-btn" id="mkInvite">${T('Uitnodiging delen', 'Share an invite')}</button>
           <button type="button" class="ghost-btn" id="mkDev">${T('Toestelnummer', 'Device number')}</button>
+          <button type="button" class="ghost-btn" id="mkGuide">${T('Uitleg testen als nieuweling', 'Test the guide as a newcomer')}</button>
         </div>
         <p class="hint" style="margin:8px 0 0;line-height:1.45;">${T('Ook zonder dit paneel: lang drukken op \u201cDeel de app\u201d = makerscode invullen (zo krijgt een nieuw toestel dit paneel); lang drukken op de regel met de versie onderaan Extras = diagnose kopi\u00ebren.', 'Without this panel too: long-press \u201cShare the app\u201d = enter the maker code (that is how a new device gets this panel); long-press the version line at the bottom of Extras = copy diagnostics.')}</p>
         <p class="hint" style="margin:8px 0 0;line-height:1.6;">${T('Beheer', 'Admin')}: <a class="mk-a" href="https://dash.cloudflare.com/" target="_blank" rel="noopener">Cloudflare</a> \u00b7 <a class="mk-a" href="https://resend.com/emails" target="_blank" rel="noopener">Resend</a> \u00b7 <a class="mk-a" href="https://platform.claude.com/" target="_blank" rel="noopener">Claude Console</a> \u00b7 <a class="mk-a" href="https://github.com/stefvdv/Deckhand/actions" target="_blank" rel="noopener">GitHub Actions</a></p></div>`
@@ -40205,7 +40205,21 @@ async function openMakerPanel(){
   body.querySelector('#mkDiag')?.addEventListener('click', ()=>copyDiagnostics());
   body.querySelector('#mkOwner')?.addEventListener('click', ()=>openShareOwnerPrompt(true));
   body.querySelector('#mkInvite')?.addEventListener('click', ()=>{ brSheetClose('makerSheet'); shareAppGuarded(); });
+  body.querySelector('#mkGuide')?.addEventListener('click', ()=>{ brSheetClose('makerSheet'); setTimeout(makerGuideTest, 300); });
   body.querySelector('#mkDev')?.addEventListener('click', ()=>{ const d = judgeDevice(); try{ navigator.clipboard.writeText(d); }catch(e){} toast(T('Toestelnummer: ', 'Device number: ') + d); });
+}
+/* 3.18: the maker walks the whole guide as a newcomer would -- only the
+   "seen" marks are cleared, no deck or setting is touched. Until the next
+   start, the first deck explanation also shows on a new deck. */
+function makerGuideTest(){
+  try{
+    ['welcomed', 'firstDeckTips', 'admiralTips'].forEach(k=>localStorage.removeItem(LS_PREFIX + k));
+    localStorage.setItem(LS_PREFIX + 'lcTour', '{}');
+  }catch(e){}
+  state._asNew = true;
+  try{ dismissAllOverlays(); }catch(e){}
+  switchPage('home');
+  setTimeout(()=>{ state._tourI = 0; showTourLangChoice(); }, 350);
 }
 let _shareBusy = false;
 /* 2.69: every share carries a personal invite (8 characters, 2 devices,
@@ -40394,8 +40408,14 @@ function openShareRequestSheet(prev){
       : T('Versturen lukte niet. Probeer het zo nog eens.', 'Sending failed. Try again in a moment.'));
   });
 }
-async function shareAppNow(invite){
-  const text = shareAppText(appLang(), invite);
+async function shareAppNow(invite, guide){
+  // 3.18: first the choice -- does the newcomer get the guide or not
+  if(guide !== true && guide !== false){
+    const NL = appLang() === 'nl';
+    return new Promise(res=>openInAppConfirm(NL ? 'Link met of zonder uitleg? Met uitleg krijgt de ontvanger bij de eerste keer een rondleiding.' : 'Link with or without the guide? With the guide, the receiver gets a tour the first time.',
+      async (yes)=>{ res(await shareAppNow(invite, !!yes)); }, { ok: NL ? 'Met uitleg' : 'With guide', cancel: NL ? 'Zonder uitleg' : 'No guide', icon: 'share', must: true }));
+  }
+  const text = shareAppText(appLang(), invite, guide);
   // Text only: the links live IN the message. A separate url field made
   // Android paste the link a second time underneath.
   if(navigator.share){
@@ -40404,7 +40424,7 @@ async function shareAppNow(invite){
       if(e && e.name === 'AbortError') return false;
       if(e && e.name === 'NotAllowedError'){   // the wait for the invite used up the tap: one more
         const NL = appLang() === 'nl';
-        return new Promise(res=>openInAppConfirm(NL ? 'Je uitnodiging staat klaar.' : 'Your invite is ready.', async (yes)=>{ res(yes ? await shareAppNow(invite) : false); }, { ok: NL ? 'Delen' : 'Share', cancel: NL ? 'Later' : 'Later', icon: 'share' }));
+        return new Promise(res=>openInAppConfirm(NL ? 'Je uitnodiging staat klaar.' : 'Your invite is ready.', async (yes)=>{ res(yes ? await shareAppNow(invite, guide) : false); }, { ok: NL ? 'Delen' : 'Share', cancel: NL ? 'Later' : 'Later', icon: 'share' }));
       }
     }
   }
@@ -48320,10 +48340,15 @@ function accessOk(){
   }catch(e){ return true; }        // no storage at all: nothing to guard
   return false;
 }
+/* 3.18: a link shared "without the guide" -- this newcomer skips every first-time explanation */
+try{ if(new URLSearchParams(location.search).get('guide') === '0'){
+  ['welcomed', 'firstDeckTips', 'admiralTips'].forEach(k=>{ if(!localStorage.getItem(LS_PREFIX + k)) localStorage.setItem(LS_PREFIX + k, '1'); });
+  localStorage.setItem(LS_PREFIX + 'lcTour', JSON.stringify({ basic: 1, proA: 1, proB: 1, proC: 1 }));
+} }catch(e){}
 function accessGrant(via){ try{ localStorage.setItem(ACCESS_LS, JSON.stringify({ via, t: Date.now() })); }catch(e){} }
 function accessCleanUrl(){
-  const q = new URLSearchParams(location.search); if(!q.has('invite')) return;
-  q.delete('invite'); const qs = q.toString();
+  const q = new URLSearchParams(location.search); if(!q.has('invite') && !q.has('guide')) return;
+  q.delete('invite'); q.delete('guide'); const qs = q.toString();
   try{ history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash); }catch(e){}
 }
 function accessGate(){
