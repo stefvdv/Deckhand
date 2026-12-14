@@ -4069,6 +4069,11 @@ html.desk :is(.sr-tile, .sc-tile, .vg-card, .col-tile) img{cursor:zoom-in;}
 .pm-foot > .pm-done{--h:clamp(28px, 15cqmin, 42px);width:calc(var(--h) * 1.6);height:var(--h);flex:none;border-radius:12px;border:none;background:var(--gold);color:#241A04;display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation;}
 .pm-foot > .pm-done svg{width:22px;height:22px;}
 .mk-feat{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+.mk-feat > .mk-wide{grid-column:1 / -1;}
+.fmed label{display:block;color:var(--brass);font-family:'Cinzel',serif;font-size:13.5px;letter-spacing:.03em;margin:12px 0 4px;}
+.fmed label small{font-family:Inter,system-ui,sans-serif;color:var(--sub-text);letter-spacing:0;font-size:11.5px;margin-left:6px;}
+.fmed textarea{width:100%;box-sizing:border-box;min-height:120px;resize:vertical;background:var(--bg);color:var(--ink-text);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font:12.5px/1.45 'JetBrains Mono',monospace;}
+.fmed .fmed-st{font-size:12.5px;color:var(--sub-text);margin:2px 0 0;}
 .mk-feat > .ghost-btn{width:100%;margin:0;padding:10px 8px;font-size:13px;line-height:1.25;white-space:normal;min-width:0;}
 .mk-panel a.mk-a{color:var(--brass);}
 .life-card-v2.pro-turn::after{box-shadow:inset 0 0 30px rgba(255,255,255,0.2);}
@@ -6887,24 +6892,74 @@ function parseFormatFile(text){
    **bold** works inline. Everything is HTML-escaped first. */
 let RULES_OVERRIDE = { quick: null, full: null };
 let FORMAT_FILE_OK = false;   // 2.12: did this session really read format.txt?
+/* 3.28: the maker can set the format live from the maker panel (stored on
+   the server, /api/format). That text wins over format.txt; the last one
+   seen is kept for offline starts. */
+let FORMAT_TEXT = '', FORMAT_LIVE = false;
+const FORMAT_LIVE_LS = 'formatLive';
+async function formatLiveFetch(){
+  const ctl = ('AbortController' in window) ? new AbortController() : null;
+  const tm = setTimeout(()=>{ try{ ctl && ctl.abort(); }catch(e){} }, 5000);
+  try{
+    const r = await fetch(deckShareBase() + '/api/format?ts=' + Date.now(), { cache: 'no-store', signal: ctl ? ctl.signal : undefined });
+    const j = await r.json();
+    if(!j || !j.ok) return undefined;
+    if(typeof j.text === 'string' && j.text.trim()){ try{ localStorage.setItem(LS_PREFIX + FORMAT_LIVE_LS, j.text); }catch(e){} return j.text; }
+    try{ localStorage.removeItem(LS_PREFIX + FORMAT_LIVE_LS); }catch(e){}
+    return null;                       // no live text: format.txt applies
+  }catch(e){ return undefined; }       // offline: unknown
+  finally{ clearTimeout(tm); }
+}
+function applyFormatText(text){
+  if(!text || text.length > 200000 || text.trimStart().startsWith('<')) return false;  // not our file
+  const parsed = parseFormatFile(text);
+  if(!parsed.bans.length && !parsed.quickRules.length && !parsed.fullRules.length) return false;
+  FORMAT_TEXT = text;
+  if(parsed.bans.length){
+    EFFECTIVE_BANS = parsed.bans;
+    bannedSet = new Set(parsed.bans.map(norm));
+    EFFECTIVE_UB_BANS = new Set(parsed.ubBans.map(norm));
+  }
+  if(parsed.ubs.length){ UB_SET_NAMES = parsed.ubs; }
+  if(parsed.quickRules.length){ RULES_OVERRIDE.quick = parsed.quickRules; }
+  if(parsed.fullRules.length){ RULES_OVERRIDE.full = parsed.fullRules; }
+  FORMAT_FILE_OK = true;
+  return true;
+}
 async function loadFormatFile(){
   try{
+    let live = await formatLiveFetch();
+    if(live === undefined){ try{ live = localStorage.getItem(LS_PREFIX + FORMAT_LIVE_LS); }catch(e){ live = null; } }
+    if(live && applyFormatText(live)){ FORMAT_LIVE = true; return; }
+    FORMAT_LIVE = false;
     const res = await fetch('format.txt?ts=' + Date.now(), {cache:'no-store'});
     if(!res.ok) return;
     const text = await res.text();
-    if(!text || text.length > 200000 || text.trimStart().startsWith('<')) return;  // not our file
-    const parsed = parseFormatFile(text);
-    if(parsed.bans.length){
-      EFFECTIVE_BANS = parsed.bans;
-      bannedSet = new Set(parsed.bans.map(norm));
-      EFFECTIVE_UB_BANS = new Set(parsed.ubBans.map(norm));
-    }
-    if(parsed.ubs.length){ UB_SET_NAMES = parsed.ubs; }
-    if(parsed.quickRules.length){ RULES_OVERRIDE.quick = parsed.quickRules; }
-    if(parsed.fullRules.length){ RULES_OVERRIDE.full = parsed.fullRules; }
-    if(parsed.bans.length || parsed.quickRules.length || parsed.fullRules.length) FORMAT_FILE_OK = true;
+    applyFormatText(text);
   }catch(e){ /* offline or file absent — baked-in defaults apply */ }
 }
+/* 3.28: a change the maker publishes reaches open apps too: on coming back
+   into view (at most every 2 minutes) and every 10 minutes */
+let _fmtPollT = 0;
+async function formatLivePoll(force){
+  if(!force && (Date.now() - _fmtPollT < 120000 || document.visibilityState === 'hidden' || !navigator.onLine)) return;
+  _fmtPollT = Date.now();
+  const live = await formatLiveFetch();
+  if(live === undefined) return;
+  let changed = false;
+  if(live){ if(live !== FORMAT_TEXT){ changed = applyFormatText(live); FORMAT_LIVE = changed || FORMAT_LIVE; } }
+  else if(FORMAT_LIVE){
+    // the maker went back to format.txt
+    FORMAT_LIVE = false;
+    try{ const res = await fetch('format.txt?ts=' + Date.now(), { cache: 'no-store' }); if(res.ok){ const t = await res.text(); if(t !== FORMAT_TEXT) changed = applyFormatText(t); } }catch(e){}
+  }
+  if(!changed) return;
+  try{ classifyUBBans(); }catch(e){}
+  try{ if(state.screen === 'decklist' || state.screen === 'search') render(); }catch(e){}
+  try{ maybeShowFormatChanges(); }catch(e){}
+}
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState === 'visible') formatLivePoll(); });
+setInterval(()=>formatLivePoll(), 600000);
 
 /* ================= AUTOMATIC NEW-SET LEGALIZATION =================
    When Wizards releases a new set, no app update is needed:
@@ -10570,15 +10625,17 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '3.27';
+const APP_VERSION = '3.28';
 const CHANGELOG_NOTES = {
   en: [
-    "First deck: a guided walk",
-    "First Admiral deck: a guided walk"
+    "Maker: edit Admiral format live",
+    "Format changes reach everyone at once",
+    "Shared Admiral decks say Admiral"
   ],
   nl: [
-    "Eerste deck: rondleiding met ring",
-    "Eerste Admiral-deck: rondleiding"
+    "Maker: Admiral-format live bewerken",
+    "Formatwijziging meteen bij iedereen",
+    "Gedeeld Admiral-deck heet Admiral"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -10588,6 +10645,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-14';
 const CHANGELOG_HISTORY = [
+  { v: '3.27', d: '2026-12-14',
+    en: ["First deck: a guided walk", "First Admiral deck: a guided walk"],
+    nl: ["Eerste deck: rondleiding met ring", "Eerste Admiral-deck: rondleiding"] },
   { v: '3.26', d: '2026-12-14',
     en: ["Life counter guide: short texts again"],
     nl: ["Life counter-uitleg: weer kort"] },
@@ -19660,7 +19720,7 @@ async function deckSharePayload(d){
       case 'add': return ['add', A]; case 'remove': return ['rem', R];
       case 'addMaybe': return ['add', A + ' (Maybeboard)']; case 'removeMaybe': return ['rem', R + ' (Maybeboard)'];
       case 'toMaybe': return ['mov', M + ' Maybeboard']; case 'toMain': return ['mov', M + ' Main deck'];
-      case 'admiral': return ['mov', 'Commander']; case 'bulk': return ['mov', nl ? 'Bulk' : 'Bulk'];
+      case 'admiral': return ['mov', leaderLineLabel(d) === 'ADMIRAL' ? 'Admiral' : 'Commander']; case 'bulk': return ['mov', nl ? 'Bulk' : 'Bulk'];
       default: return null;
     }
   };
@@ -19669,7 +19729,7 @@ async function deckSharePayload(d){
   const x = { n: d.name, a: d.admiral ? d.admiral.name : null, a2: d.partner ? d.partner.name : null,
     c: (d.cards || []).map(c=>c.name), m: (d.maybeboard || []).map(c=>c.name), p: d.primer || '', ds: d.description || '',
     wr: ls ? { w: ls.wins, l: ls.losses } : null, by: d.author || '', f: deckFormat(d) };
-  return { v: 1, lang: nl ? 'nl' : 'en', name: d.name, by: d.author || '', fmt: fmtLabelOf(deckFormat(d)), ci: deckColorIdentity(d).join(''),
+  return { v: 1, lang: nl ? 'nl' : 'en', name: d.name, by: d.author || '', fmt: fmtLabelOf(deckFormat(d)), fk: deckFormat(d), ci: deckColorIdentity(d).join(''),
     leaders, groups, maybe: stack(d.maybeboard || []).map(({ c, q })=>slim(c, q)).sort((a, b)=>a.n.localeCompare(b.n)),
     stats, games, log, desc: d.description || '', primer: d.primer || '', x };
 }
@@ -40343,6 +40403,7 @@ async function openMakerPanel(){
           <button type="button" class="ghost-btn" id="mkInvite">${T('Uitnodiging delen', 'Share an invite')}</button>
           <button type="button" class="ghost-btn" id="mkDev">${T('Toestelnummer', 'Device number')}</button>
           <button type="button" class="ghost-btn" id="mkGuide">${T('Uitleg testen als nieuweling', 'Test the guide as a newcomer')}</button>
+          <button type="button" class="ghost-btn mk-wide" id="mkFormat">${T('Admiral-format bewerken (live)', 'Edit the Admiral format (live)')}</button>
         </div>
         <p class="hint" style="margin:8px 0 0;line-height:1.45;">${T('Ook zonder dit paneel: lang drukken op \u201cDeel de app\u201d = makerscode invullen (zo krijgt een nieuw toestel dit paneel); lang drukken op de regel met de versie onderaan Extras = diagnose kopi\u00ebren.', 'Without this panel too: long-press \u201cShare the app\u201d = enter the maker code (that is how a new device gets this panel); long-press the version line at the bottom of Extras = copy diagnostics.')}</p>
         <p class="hint" style="margin:8px 0 0;line-height:1.6;">${T('Beheer', 'Admin')}: <a class="mk-a" href="https://dash.cloudflare.com/" target="_blank" rel="noopener">Cloudflare</a> \u00b7 <a class="mk-a" href="https://resend.com/emails" target="_blank" rel="noopener">Resend</a> \u00b7 <a class="mk-a" href="https://platform.claude.com/" target="_blank" rel="noopener">Claude Console</a> \u00b7 <a class="mk-a" href="https://github.com/stefvdv/Deckhand/actions" target="_blank" rel="noopener">GitHub Actions</a></p></div>`
@@ -40351,7 +40412,69 @@ async function openMakerPanel(){
   body.querySelector('#mkOwner')?.addEventListener('click', ()=>openShareOwnerPrompt(true));
   body.querySelector('#mkInvite')?.addEventListener('click', ()=>{ brSheetClose('makerSheet'); shareAppGuarded(); });
   body.querySelector('#mkGuide')?.addEventListener('click', ()=>{ brSheetClose('makerSheet'); setTimeout(makerGuideTest, 300); });
+  body.querySelector('#mkFormat')?.addEventListener('click', ()=>{ brSheetClose('makerSheet'); setTimeout(openFormatEditor, 300); });
   body.querySelector('#mkDev')?.addEventListener('click', ()=>{ const d = judgeDevice(); try{ navigator.clipboard.writeText(d); }catch(e){} toast(T('Toestelnummer: ', 'Device number: ') + d); });
+}
+/* 3.28: the maker edits Admiral's format -- banlist, Universes Beyond sets,
+   rules -- and publishes it live: every app picks it up (at start, on
+   coming back into view, every 10 minutes) and shows its "News" note. */
+function formatTextCompose(f){
+  const lines = (t)=>String(t || '').split(/\r?\n/).map(x=>x.trim()).filter(x=>x && !x.startsWith('#') && !/^\[.+\]$/.test(x));
+  return ['# Admiral format, published live from the Deckhand maker panel', '',
+    '[banned]', ...lines(f.bans), '', '[ub-sets]', ...lines(f.ubs), '', '[quick-rules]', ...lines(f.quick), '', '[full-rules]', ...lines(f.full), ''].join('\n');
+}
+async function openFormatEditor(){
+  const NL = appLang() === 'nl', T = (a, b)=>NL ? a : b;
+  let el = document.getElementById('fmtEditSheet');
+  if(!el){ el = document.createElement('div'); el.className = 'deckpick-scrim'; el.id = 'fmtEditSheet'; }
+  brSheetOpen(el, 'fmtEditSheet');
+  el.style.alignItems = 'center';
+  const p = parseFormatFile(FORMAT_TEXT);
+  const ub = new Set(p.ubBans.map(norm));
+  const bans = (p.bans.length ? p.bans : EFFECTIVE_BANS).map(n=>ub.has(norm(n)) ? n + ' (UB)' : n);
+  const ubs = p.ubs.length ? p.ubs : UB_SET_NAMES;
+  const quick = p.quickRules.length ? p.quickRules : (RULES_OVERRIDE.quick || []);
+  const full = p.fullRules.length ? p.fullRules : (RULES_OVERRIDE.full || []);
+  const ta = (id, arr, rows)=>`<textarea id="${id}" rows="${rows}" spellcheck="false" autocapitalize="off" autocomplete="off">${escapeHtml(arr.join('\n'))}</textarea>`;
+  el.innerHTML = `<div class="deckpick fmed" style="border-radius:16px;margin:auto;max-width:640px;width:calc(100% - 24px);max-height:calc(100dvh - 32px);overflow-y:auto;box-sizing:border-box;">
+    <h4>${T('Admiral-format bewerken', 'Edit the Admiral format')}</h4>
+    <p class="fmed-st">${FORMAT_LIVE ? T('Nu actief: jouw live versie.', 'Active now: your live version.') : T('Nu actief: format.txt van de site.', 'Active now: the site\u2019s format.txt.')} ${T('Publiceren zet het meteen live voor iedereen, met een Nieuws-melding.', 'Publishing makes it live for everyone at once, with a News note.')}</p>
+    <label>${T('Banlijst', 'Banlist')}<small>${T('één kaart per regel; (UB) achteraan = Universes Beyond', 'one card per line; (UB) at the end = Universes Beyond')}</small></label>${ta('fmedBans', bans, 10)}
+    <label>${T('Universes Beyond-sets', 'Universes Beyond sets')}<small>${T('één set per regel, zoals Scryfall hem noemt', 'one set per line, as Scryfall names it')}</small></label>${ta('fmedUbs', ubs, 4)}
+    <label>${T('Korte regels', 'Quick rules')}<small>${T('één punt per regel', 'one bullet per line')}</small></label>${ta('fmedQuick', quick, 6)}
+    <label>${T('Volledige regels', 'Full rules')}<small>${T('== kopje · > voorbeeld · **vet**', '== heading · > example · **bold**')}</small></label>${ta('fmedFull', full, 10)}
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;">
+      ${FORMAT_LIVE ? `<button type="button" class="ghost-btn" id="fmedReset" style="flex:1 1 100%;margin:0;">${T('Terug naar format.txt', 'Back to format.txt')}</button>` : ''}
+      <button type="button" class="dp-cancel" id="fmedClose" style="flex:1;margin:0;">${T('Sluiten', 'Close')}</button>
+      <button type="button" class="primary-btn" id="fmedPub" style="flex:1;margin:0;">${T('Publiceren', 'Publish')}</button>
+    </div></div>`;
+  const close = ()=>brSheetClose('fmtEditSheet');
+  el.addEventListener('click', ev=>{ if(ev.target === el) close(); });
+  el.querySelector('#fmedClose').addEventListener('click', close);
+  const send = async (payload)=>{
+    try{
+      const r = await fetch(deckShareBase() + '/api/format', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ device: judgeDevice() }, payload)) });
+      return await r.json();
+    }catch(e){ return null; }
+  };
+  const after = async (j)=>{
+    if(!j || !j.ok){ toast(j && j.error === 'owner' ? T('Dit toestel is niet als maker bekend. Vul je makerscode opnieuw in.', 'This device is not known as the maker. Enter your maker code again.') : j && j.error === 'text' ? T('Dit kan niet: de banlijst mag niet leeg zijn.', 'Not possible: the banlist may not be empty.') : T('Geen verbinding met de server.', 'No connection to the server.')); return; }
+    close();
+    toast(T('Live voor iedereen.', 'Live for everyone.'));
+    await formatLivePoll(true);
+  };
+  el.querySelector('#fmedPub').addEventListener('click', ()=>{
+    const text = formatTextCompose({ bans: el.querySelector('#fmedBans').value, ubs: el.querySelector('#fmedUbs').value, quick: el.querySelector('#fmedQuick').value, full: el.querySelector('#fmedFull').value });
+    const np = parseFormatFile(text);
+    if(!np.bans.length){ toast(T('De banlijst mag niet leeg zijn.', 'The banlist may not be empty.')); return; }
+    if(text === FORMAT_TEXT){ toast(T('Niets veranderd.', 'Nothing changed.')); return; }
+    const was = new Set(EFFECTIVE_BANS.map(norm)), now = new Set(np.bans.map(norm));
+    const add = np.bans.filter(n=>!was.has(norm(n))).length, del = EFFECTIVE_BANS.filter(n=>!now.has(norm(n))).length;
+    openInAppConfirm(T(`Meteen live voor iedereen? Banlijst: ${add} erbij, ${del} eraf.`, `Live for everyone now? Banlist: ${add} added, ${del} removed.`), async (ok)=>{ if(ok) after(await send({ text })); }, { ok: T('Publiceren', 'Publish') });
+  });
+  el.querySelector('#fmedReset')?.addEventListener('click', ()=>{
+    openInAppConfirm(T('Je live versie weghalen? Dan geldt format.txt van de site weer, voor iedereen.', 'Remove your live version? Then the site\u2019s format.txt applies again, for everyone.'), async (ok)=>{ if(ok) after(await send({ reset: true })); }, { ok: T('Weghalen', 'Remove'), danger: true });
+  });
 }
 /* 3.18: the maker walks the whole guide as a newcomer would -- only the
    "seen" marks are cleared, no deck or setting is touched. Until the next

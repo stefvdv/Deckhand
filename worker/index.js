@@ -15,6 +15,7 @@ import { kvStore } from './store.js';
 import { sendMail } from './mail.js';
 import { onDeckApi, onDeckPage } from './decks.js';
 import { onGameApi, onGamePage, onDeckImport } from './games.js';   // 2.89: shared games, deck import
+import { onFormat } from './format.js';   // 3.28: the maker edits Admiral's format live
 import { onSeen, onStats } from './maker.js';      // 2.87: user count for the maker   // 2.83: short deck links
 
 const DATA_FILES = new Set(['oracle-slim.jsonl.gz', 'rulings-slim.jsonl.gz', 'bulk-meta.json', 'tags-slim.jsonl.gz', 'tags-index.json',
@@ -155,6 +156,7 @@ export default {
         return onSeen(req, env, json);
       }
       if(path === '/api/stats') return onStats(req, env, json);
+      if(path === '/api/format') return onFormat(req, env, json);
       if(path === '/api/deck' || path.startsWith('/api/deck/')) return onDeckApi(req, env, path, json, underLimit);
       if(path.startsWith('/d/') && (req.method === 'GET' || req.method === 'HEAD')) return onDeckPage(req, env, path, site(env, req));
       if(path === '/api/game') return onGameApi(req, env, json, underLimit);

@@ -150,9 +150,12 @@ function archText(d){
   arr(d.maybe).forEach(c=>out.push(qn(c) + 'x ' + c.n + ' [Maybeboard{noDeck}{noPrice}]'));
   return out.join('\n');
 }
+/* 3.28: an Admiral deck says so -- its leader is an Admiral, not a commander */
+const isAdm = (d)=>String(d.fk || (d.x && d.x.f) || '').toLowerCase() === 'admiral' || /^admiral$/i.test(String(d.fmt || '').trim());
 function plainText(d){
   const out = [];
-  arr(d.leaders).forEach(c=>out.push('1 ' + c.n));
+  if(isAdm(d)){ arr(d.leaders).forEach(c=>out.push('ADMIRAL: ' + c.n)); }
+  else arr(d.leaders).forEach(c=>out.push('1 ' + c.n));
   cardsOf(d).forEach(c=>out.push(qn(c) + ' ' + c.n));
   return out.join('\n');
 }
@@ -161,7 +164,10 @@ export function deckPageHtml(d, id, site){
   const nl = d.lang === 'nl';
   const T = (a, b)=>nl ? a : b;
   const L = (Array.isArray(d.leaders) ? d.leaders : []).filter(c=>c && c.n), st = d.stats || {}, g = d.games && typeof d.games === 'object' ? d.games : null;
-  const title = esc(d.name) + ' — Deckhand';
+  const adm = isAdm(d), fmtL = String(d.fmt || (adm ? 'Admiral' : '')).trim();
+  const kind = fmtL ? T(fmtL + '-deck', fmtL + ' deck') : T('MTG-deck', 'MTG deck');
+  const lw = adm ? 'Admiral' : 'Commander';
+  const title = esc(d.name) + ' · ' + esc(kind) + ' — Deckhand';
   const hero = L[0] && img(L[0].img) ? img(L[0].img).replace('/normal/', '/art_crop/') : '';
   const pips = String(d.ci || '').split('').filter(c=>COLORS[c]).map(c=>`<i class="pip" style="background:${COLORS[c]}" title="${c}"></i>`).join('');
   const curve = Array.isArray(st.curve) ? st.curve.slice(0, 12).map(num) : [];
@@ -171,7 +177,7 @@ export function deckPageHtml(d, id, site){
   if(!Array.isArray(d.maybe)) d.maybe = [];
   // 2.86: below the deck, folded shut until opened
   const maybe = d.maybe.length ? `<details class="box fold"><summary><h2>Maybeboard <span>${d.maybe.reduce((a, c)=>a + (num(c.q) || 1), 0)}</span></h2></summary><ul class="grps mb">${d.maybe.map(row).join('')}</ul></details>` : '';
-  const leaders = L.map(c=>`<a class="lead" href="https://scryfall.com/search?q=${encodeURIComponent('!"' + c.n + '"')}" target="_blank" rel="noopener">${img(c.img) ? `<img src="${esc(img(c.img))}" alt="${esc(c.n)}">` : esc(c.n)}</a>`).join('');
+  const leaders = (L.length ? `<div class="lw">${L.length > 1 ? lw + 's' : lw}</div>` : '') + L.map(c=>`<a class="lead" href="https://scryfall.com/search?q=${encodeURIComponent('!"' + c.n + '"')}" target="_blank" rel="noopener">${img(c.img) ? `<img src="${esc(img(c.img))}" alt="${esc(c.n)}">` : esc(c.n)}</a>`).join('');
   const types = (Array.isArray(st.types) ? st.types : []).map(x=>Array.isArray(x) ? `<span><b>${num(x[1])}</b> ${esc(x[0])}</span>` : '').join('');
   if(g){ g.n = num(g.n); g.w = num(g.w); g.turns = num(g.turns); }
   const pairs = (a)=>(Array.isArray(a) ? a : []).filter(Array.isArray).map(([n, k])=>`${esc(n)} ×${num(k)}`).join(', ');
@@ -189,7 +195,7 @@ export function deckPageHtml(d, id, site){
   let updated = ''; try{ updated = d.t ? new Date(num(d.t)).toISOString().slice(0, 10) : ''; }catch(e){}
   return `<!doctype html><html lang="${nl ? 'nl' : 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title}</title>
-<meta property="og:title" content="${esc(d.name)}"><meta property="og:description" content="${esc(T('MTG-deck', 'MTG deck') + (L.length ? ' · ' + L.map(c=>c.n).join(' & ') : '') + ' · ' + num(st.cards) + ' ' + T('kaarten', 'cards'))}">${hero ? `<meta property="og:image" content="${esc(hero)}">` : ''}
+<meta property="og:title" content="${esc(d.name)}"><meta property="og:description" content="${esc(kind + (L.length ? ' · ' + lw + ': ' + L.map(c=>c.n).join(' & ') : '') + ' · ' + num(st.cards) + ' ' + T('kaarten', 'cards'))}">${hero ? `<meta property="og:image" content="${esc(hero)}">` : ''}
 <link rel="icon" href="${site}/icon-192.png">
 <style>
 :root{--bg:#0f1b26;--panel:#162634;--line:#26394a;--ink:#e6edf3;--sub:#9fb3c4;--brass:#e8be58;--w:#5cc489;--l:#e07a6a}
@@ -203,6 +209,7 @@ h1{font-family:Georgia,'Times New Roman',serif;color:var(--brass);font-size:clam
 .btn{appearance:none;border:1.5px solid var(--brass);background:transparent;color:var(--brass);border-radius:10px;padding:10px 14px;font:600 14px Inter,system-ui,sans-serif;cursor:pointer;text-decoration:none}
 .btn.main{background:var(--brass);color:#1a1405}.btn:active{transform:translateY(1px)}
 .cols{display:grid;grid-template-columns:260px 1fr;gap:20px}@media(max-width:760px){.cols{grid-template-columns:1fr}}
+.lw{color:var(--brass);font:600 12px Inter,system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase;margin:0 0 6px}
 .lead img{width:100%;border-radius:4.75%/3.5%;display:block;box-shadow:0 10px 30px rgba(0,0,0,.5)}.lead{display:block;margin-bottom:12px}
 .box{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:16px}
 h2{font-family:Georgia,serif;color:var(--brass);font-size:18px;margin:0 0 10px;font-weight:600}
