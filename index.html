@@ -9519,7 +9519,10 @@ function dhCheck(){
 /* 2.44: an opening slides in the same way */
 function dhEnter(el, how){
   if(!el || !motionOk()) return;
-  const kf = how === 'rise' ? [{ transform: 'translateY(28px)', opacity: 0 }, { transform: 'none', opacity: 1 }] : [{ opacity: 0 }, { opacity: 1 }];
+  // 3.29: the slide rides on 'translate', not 'transform' -- a window centred
+  // with transform:translateY(-50%) kept jumping half its height up once the
+  // slide ended
+  const kf = how === 'rise' ? [{ translate: '0 28px', opacity: 0 }, { translate: '0 0', opacity: 1 }] : [{ opacity: 0 }, { opacity: 1 }];
   try{ el.animate(kf, { duration: how === 'rise' ? 260 : 200, easing: 'cubic-bezier(.2,.8,.2,1)' }); }catch(e){}
 }
 /* 1.80: how many icons ride over a search field's right end */
@@ -10457,7 +10460,56 @@ async function searchAndVerifyLegal(baseClause, sortOrder, limit, opts){
    in one query — that single response tells us the card exists, whether any
    printing is format-legal, and its cheapest price. Names that don't match
    exactly (typos, nicknames) fall back to the per-card fuzzy lookup. */
-async function resolveManyByName(names, onProgress, fmt){
+/* 3.29: an import or bulk edit asks the phone first. A card already in the
+   deck is taken as it is; any other card comes from the local database --
+   no waiting behind other searches. Only what the phone cannot settle
+   (a card newer than the database, a typo, an Admiral set-pool question it
+   can't answer) still goes to Scryfall, at the head of the queue. */
+function resolveKnownOf(d){
+  const m = new Map();
+  if(!d) return m;
+  [d.admiral, d.partner].concat(d.cards || []).forEach(c=>{
+    if(!c || !c.name) return;
+    const k = String(c.name).toLowerCase();
+    if(!m.has(k)) m.set(k, c);
+    const fr = k.split(' // ')[0];
+    if(fr && !m.has(fr)) m.set(fr, c);
+  });
+  return m;
+}
+function resolveLocal(rawName, fmt, known){
+  try{
+    const nm = stripDeckLineDecorations(String(rawName || '')).trim().toLowerCase();
+    if(!nm) return null;
+    const kc = known && known.get(nm);
+    if(kc) return { input: rawName, found: true, card: kc, legalPrint: true, _local: 1 };
+    const ix = _bulkIdx;
+    if(!ix || !ix.byName) return null;
+    let slim = ix.byName.get(nm);
+    if(!slim){ const cut = nm.indexOf(' // '); if(cut > 0) slim = ix.byName.get(nm.slice(0, cut)); }
+    if(!slim) return null;
+    const card = bulkToCardish(slim);
+    if(!card) return null;
+    card.game_changer = !!slim.gc;   // the bracket flag, as Scryfall would give it
+    if(slim.pm) card.produced_mana = String(slim.pm).split('');
+    if(card.oracle_id) card.prints_search_uri = SF_BASE + '/cards/search?order=released&q=oracleid%3A' + card.oracle_id + '&unique=prints';
+    let legal;
+    if(fmt === 'admiral'){
+      // the Admiral pool: a printing in a legal set, Standard-legal now, or
+      // already proven for a collection card -- otherwise Scryfall decides
+      const pool = new Set(activeLegalSetCodes());
+      const lc = card.name.toLowerCase();
+      legal = pool.has(slim.st) || (card.legalities && card.legalities.standard === 'legal')
+        || (state.collection.items || []).some(it=>it.legal_adm === true && String(it.name || '').toLowerCase() === lc);
+      if(!legal) return null;
+    } else {
+      legal = (fmt && fmt !== 'commander') ? true : (slim.lg || 'legal') !== 'not_legal';
+    }
+    if(slim.eur != null){ state.priceCache[card.name] = { v: +slim.eur, t: Date.now(), s: 1 }; try{ notePrice(card.name, +slim.eur); }catch(e){} }
+    return { input: rawName, found: true, card, legalPrint: legal, _local: 1 };
+  }catch(e){ return null; }
+}
+async function resolveManyByName(names, onProgress, fmt, known){
   await resolveLegalSets();
   const out = new Array(names.length).fill(null);
   const codes = new Set(activeLegalSetCodes());
@@ -10467,9 +10519,15 @@ async function resolveManyByName(names, onProgress, fmt){
     if(!byLower[k]) byLower[k] = [];
     byLower[k].push(i);
   });
-  const uniqueNames = Object.keys(byLower);
   let done = 0;
   const bump = (n)=>{ done += n; if(onProgress) onProgress(Math.min(done, names.length), names.length); };
+  const uniqueNames = Object.keys(byLower).filter(k=>{
+    const r = resolveLocal(names[byLower[k][0]], fmt, known);
+    if(!r) return true;
+    byLower[k].forEach(i=>{ out[i] = Object.assign({}, r, { input: names[i] }); });
+    bump(byLower[k].length);
+    return false;
+  });
 
   const unmatched = [];
   // Resolves from a single printing (legality and price ride on the card
@@ -10484,7 +10542,7 @@ async function resolveManyByName(names, onProgress, fmt){
     const hits = {};   // lowercased name -> { card, legal, minEur }
     for(let page=0; page<(wantPrints?6:2) && url; page++){
       try{
-        const res = await sfFetch(url);
+        const res = await sfFetch(url, 0, false, false, true);   // 3.29: head of the queue
         if(!res.ok){ if(res.status===404) break; throw new Error('status '+res.status); }
         const data = await res.json();
         (data.data||[]).forEach(p=>{
@@ -10536,7 +10594,7 @@ async function resolveManyByName(names, onProgress, fmt){
   if(unmatched.length){
     await runLimited(unmatched, async (k)=>{
       const first = byLower[k][0];
-      const r = await resolveCardByName(names[first], fmt);
+      const r = await resolveCardByName(names[first], fmt, known);
       byLower[k].forEach(i=>{ out[i] = r ? Object.assign({}, r, { input: names[i] }) : { input: names[i], found:false }; });
       bump(byLower[k].length);
     }, 3);
@@ -10544,15 +10602,17 @@ async function resolveManyByName(names, onProgress, fmt){
   return out;
 }
 
-async function resolveCardByName(rawName, fmt){
+async function resolveCardByName(rawName, fmt, known){
   // Defense in depth: whatever fed us this string, strip set codes, collector
   // numbers, and category tags before the fuzzy lookup — Scryfall's fuzzy
   // matcher treats decorated names as a coin flip ("Dol Amroth (LTC) 389"
   // happens to match, "Aetherize (FDN) 151" doesn't).
   const name = stripDeckLineDecorations(rawName).trim();
   if(!name) return null;
+  if(typeof fmt !== 'string' && fmt != null) fmt = undefined;   // runLimited hands an index here
+  { const loc = resolveLocal(rawName, fmt, known instanceof Map ? known : null); if(loc) return loc; }   // 3.29
   try{
-    const res = await sfFetch(SF_BASE + '/cards/named?fuzzy=' + encodeURIComponent(name));
+    const res = await sfFetch(SF_BASE + '/cards/named?fuzzy=' + encodeURIComponent(name), 0, false, false, true);
     if(!res.ok){
       if(res.status === 404) return { input: rawName, found:false };
       console.error('Card lookup failed after retries', res.status, name);
@@ -10561,7 +10621,7 @@ async function resolveCardByName(rawName, fmt){
     const card = await res.json();
     let legal = false, verifyFailed = false;
     try{
-      const pRes = await sfFetch(card.prints_search_uri, 0, true);
+      const pRes = await sfFetch(card.prints_search_uri, 0, false, false, true);
       if(!pRes.ok){ verifyFailed = true; }
       else{
         const pData = await pRes.json();
@@ -10625,17 +10685,19 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '3.28';
+const APP_VERSION = '3.29';
 const CHANGELOG_NOTES = {
   en: [
-    "Maker: edit Admiral format live",
-    "Format changes reach everyone at once",
-    "Shared Admiral decks say Admiral"
+    "Failed cards at the top of the report",
+    "Deck menu no longer flickers",
+    "Import / Export stays in place",
+    "Imports and bulk edits much faster"
   ],
   nl: [
-    "Maker: Admiral-format live bewerken",
-    "Formatwijziging meteen bij iedereen",
-    "Gedeeld Admiral-deck heet Admiral"
+    "Mislukte kaarten bovenaan de lijst",
+    "Deckmenu knippert niet meer",
+    "Import / Export verspringt niet",
+    "Importeren en bulk veel sneller"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -10645,6 +10707,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-14';
 const CHANGELOG_HISTORY = [
+  { v: '3.28', d: '2026-12-14',
+    en: ["Maker: edit Admiral format live", "Format changes reach everyone at once", "Shared Admiral decks say Admiral"],
+    nl: ["Maker: Admiral-format live bewerken", "Formatwijziging meteen bij iedereen", "Gedeeld Admiral-deck heet Admiral"] },
   { v: '3.27', d: '2026-12-14',
     en: ["First deck: a guided walk", "First Admiral deck: a guided walk"],
     nl: ["Eerste deck: rondleiding met ring", "Eerste Admiral-deck: rondleiding"] },
@@ -18596,7 +18661,11 @@ function decklistPageHtml(){
 function menuPopHtml(){
   const NL = appLang() === 'nl';
   const views = [['text', viewIco('text') + trS('Text view')], ['stack', viewIco('stack') + trS('Stack view')], ['grid', viewIco('grid') + trS('Tile view')]].filter(o=>o[0] !== dlView());
-  const still = (Date.now() - (state._urT || 0) < 1500) ? ' style="animation:none"' : '';   // 2.63: no re-pop after an undo
+  // 2.63: no re-pop after an undo; 3.29: and no second pop when the bar is
+  // redrawn while the menu is already open -- only the first drawing after
+  // a tap on ⋯ plays the opening (it used to fade in, vanish and fade in again)
+  const still = (Date.now() - (state._urT || 0) < 1500 || !state._mpFresh) ? ' style="animation:none"' : '';
+  state._mpFresh = false;
   // 2.89: the phone opens this menu upward from the dock (Sort by nearest the
   // thumb); the PC drops it down from the top bar -- the mirror image, so
   // Sort by sits nearest the button there too.
@@ -24008,7 +24077,7 @@ function wireMeterRow(d){
   try{ fitDockTypes(); requestAnimationFrame(fitDockTypes); }catch(e){}
   document.getElementById('menuBtn')?.addEventListener('click', (e)=>{ e.stopPropagation();
     if(state.menuOpen){ popDeckMenu(); }
-    else { state.menuOpen = true; pushOverlay('deckMenu', ()=>{ state.menuOpen = false; try{ const dd = getDeck(state.activeDeckId); if(dd) updateDeckMeter(dd); }catch(err){} }); }
+    else { state.menuOpen = true; state._mpFresh = true; pushOverlay('deckMenu', ()=>{ state.menuOpen = false; try{ const dd = getDeck(state.activeDeckId); if(dd) updateDeckMeter(dd); }catch(err){} }); }
     updateDeckMeter(d); });
   // The tools bar: every button opens what its bridge ancestor used to.
   document.querySelectorAll('#deckMeterRow [data-panel]').forEach(b=>b.addEventListener('click', ()=>toggleDlPanel(d, b.dataset.panel)));
@@ -25900,6 +25969,8 @@ async function applyTextToDeck(d, raw, reportElId, isImport){
   // Phase clock for Copy diagnostics: when an import crawls, this line says
   // which stage ate the time and how deep the Scryfall lane was on arrival.
   const _bt = { t0: Date.now(), q: _sfQ.hi.length + '/' + _sfQ.lo.length };
+  const _known = resolveKnownOf(d);   // 3.29: what the deck already holds needs no lookup
+  try{ await Promise.race([bulkIndexReady(), new Promise(r=>setTimeout(r, 4000))]); }catch(e){}
   await resolveLegalSets();
   _bt.sets = Date.now();
   if(deckIsConstructed(d)){
@@ -25924,14 +25995,14 @@ async function applyTextToDeck(d, raw, reportElId, isImport){
     return isLegendary(c) && /Creature/.test(tl);
   };
   if(admiralName){
-    const r = await resolveCardByName(admiralName, deckFormat(d));
+    const r = await resolveCardByName(admiralName, deckFormat(d), _known);
     if(r && r.found && r.legalPrint && leaderOk(r.card) && (!admiralIsGuess || guessOk(r.card)) && (deckFormat(d)==='admiral' ? hasPowerToughness(r.card) : true)){
       newAdmiral = r.card; report.push({name:r.card.name,status:'ok',msg:fmtName(d)+' set'});
     } else if(admiralIsGuess){ (isoTailSection === 'maybe' ? maybeNames : cardNames).unshift(admiralName); admiralName = null; }
     else report.push({name:admiralName,status:'bad',msg:'Not usable as '+fmtName(d)});
   }
   if(partnerName){
-    const r = await resolveCardByName(partnerName, deckFormat(d));
+    const r = await resolveCardByName(partnerName, deckFormat(d), _known);
     const lead = newAdmiral || d.admiral;
     if(r && r.found && r.legalPrint && leaderOk(r.card) && (!partnerIsGuess || guessOk(r.card)) && lead && canPair(lead, r.card)){
       newPartner = r.card; report.push({name:r.card.name,status:'ok',msg:'Second '+fmtName(d)+' set'});
@@ -25947,7 +26018,7 @@ async function applyTextToDeck(d, raw, reportElId, isImport){
   const results = await resolveManyByName(cardNames, (done)=>{
     _resolving(_leadDone + done);
     _pinFoot();
-  });
+  }, undefined, _known);
   _bt.resolve = Date.now();
 
   // Some lookups may have failed purely due to network/rate-limit issues even
@@ -25957,7 +26028,7 @@ async function applyTextToDeck(d, raw, reportElId, isImport){
   results.forEach((r,i)=>{ if(!r || r.networkIssue || r.verifyFailed) retryIdxs.push(i); });
   if(retryIdxs.length){
     document.getElementById(reportElId).innerHTML = `<div class="status"><div class="spinner"></div>Re-checking ${retryIdxs.length} card${retryIdxs.length>1?'s':''} after a network hiccup…</div>`;
-    const retried = await runLimited(retryIdxs.map(i=>cardNames[i]), (nm)=>resolveCardByName(nm, deckFormat(d)), 2);
+    const retried = await runLimited(retryIdxs.map(i=>cardNames[i]), (nm)=>resolveCardByName(nm, deckFormat(d), _known), 2);
     retryIdxs.forEach((idx,j)=>{ results[idx] = retried[j]; });
   }
   _bt.retry = Date.now();
@@ -26004,7 +26075,7 @@ async function applyTextToDeck(d, raw, reportElId, isImport){
   if(maybeNames.length){
     const _mOff = allN - maybeNames.length;
     _resolving(_mOff);
-    const mres = await resolveManyByName(maybeNames, (done)=>{ _resolving(_mOff + done); _pinFoot(); }, deckFormat(d));
+    const mres = await resolveManyByName(maybeNames, (done)=>{ _resolving(_mOff + done); _pinFoot(); }, deckFormat(d), _known);
     const collected = [];
     mres.forEach(r=>{
       if(r && r.found && r.card){
@@ -26037,7 +26108,7 @@ async function applyTextToDeck(d, raw, reportElId, isImport){
   }
   // Something needs attention: keep the panel open with the full report.
   refreshDecklistBox(d);   // list, sections and the Main x/y dock all update NOW, not on reopen
-  document.getElementById(reportElId).innerHTML = `<p class="hint" style="margin:10px 0 6px;"><strong>${added}/${report.length} resolved — ${failures} not added, listed below:</strong></p><div class="report-list">${report.map(r=>`<div class="report-row ${r.status}"><span>${r.name}</span><span>${r.msg}</span></div>`).join('')}</div>${retryable.length ? `<button class="ghost-btn" id="retryFailedBtn" style="width:100%;margin-top:10px;">↻ Retry ${retryable.length} failed card${retryable.length>1?'s':''}</button>` : ''}`;
+  document.getElementById(reportElId).innerHTML = `<p class="hint" style="margin:10px 0 6px;"><strong>${added}/${report.length} resolved — ${failures} not added, listed below:</strong></p><div class="report-list">${report.filter(r=>r.status!=='ok').concat(report.filter(r=>r.status==='ok')).map(r=>`<div class="report-row ${r.status}"><span>${r.name}</span><span>${r.msg}</span></div>`).join('')}</div>${retryable.length ? `<button class="ghost-btn" id="retryFailedBtn" style="width:100%;margin-top:10px;">↻ Retry ${retryable.length} failed card${retryable.length>1?'s':''}</button>` : ''}`;
   toast(isImport ? 'Deck imported.' : 'Deck updated.');
   const box = document.getElementById('decklistBox');
   if(box){ box.innerHTML = categorizedListHtml(d); wireDecklistInteractions(d); }
@@ -26049,7 +26120,8 @@ async function applyTextToDeck(d, raw, reportElId, isImport){
 
 async function retryFailedCards(d, names, reportElId, admiralForColorCheck){
   document.getElementById(reportElId).innerHTML = `<div class="status"><div class="spinner"></div>Retrying ${names.length} card${names.length>1?'s':''}…</div>`;
-  const results = await runLimited(names, resolveCardByName, 2);
+  const _known = resolveKnownOf(d);
+  const results = await runLimited(names, (nm)=>resolveCardByName(nm, deckFormat(d), _known), 2);
   const report=[];
   results.forEach(r=>{
     if(!r || !r.found){ report.push({name:r?r.input:'?',status:'notfound',msg: r&&r.networkIssue ? "Still couldn't verify — try again later" : 'Not found'}); return; }
@@ -26066,7 +26138,7 @@ async function retryFailedCards(d, names, reportElId, admiralForColorCheck){
   scheduleSave(d);
   const added = report.filter(r=>r.status==='ok').length;
   const stillRetryable = report.filter(r=>r.status!=='ok' && /network|try again/i.test(r.msg));
-  document.getElementById(reportElId).innerHTML = `<p class="hint" style="margin:10px 0 6px;">${added}/${report.length} resolved on retry. Anything not listed here was already settled in the first report — including duplicate or off-color rejections.</p><div class="report-list">${report.map(r=>`<div class="report-row ${r.status}"><span>${r.name}</span><span>${r.msg}</span></div>`).join('')}</div>${stillRetryable.length ? `<button class="ghost-btn" id="retryFailedBtn" style="width:100%;margin-top:10px;">↻ Retry ${stillRetryable.length} failed card${stillRetryable.length>1?'s':''}</button>` : ''}`;
+  document.getElementById(reportElId).innerHTML = `<p class="hint" style="margin:10px 0 6px;">${added}/${report.length} resolved on retry. Anything not listed here was already settled in the first report — including duplicate or off-color rejections.</p><div class="report-list">${report.filter(r=>r.status!=='ok').concat(report.filter(r=>r.status==='ok')).map(r=>`<div class="report-row ${r.status}"><span>${r.name}</span><span>${r.msg}</span></div>`).join('')}</div>${stillRetryable.length ? `<button class="ghost-btn" id="retryFailedBtn" style="width:100%;margin-top:10px;">↻ Retry ${stillRetryable.length} failed card${stillRetryable.length>1?'s':''}</button>` : ''}`;
   toast(`${added} more card${added!==1?'s':''} added.`);
   const box = document.getElementById('decklistBox');
   if(box){ box.innerHTML = categorizedListHtml(d); wireDecklistInteractions(d); }
