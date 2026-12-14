@@ -7476,7 +7476,12 @@ function deckBlockReason(card, d){
   // deck's own format -- Admiral keeps its own ban list, every other
   // format has Scryfall's word on the card.
   const f = deckFormat(d);
-  if(f === 'admiral') return isBanned(card, 'admiral') ? 'Banned' : '';
+  if(f === 'admiral'){
+    if(isBanned(card, 'admiral')) return 'Banned';
+    if(!isNonlandFront(card)) return 'Land front side';   // 3.30: Admiral decks run no lands
+    if(admPoolSync(card) === false) return 'Never Standard-legal';   // 3.30: outside the card pool
+    return '';
+  }
   const v = fmtVerdict(card, f);
   if(v === 'banned') return 'Banned';
   if(v === 'not_legal') return 'Not legal in ' + fmtLabelOf(f);
@@ -10685,19 +10690,21 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '3.29';
+const APP_VERSION = '3.30';
 const CHANGELOG_NOTES = {
   en: [
-    "Failed cards at the top of the report",
-    "Deck menu no longer flickers",
-    "Import / Export stays in place",
-    "Imports and bulk edits much faster"
+    "Admiral: cards outside the pool flagged",
+    "Admiral: no lands or illegal adds",
+    "Admiral: import checks the card pool",
+    "Admiral: only real Admirals to pick",
+    "Admiral and Commander picks kept apart"
   ],
   nl: [
-    "Mislukte kaarten bovenaan de lijst",
-    "Deckmenu knippert niet meer",
-    "Import / Export verspringt niet",
-    "Importeren en bulk veel sneller"
+    "Admiral: kaarten buiten pool gemarkeerd",
+    "Admiral: geen landen of illegale adds",
+    "Admiral: import controleert kaartpool",
+    "Admiral: alleen echte Admirals kiezen",
+    "Admiral- en Commander-advies apart"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -10707,6 +10714,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-14';
 const CHANGELOG_HISTORY = [
+  { v: '3.29', d: '2026-12-14',
+    en: ["Failed cards at the top of the report", "Deck menu no longer flickers", "Import / Export stays in place", "Imports and bulk edits much faster"],
+    nl: ["Mislukte kaarten bovenaan de lijst", "Deckmenu knippert niet meer", "Import / Export verspringt niet", "Importeren en bulk veel sneller"] },
   { v: '3.28', d: '2026-12-14',
     en: ["Maker: edit Admiral format live", "Format changes reach everyone at once", "Shared Admiral decks say Admiral"],
     nl: ["Maker: Admiral-format live bewerken", "Formatwijziging meteen bij iedereen", "Gedeeld Admiral-deck heet Admiral"] },
@@ -18818,6 +18828,16 @@ function checkDeckLegality(d){
   const lands = d.cards.filter(c=>!isNonlandFront(c)).map(c=>c.name);
   if(lands.length) add('error', `Land front side — decks run no lands`, Array.from(new Set(lands)));
 
+  // 3.30: every card -- the Admiral too -- must once have been Standard-legal
+  const poolOut = [], poolAsk = [];
+  deckLeaders(d).concat(d.cards).forEach(c=>{
+    if(!c || !c.name || isBanned(c, d) || !isNonlandFront(c)) return;
+    const v = admPoolSync(c);
+    if(v === false) poolOut.push(c.name); else if(v === undefined) poolAsk.push(c.name);
+  });
+  if(poolOut.length) add('error', `Never Standard-legal — not in the Admiral card pool`, Array.from(new Set(poolOut)));
+  if(poolAsk.length) admPoolQueue(poolAsk);
+
   return issues;
 }
 function legalityHtml(d){
@@ -24011,6 +24031,18 @@ function wireDeskAddField(d){
     // 1.102: only cards this deck may hold (colours, format, bans)
     const dd = getDeck(state.activeDeckId) || d;
     names = suggestMatch(all, q, 80).filter(n=>dkAddAllowed(n, dd)).slice(0, 12); on = 0; paint();
+    // 3.30 Admiral: names the phone can't place yet are looked up, then the
+    // list loses whatever falls outside the card pool
+    if(deckFormat(dd) === 'admiral'){
+      const ask = names.filter(n=>admPoolSync({ name: n }) === undefined);
+      if(ask.length){
+        let m = null;
+        try{ m = await admPoolCheck(ask); }catch(e){ m = null; }
+        if(my !== seq || !inp.isConnected || !m) return;
+        const keep = names.filter(n=>m.get(_admPoolKey(n)) !== false);
+        if(keep.length !== names.length){ names = keep; on = 0; paint(); }
+      }
+    }
   };
   const pick = async (name)=>{
     if(!name) return;
@@ -26031,6 +26063,22 @@ async function applyTextToDeck(d, raw, reportElId, isImport){
     const retried = await runLimited(retryIdxs.map(i=>cardNames[i]), (nm)=>resolveCardByName(nm, deckFormat(d), _known), 2);
     retryIdxs.forEach((idx,j)=>{ results[idx] = retried[j]; });
   }
+  // 3.30 Admiral: one batch question for every card the phone can't place
+  // in the card pool yet -- outside it is refused, unreachable can be retried
+  if(deckFormat(d) === 'admiral'){
+    const ask = results.filter(r=>r && r.found && r.card && !r.verifyFailed && isNonlandFront(r.card) && !isBanned(r.card, d) && admPoolSync(r.card) === undefined).map(r=>r.card.name);
+    if(ask.length){
+      const el = document.getElementById(reportElId);
+      if(el) el.innerHTML = `<div class="status"><div class="spinner"></div>${appLang() === 'nl' ? 'Admiral-kaartpool controleren…' : 'Checking the Admiral card pool…'}</div>`;
+      let m = null;
+      try{ m = await admPoolCheck(ask); }catch(e){ m = null; }
+      results.forEach(r=>{
+        if(!r || !r.found || !r.card || ask.indexOf(r.card.name) < 0) return;
+        const v = m ? m.get(_admPoolKey(r.card.name)) : null;
+        if(v !== true && v !== false) r.verifyFailed = true;
+      });
+    }
+  }
   _bt.retry = Date.now();
   const _btLine = (tag)=>{ try{
     const s = (a,b)=>((b - a) / 1000).toFixed(1) + 's';
@@ -27628,7 +27676,22 @@ function addCardToDeckValidated(d, c, refreshFn, opts){
   scheduleSave(d);
   if(refreshFn) refreshFn(c);   // callers that care can refresh just this card's tile
   useOwnedPrinting(d, d.cards, c);   // 1.43
+  admPoolAfterAdd(d, c);   // 3.30
   return true;
+}
+/* 3.30: a card the phone could not place yet is looked up right after the
+   add; outside the Admiral pool it says so and the legality box flags it. */
+function admPoolAfterAdd(d, c){
+  try{
+    if(!d || !c || deckFormat(d) !== 'admiral' || admPoolSync(c) !== undefined) return;
+    admPoolCheck([c.name]).then(m=>{
+      if(m && m.get(_admPoolKey(c.name)) === false){
+        const nl = appLang() === 'nl';
+        toast(nl ? `${c.name} was nooit Standard-legaal: niet toegestaan in Admiral.` : `${c.name} was never Standard-legal: not allowed in Admiral.`);
+        try{ _cmdrBansTouchUi(); }catch(e){}
+      }
+    }).catch(()=>{});
+  }catch(e){}
 }
 function addToMaybeValidated(d, c, refreshFn){
   { const why = deckBlockReason(c, d); if(why){ toast(`${c.name}: ${why.toLowerCase()}.`); return false; } }
@@ -27639,6 +27702,7 @@ function addToMaybeValidated(d, c, refreshFn){
   scheduleSave(d);
   if(refreshFn) refreshFn(c);
   useOwnedPrinting(d, d.maybeboard, c);   // 1.43
+  admPoolAfterAdd(d, c);   // 3.30
   return true;
 }
 function setAdmiralValidated(d, c, refreshFn){
@@ -31045,7 +31109,137 @@ async function admiralLegality(card){
     url = j.has_more ? j.next_page : null;
   }
   _admLegCache.set(key, v);
+  admPoolNote(card.name, v === 'legal');
   return v;
+}
+/* ===================== 3.30 ADMIRAL'S CARD POOL =====================
+   "Every card must have been legal in Standard at some point": a card is in
+   Admiral's pool when ANY of its printings is in one of the format's sets.
+   admPoolSync answers at once when the phone already knows (true / false,
+   undefined when it can't tell); admPoolCheck asks Scryfall for a batch of
+   names in one go. Answers are kept per card, for the current set list --
+   a change of the set list (a Universes Beyond switch, a new set) starts a
+   fresh notebook. */
+const ADM_POOL_LS = LS_PREFIX + 'admPool';
+let _admPoolBook = (()=>{ try{ const j = JSON.parse(localStorage.getItem(ADM_POOL_LS) || 'null'); return (j && j.m) ? j : { sig: '', m: {} }; }catch(e){ return { sig: '', m: {} }; } })();
+let _admPoolSaveT = null;
+function _admPoolSig(){
+  const p = (activeLegalSetCodes() || []).map(c=>String(c).toLowerCase()).sort();
+  if(!p.length) return '';
+  let h = 0; const t = p.join('.');
+  for(let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0;
+  return p.length + ':' + (h >>> 0).toString(36);
+}
+function _admPoolMemo(){
+  const sig = _admPoolSig();
+  if(sig && _admPoolBook.sig !== sig){ _admPoolBook = { sig, m: {} }; _admPoolSave(); }
+  return _admPoolBook.m;
+}
+function _admPoolSave(){
+  clearTimeout(_admPoolSaveT);
+  _admPoolSaveT = setTimeout(()=>{ try{ localStorage.setItem(ADM_POOL_LS, JSON.stringify(_admPoolBook)); }catch(e){} }, 800);
+}
+function _admPoolKey(n){ return String(n || '').toLowerCase().trim(); }
+function admPoolNote(name, v){
+  if(!name || (v !== true && v !== false)) return;
+  const m = _admPoolMemo(), k = _admPoolKey(name);
+  if(m[k] === (v ? 1 : 0)) return;
+  m[k] = v ? 1 : 0;
+  const cut = k.indexOf(' // ');
+  if(cut > 0) m[k.slice(0, cut)] = v ? 1 : 0;
+  _admPoolSave();
+}
+function admPoolSync(card){
+  try{
+    if(!card || !card.name) return undefined;
+    const k = _admPoolKey(card.name), m = _admPoolMemo();
+    if(m[k] !== undefined) return m[k] === 1;
+    const pool = _admPool();
+    if(!pool.size) return undefined;
+    if(card.set && pool.has(String(card.set).toLowerCase())) return true;
+    const bc = _bulkIdx && _bulkIdx.byName && (_bulkIdx.byName.get(k) || (k.indexOf(' // ') > 0 ? _bulkIdx.byName.get(k.slice(0, k.indexOf(' // '))) : null));
+    if(bc && bc.st && pool.has(String(bc.st).toLowerCase())) return true;
+    const own = _admOwnMap().get(k);
+    if(own !== undefined) return own;
+    const hit = _admLegCache.get(String(card.name).toLowerCase() + '|' + pool.size);
+    if(hit === 'legal') return true;
+    if(hit === 'not_legal' && isNonlandFront(card)) return false;
+    return undefined;
+  }catch(e){ return undefined; }
+}
+let _admOwn = { ref: null, n: -1, m: new Map() };
+function _admOwnMap(){
+  const items = (state.collection && state.collection.items) || [];
+  if(_admOwn.ref === items && _admOwn.n === items.length) return _admOwn.m;
+  const m = new Map();
+  items.forEach(it=>{ if(it && it.name && it.legal_adm !== undefined){ const k = _admPoolKey(it.name); if(!m.has(k) || it.legal_adm === true) m.set(k, it.legal_adm === true); } });
+  _admOwn = { ref: items, n: items.length, m };
+  return m;
+}
+/* Unknown cards on screen are looked up quietly; once an answer is in, the
+   open deck re-judges itself. A name is asked once per session -- again
+   only after a failed attempt, a minute later. */
+const _admPoolAsked = new Set(), _admPoolWait = new Set();
+let _admPoolT = null;
+function admPoolQueue(names){
+  (names || []).forEach(n=>{ const k = _admPoolKey(n); if(k && !_admPoolAsked.has(k)){ _admPoolAsked.add(k); _admPoolWait.add(k); } });
+  if(!_admPoolWait.size || _admPoolT) return;
+  _admPoolT = setTimeout(async ()=>{
+    const all = Array.from(_admPoolWait); _admPoolWait.clear();
+    let m = null;
+    try{ m = await admPoolCheck(all, { bg: true }); }catch(e){ m = null; }
+    _admPoolT = null;
+    let decided = 0;
+    all.forEach(k=>{
+      const v = m ? m.get(k) : null;
+      if(v === true || v === false) decided++;
+      else setTimeout(()=>_admPoolAsked.delete(k), 60000);
+    });
+    if(decided) try{ _cmdrBansTouchUi(); }catch(e){}
+    if(_admPoolWait.size) admPoolQueue([]);
+  }, 700);
+}
+/* names -> Map(lowercased name -> true | false | null); null = Scryfall
+   could not be reached, so nothing is decided (and nothing is kept). */
+async function admPoolCheck(names, opts){
+  opts = opts || {};
+  const out = new Map();
+  try{ await Promise.race([resolveLegalSets(), new Promise(r=>setTimeout(r, 5000))]); }catch(e){}
+  const pool = Array.from(_admPool());
+  const todo = [];
+  Array.from(new Set((names || []).map(_admPoolKey).filter(Boolean))).forEach(k=>{
+    const v = admPoolSync({ name: k });
+    if(v === undefined) todo.push(k); else out.set(k, v);
+  });
+  if(!todo.length) return out;
+  if(!pool.length){ todo.forEach(k=>out.set(k, null)); return out; }
+  for(const ch of chunkArr(todo, 12)){
+    const nameClause = '(' + ch.map(n=>'!"' + n.split(' // ')[0].replace(/"/g, '') + '"').join(' or ') + ')';
+    const per = Math.max(12, Math.min(65, Math.floor((940 - nameClause.length) / 10)));
+    const found = new Set();
+    let failed = false;
+    for(const g of chunkArr(pool, per)){
+      const q = nameClause + ' (' + g.map(c=>'set:' + c).join(' or ') + ') game:paper';
+      let url = SF_BASE + '/cards/search?unique=cards&q=' + encodeURIComponent(q);
+      for(let page = 0; page < 3 && url; page++){
+        let r = null;
+        try{ r = await sfFetch(url, 0, !!opts.bg, false, !opts.bg); }catch(e){ r = null; }
+        if(!r || !r.ok){ if(r && r.status === 404) break; failed = true; break; }
+        let j = null;
+        try{ j = await r.json(); }catch(e){ failed = true; break; }
+        (j.data || []).forEach(c=>{ const n = _admPoolKey(c.name); found.add(n); const cut = n.indexOf(' // '); if(cut > 0) found.add(n.slice(0, cut)); });
+        url = j.has_more ? j.next_page : null;
+      }
+      if(failed) break;
+    }
+    ch.forEach(k=>{
+      if(failed && !found.has(k)){ out.set(k, null); return; }
+      const v = found.has(k);
+      out.set(k, v);
+      admPoolNote(k, v);
+    });
+  }
+  return out;
 }
 async function _legAdmFill(gid, card){
   const v = await admiralLegality(card);
@@ -32777,7 +32971,7 @@ function wireInspirationPage(){
    lists …), up to 400 cards, minus what the deck already holds, inside the
    deck's own format rules. A Theme or Kindred pick swaps in that theme's
    EDHREC page. */
-function inspLeaderKey(d){ return recoCacheKey(d.admiral, d.partner); }
+function inspLeaderKey(d){ return recoCacheKey(d.admiral, d.partner, deckFormat(d)); }
 function inspEdhThemes(d){
   if(!d || !d.admiral) return [];
   const k = inspLeaderKey(d);
@@ -32891,6 +33085,7 @@ function inspPaintIfCurrent(key, slug){
   const cur = state.inspireSel.kindred || state.inspireSel.theme || '';
   if(cur !== slug) return;
   const part = state._inspPartial && state._inspPartial[key];
+  if(deckFormat(d) !== 'commander') return;   // 3.30: other formats wait for their own legality check
   if(!slug && part && !state._inspEdh[key]){
     renderInspEdh(d, part, state._inspPartialPainted === key, true);
     state._inspPartialPainted = key;   // the full list, when it lands, keeps the reader's place
@@ -34697,9 +34892,12 @@ async function filterCardsByFormat(cards, fmt, role){
     }
     try{
       const r = await searchAndVerifyLegal(pre + names, 'name', 60, { format: sfFmt });
-      const ok = new Set((r.results||[]).filter(c=> !isBanned(c) && ((role === 'leader' && fmt === 'admiral') ? (isLegendary(c) && hasPowerToughness(c)) : true)).map(c=>c.name));
-      ch.forEach(n=>{ memo[n] = ok.has(n); });
-    }catch(e){ ch.forEach(n=>{ if(memo[n] === undefined) memo[n] = false; }); }
+      const ok = new Set((r.results||[]).filter(c=> !isBanned(c, fmt === 'admiral' ? 'admiral' : undefined) && ((role === 'leader' && fmt === 'admiral') ? leaderFitsFormat(c, 'admiral') : true)).map(c=>c.name));
+      // 3.30: a lookup that (partly) failed decides nothing -- the card is
+      // left out this time and asked again next time, not hidden for good
+      ch.forEach(n=>{ if(ok.has(n)) memo[n] = true; else if(!r.error) memo[n] = false; });
+      if(fmt === 'admiral') ok.forEach(n=>admPoolNote(n, true));
+    }catch(e){}
   }
   return new Set(cards.map(c=>c.name).filter(n=>memo[n]));
 }
@@ -37881,7 +38079,7 @@ async function loadBudgetAlternatives(d){
    lost race on the repeat visit dropped to the synergy fallback, taking
    the theme dropdowns with it. Once earned, both are kept. */
 state._recoCache = state._recoCache || {};
-function recoCacheKey(a, p){ return edhrecSlug(a.name) + (p ? '::'+edhrecSlug(p.name) : ''); }
+function recoCacheKey(a, p, f){ return edhrecSlug(a.name) + (p ? '::'+edhrecSlug(p.name) : '') + (f && f !== 'commander' ? '@' + f : ''); }   // 3.30: each format its own pool
 function openAdmiralReco(admiral, partner){
   swStart('Recommendations (' + ((admiral && admiral.name) || '?') + ')');
   // Arriving from a theme or Kindred page: that context IS the request —
@@ -37897,7 +38095,7 @@ function openAdmiralReco(admiral, partner){
                 : (state.searchPinnedDeckId && getDeck(state.searchPinnedDeckId)) ? deckFormat(getDeck(state.searchPinnedDeckId)) : 'commander';
   state.reco = { admiral, partner: partner || null, pool: [], selected: new Set(), loading: true, error: false, _seedTheme: seedTheme || null, format: recoFmt };
   // Served from the session cache: the page is complete on arrival.
-  const hit = state._recoCache[recoCacheKey(admiral, partner)];
+  const hit = state._recoCache[recoCacheKey(admiral, partner, recoFmt)];
   if(hit && hit.pool && hit.pool.length){
     state.reco.pool = hit.pool.slice();
     state.reco._mainPool = state.reco.pool;   // the theme loader's revert target
@@ -37986,7 +38184,7 @@ function paintRecoMenus(){
   const R = state.reco;
   const slot = document.getElementById('recoChipsSlot');
   if(!R || !slot) return;
-  const cachedThemes = (state._recoCache[recoCacheKey(R.admiral, R.partner)]||{}).themes;
+  const cachedThemes = (state._recoCache[recoCacheKey(R.admiral, R.partner, R.format)]||{}).themes;
   const chipList = ((R.themes && R.themes.length) ? R.themes : (cachedThemes||[])).slice();
   const curSl = R._pick || R._seedTheme || R.activeThemeSlug || '';
   if(curSl && !chipList.some(t=>t.slug===curSl)){
@@ -38619,7 +38817,7 @@ async function _loadRecoPoolOnline(){
         if(!state.reco || state.reco !== R) return;
         R._streaming = false;
         pool = got.filter(keep).sort(byRank);
-        if(pool.length >= 10) state._recoCache[recoCacheKey(R.admiral, R.partner)] = { pool: pool.slice(0, 400), themes: (R.themes||[]).slice(), sections: (R.sections||[]).slice(), edhrecSourced: true };
+        if(pool.length >= 10) state._recoCache[recoCacheKey(R.admiral, R.partner, R.format)] = { pool: pool.slice(0, 400), themes: (R.themes||[]).slice(), sections: (R.sections||[]).slice(), edhrecSourced: true };
         if(pool.length >= 10){
           R.loading = false; R.edhrecSourced = true;
           R.pool = pool.slice(0, 400);
@@ -38774,7 +38972,7 @@ function renderRecoBody(){
       + `<button class="ghost-btn" id="recoRetryDead" style="width:100%;margin-top:8px;">\u21bb ${trS('Try again')}</button>`;
     document.getElementById('recoRetryDead')?.addEventListener('click', ()=>{
       const R2 = state.reco; if(!R2) return;
-      try{ delete state._recoCache[recoCacheKey(R2.admiral, R2.partner)]; }catch(e){}
+      try{ delete state._recoCache[recoCacheKey(R2.admiral, R2.partner, R2.format)]; }catch(e){}
       R2.loading = true; R2.error = false; R2.localSourced = false; R2.pool = []; R2._mainPool = null;
       renderRecoOverlay();
       loadRecoPool();
@@ -38804,7 +39002,7 @@ function renderRecoBody(){
   }
   const pool = (rfmt !== 'commander' && R._fmtOk) ? R.pool.filter(c=>R._fmtOk.ok.has(c.name)) : R.pool;
   if(!pool.length){ box.innerHTML = `<div class="empty-note">None of these recommendations is legal in ${fmtLabelOf(rfmt)}.</div>`; return; }
-  const cachedThemes = (state._recoCache[recoCacheKey(R.admiral, R.partner)]||{}).themes;
+  const cachedThemes = (state._recoCache[recoCacheKey(R.admiral, R.partner, R.format)]||{}).themes;
   const chipList = ((R.themes && R.themes.length) ? R.themes : (cachedThemes||[])).slice();
   if(R.activeThemeSlug && !chipList.some(t=>t.slug===R.activeThemeSlug)){
     chipList.unshift({ label: R.activeThemeSlug.replace(/-/g,' ').replace(/(^|\s)\w/g, ch=>ch.toUpperCase()), slug: R.activeThemeSlug, count: 0 });
@@ -38913,7 +39111,7 @@ function renderRecoBody(){
   wireCsSearchRows(box);
   document.getElementById('recoRetryEdh')?.addEventListener('click', ()=>{
     const R2 = state.reco; if(!R2) return;
-    delete state._recoCache[recoCacheKey(R2.admiral, R2.partner)];
+    delete state._recoCache[recoCacheKey(R2.admiral, R2.partner, R2.format)];
     R2.loading = true; R2.pool = []; R2.themes = []; R2.edhrecSourced = false; R2.localSourced = false; R2.error = false; R2.activeThemeSlug = null; R2._mainPool = null;
     renderRecoOverlay();
     loadRecoPool();
@@ -45112,6 +45310,19 @@ function proDeckArt(d){
   let a = ''; try{ a = proSafeArt(artCropFrom(cardImageMed(c))); }catch(e){}
   return a || (c.id ? guideArtUrl(c.id) : '');
 }
+/* 3.30: who may lead an Admiral deck -- the front face legendary, with power
+   and toughness, no land, not on the ban list, not known outside the pool */
+function proAdmiralOk(bc){
+  try{
+    const f0 = (bc.f && bc.f[0]) || bc;
+    const tl = String(f0.tl || bc.tl || '').split('//')[0];
+    if(!/\bLegendary\b/.test(tl) || /\bLand\b/.test(tl)) return false;
+    if(f0.pw == null || f0.tg == null) return false;
+    const c = bulkToCardish(bc);
+    if(!c || isBanned(c, 'admiral')) return false;
+    return admPoolSync(c) !== false;
+  }catch(e){ return false; }
+}
 async function proCmdrSearch(q){
   q = String(q || '').trim().toLowerCase();
   if(q.length < 2) return [];
@@ -45123,7 +45334,7 @@ async function proCmdrSearch(q){
     if(nm.indexOf(q) < 0 || seen.has(nm)) continue;
     const tl = c.tl || '';
     const ok = fmt === 'constructed' ? true
-      : fmt === 'admiral' ? /\bLegendary\b/.test(tl)
+      : fmt === 'admiral' ? proAdmiralOk(c)
       : ((/\bLegendary\b/.test(tl) && /\bCreature\b/.test(tl)) || /can be your commander/i.test(c.ot || '') || /\bBackground\b/.test(tl));
     if(!ok) continue;
     seen.add(nm);
@@ -45999,6 +46210,30 @@ ${FMT_ORDER.map(f=>`<button type="button" data-ndfmt="${f}">${FMT_LABELS[f]}${f 
         const q = inp.value.trim();
         if(q.length < 2){ pop.hidden = true; return; }
         const fmt2 = window._ndFmt || 'commander';
+        if(fmt2 === 'admiral'){
+          // 3.30: only real Admirals -- legendary with P/T, in the card pool, not banned
+          try{
+            const my = (fill._seq = (fill._seq || 0) + 1);
+            const r = await searchAndVerifyLegal(leaderSearchClause('admiral') + ' ' + q, 'edhrec', 40, { format: 'admiral' });
+            if(my !== fill._seq || inp.value.trim() !== q) return;
+            const hits = (r.results || []).filter(c=>leaderFitsFormat(c, 'admiral') && !isBanned(c, 'admiral')).slice(0, 24);
+            pop.innerHTML = hits.map((c, i)=>`<button type="button" data-ndp="${i}">${escapeHtml(c.name)}</button>`).join('');
+            pop.hidden = !hits.length;
+            pop.querySelectorAll('[data-ndp]').forEach(o=>o.addEventListener('mousedown', (ev)=>{
+              ev.preventDefault();
+              const c = hits[parseInt(o.dataset.ndp, 10)];
+              if(slot === 1){ window._ndPick = c; } else { window._ndPick2 = c; }
+              inp.value = c.name;
+              pop.hidden = true;
+              if(slot === 1){
+                const ox = String(c.oracle_text || (c.card_faces && c.card_faces[0] && c.card_faces[0].oracle_text) || '');
+                const w2 = document.getElementById('ndP2Wrap');
+                if(w2) w2.hidden = !/\bPartner\b/.test(ox) && !(c.keywords || []).some(k=>/partner/i.test(k));
+              }
+            }));
+          }catch(e){ pop.hidden = true; }
+          return;
+        }
         try{
           const r = await sfFetch(`${SF_BASE}/cards/search?q=${encodeURIComponent(leaderSearchClause(fmt2) + (leaderSearchFmt(fmt2) === 'any' || fmt2 === 'admiral' ? ' ' : ' ' + sfLegalClause(fmt2) + ' ') + q)}`);
           if(!r.ok) throw 0;
@@ -49279,7 +49514,7 @@ function netBackRefresh(){
     try{
       const R = state.reco;
       if(R && (R.error || R.localSourced || R.loading)){
-        try{ delete state._recoCache[recoCacheKey(R.admiral, R.partner)]; }catch(e){}
+        try{ delete state._recoCache[recoCacheKey(R.admiral, R.partner, R.format)]; }catch(e){}
         R.loading = true; R.error = false; R.localSourced = false;
         R.pool = []; R._mainPool = null; R.activeThemeSlug = null;
         sfJournal('net terug: aanbevelingen opnieuw opgehaald');
