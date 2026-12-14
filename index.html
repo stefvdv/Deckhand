@@ -2514,6 +2514,7 @@ body:has(#crOverlay) .card-preview-backdrop, body:has(main.xt-tiles > .xt-scrim)
 html:not(.desk) #tourScrim > .tour-bubble{width:min(330px, calc(100vw - 20px)) !important;margin:0 !important;border-radius:14px !important;}
 #tourScrim .tour-list{margin:2px 0 0;padding:0 0 0 16px;display:flex;flex-direction:column;gap:3px;}   /* 2.5: points, not paragraphs */
 #tourScrim .tour-list li{margin:0;padding:0;}
+#tourScrim{z-index:400 !important;}   /* 3.24: above a card popup (pc), which the Similar step opens */
 #tourScrim .tour-ring{position:absolute;border:2.5px solid var(--gold);border-radius:12px;pointer-events:none;box-shadow:0 0 16px var(--gold);animation:tourRing 1.4s ease-in-out infinite;}
 @keyframes tourRing{0%,100%{opacity:1;}50%{opacity:.4;}}
 #tourScrim .tour-arrow{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;}
@@ -10546,21 +10547,19 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '3.23';
+const APP_VERSION = '3.24';
 const CHANGELOG_NOTES = {
   en: [
-    "New game: even rows of tables",
-    "MVP and Weakest list every card",
-    "Picker cross stays top right",
-    "Lost to shows commander cards",
-    "Ended by: more kinds in a list"
+    "Tour: clearer, with Budget, Extras, Sync",
+    "Tour ends at a practice table",
+    "Life counter guide: shorter texts",
+    "First deck: five short tips"
   ],
   nl: [
-    "Nieuw potje: tafels in gelijke rijen",
-    "MVP en Zwakste tonen alle kaarten",
-    "Kruisje blijft rechtsboven staan",
-    "Verloren aan toont commanderkaarten",
-    "Beslist door: meer soorten in lijst"
+    "Rondleiding: duidelijker, met Budget",
+    "Rondleiding eindigt op oefentafel",
+    "Life counter-uitleg: kortere teksten",
+    "Eerste deck: vijf korte tips"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -10570,6 +10569,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-14';
 const CHANGELOG_HISTORY = [
+  { v: '3.23', d: '2026-12-14',
+    en: ["New game: even rows of tables", "MVP and Weakest list every card", "Picker cross stays top right", "Lost to shows commander cards", "Ended by: more kinds in a list"],
+    nl: ["Nieuw potje: tafels in gelijke rijen", "MVP en Zwakste tonen alle kaarten", "Kruisje blijft rechtsboven staan", "Verloren aan toont commanderkaarten", "Beslist door: meer soorten in lijst"] },
   { v: '3.22', d: '2026-12-14',
     en: ["71 more card function tags", "Retired Scryfall tags hide themselves"],
     nl: ["71 extra functietags voor kaarten", "Vervallen Scryfall-tags verdwijnen"] },
@@ -11420,39 +11422,56 @@ function tourSteps(){
   // that same word.
   const L = (items)=>`<ul class="tour-list">${items.map(x=>`<li>${x}</li>`).join('')}</ul>`;
   const dsk = isDesk();
+  const openDeck = ()=>{ const d = d0(); if(d){ state.activeDeckId = d.id; state.builderTab = 'list'; switchPage('decklist'); } };
   return [
     { k:'home', go:()=>switchPage('home'), sel:['.banner-tabs'],
       t: NL ? 'Welkom bij Deckhand' : 'Welcome to Deckhand',
-      b: NL ? L([dsk ? 'Alles zit in de balk <strong>bovenaan</strong>' : 'Alles zit <strong>onderin</strong>, bij je duim', 'Negen formats, ook <strong>Admiral</strong>', 'Werkt ook <strong>offline</strong>', dsk ? 'Tip: installeer de app via je browser' : 'Tip: Chrome ⋮ → <em>App installeren</em>'])
-            : L([dsk ? 'Everything sits in the bar at the <strong>top</strong>' : 'Everything sits <strong>at the bottom</strong>, by your thumb', 'Nine formats, <strong>Admiral</strong> included', 'Works <strong>offline</strong> too', dsk ? 'Tip: install the app from your browser' : 'Tip: Chrome ⋮ → <em>Install app</em>']) },
+      b: NL ? L(['De alles-in-één Magic-app: <strong>decks, collectie, spoilers, nieuws</strong> en <strong>life counter</strong>', dsk ? '' : 'Alles zit <strong>onderin</strong>, bij je duim', 'Veel werkt ook <strong>offline</strong>'].filter(Boolean))
+            : L(['The all-in-one Magic app: <strong>decks, collection, spoilers, news</strong> and a <strong>life counter</strong>', dsk ? '' : 'Everything sits <strong>at the bottom</strong>, by your thumb', 'Much of it works <strong>offline</strong> too'].filter(Boolean)) },
     { k:'decks', go:()=>switchPage('decks'), sel:['#deckFab'],
       t: NL ? 'Je decks' : 'Your decks',
-      b: NL ? L(['Tik <strong>+</strong> voor een nieuw deck', 'Of plak een decklist', 'Elk deck komt vanzelf bij zijn <strong>format</strong>'])
-            : L(['Tap <strong>+</strong> for a new deck', 'Or paste a decklist', 'Every deck files itself under its <strong>format</strong>']) },
-    { k:'decklist', need:'deck', go:()=>{ const d = d0(); if(d){ state.activeDeckId = d.id; state.builderTab = 'list'; switchPage('decklist'); } }, sel:['#dockInspire'],
-      t: '✦ Inspiration',
-      b: NL ? L(['<strong>EDHREC</strong>-picks voor je commander die je nog niet speelt', 'Plus landbases en je eigen pakketten'])
-            : L(['<strong>EDHREC</strong> picks for your commander you don’t run yet', 'Plus land bases and your own packages']) },
+      b: NL ? L(['Tik <strong>+</strong> voor een nieuw deck, of plak een lijst van Moxfield, Archidekt enz.', 'Elk deck komt vanzelf bij zijn <strong>format</strong>', 'Kaarten die je al hebt, zie je met een <strong>vinkje</strong> uit je collectie'])
+            : L(['Tap <strong>+</strong> for a new deck, or paste a list from Moxfield, Archidekt and more', 'Every deck files itself under its <strong>format</strong>', 'Cards you already own show a <strong>tick</strong> from your collection']) },
+    { k:'decklist', need:'deck', go:openDeck, sel:['#dockInspire'],
+      t: NL ? '✦ Wat mist je deck?' : '✦ What does your deck miss?',
+      b: NL ? L(['<strong>EDHREC</strong>-picks voor je commander', 'Tik <strong>+</strong> om ze meteen toe te voegen'])
+            : L(['<strong>EDHREC</strong> picks for your commander', 'Tap <strong>+</strong> to add them right away']) },
+    { k:'budget', need:'deck', go:openDeck, sel:['#capNoteBtn'],
+      t: 'Budget',
+      b: NL ? L(['Tik op de <strong>deckprijs</strong>', 'Daar vind je <strong>Budgetalternatieven</strong>: goedkopere kaarten die hetzelfde doen'])
+            : L(['Tap the <strong>deck price</strong>', 'There you find <strong>Budget alternatives</strong>: cheaper cards that do the same job']) },
     { k:'card', need:'deck', go:()=>{ const d = d0(); const c = d && (d.admiral || (d.cards || [])[0]); if(c){ try{ openCardInfo(c); }catch(e){} } }, sel: ['#ciSimilar', '#csSimilar'],
       t: 'Similar cards',
-      b: NL ? L([dsk ? 'Kaarten die <strong>hetzelfde doen</strong>' : 'Tik het <strong>Similar cards</strong>-icoon in de balk', dsk ? 'Gesorteerd op tags' : 'Kaarten die hetzelfde doen, gesorteerd op tags', '<strong>Budget</strong> vindt goedkopere alternatieven'])
-            : L([dsk ? 'Cards that <strong>do the same job</strong>' : 'Tap the <strong>Similar cards</strong> icon in the bar', dsk ? 'Ranked by tags' : 'Cards that do the same job, ranked by tags', '<strong>Budget</strong> finds cheaper alternatives']) },
+      b: NL ? L(['<strong>Similar cards</strong>: vervangers voor elke kaart', 'Op basis van wat de kaart doet (tags)', 'Met prijs en hoe vaak ze gespeeld worden'])
+            : L(['<strong>Similar cards</strong>: stand-ins for any card', 'Based on what the card does (tags)', 'With price and how often they are played']) },
     { k:'collection', go:()=>switchPage('collection'), sel:['#colFab'],
       t: NL ? 'Mappen die zichzelf vullen' : 'Binders that fill themselves',
-      b: NL ? L(['Geef een map regels: kleur, rarity, prijs', 'Nieuwe kaarten komen vanzelf in de goede map'])
-            : L(['Give a binder rules: colour, rarity, price', 'New cards land in the right binder by themselves']) },
+      b: NL ? L(['Geef een map regels: kleur, rarity, prijs', 'Nieuwe kaarten komen vanzelf in de goede map', 'Met <strong>Cardmarket</strong>-prijzen en hun verloop'])
+            : L(['Give a binder rules: colour, rarity, price', 'New cards land in the right binder by themselves', 'With <strong>Cardmarket</strong> prices and their trend']) },
     { k:'search', go:()=>switchPage('search'), sel:['#qChev'],
-      t: NL ? 'Zoek op wat een kaart doet' : 'Search by what a card does',
-      b: NL ? L(['Tik de <strong>trechter</strong> voor het filter', 'Zoek op tags: removal, ramp, draw …', 'Combineer zoveel tags als je wilt'])
-            : L(['Tap the <strong>funnel</strong> for the filter', 'Search by tags: removal, ramp, draw …', 'Combine as many as you like']) },
+      t: NL ? 'Elke kaart vinden' : 'Find any card',
+      b: NL ? L(['Zoek op naam, tekst, type, kleur, mana, prijs en set', 'Of op wat een kaart doet: removal, ramp, draw …', '<strong>Spoilers</strong>: de nieuwste kaarten uit komende sets', 'Tik de <strong>trechter</strong> voor alle filters'])
+            : L(['Search by name, text, type, colour, mana, price and set', 'Or by what a card does: removal, ramp, draw …', '<strong>Spoilers</strong>: the newest cards from coming sets', 'Tap the <strong>funnel</strong> for every filter']) },
     { k:'inspiration', go:()=>switchPage('browse'), sel:['#guideBtn', '.browse-selects .bs-row', '#bsName'],
       t: '✦ Inspiration',
-      b: NL ? L(['Top-commanders, staples en meta-decks voor elk format', 'Geen idee wat je wilt bouwen? Tik <strong>Inspireer mij</strong>'])
-            : L(['Top commanders, staples and meta decks for every format', 'No idea what to build? Tap <strong>Inspire me</strong>']) },
-    { k:'extras', go:()=>switchPage('settings'), sel:['#crRow'],
+      b: NL ? L(['Top-commanders, staples en meta-decks voor elk format', '<strong>Inspireer mij</strong>: beantwoord een paar vragen en krijg commanders die bij jou passen'])
+            : L(['Top commanders, staples and meta decks for every format', '<strong>Inspire me</strong>: answer a few questions and get commanders that suit you']) },
+    { k:'extras', go:()=>{ state.xtSub = null; switchPage('settings'); }, sel:['#homeBtn'],
+      t: 'Extras',
+      b: NL ? L(['Nieuws, pakketten, draft tools, formatregels en banlijsten', '<strong>Instellingen</strong>: taal, kleuren, meldingen, back-up', 'Deel de app en stuur <strong>feedback</strong>'])
+            : L(['News, packages, draft tools, format rules and ban lists', '<strong>Settings</strong>: language, colours, notifications, backup', 'Share the app and send <strong>feedback</strong>']) },
+    { k:'judge', go:()=>{ state.xtSub = null; switchPage('settings'); }, sel:['#crRow'],
       t: NL ? 'Vraag de AI-judge' : 'Ask the AI judge',
-      b: NL ? L(['Regelvraag aan tafel? Tag de kaarten met <strong>@</strong>', 'Je krijgt antwoord met de officiële regels', 'Ook in de Life Counter: de hamer in het tafelmenu'])
-            : L(['Rules question at the table? Tag the cards with <strong>@</strong>', 'You get an answer with the official rules', 'In the Life Counter too: the gavel in the table menu']) }
+      b: NL ? L(['Typ je regelvraag, noem kaarten met <strong>@</strong>', 'Antwoord met de officiële regels erbij', 'Ook aan tafel: in het midden van de life counter'])
+            : L(['Type your rules question, name cards with <strong>@</strong>', 'Answers come with the official rules', 'At the table too: in the middle of the life counter']) },
+    { k:'sync', go:()=>{ state.xtSub = 'prefs'; if(state.screen === 'settings') render(); else switchPage('settings'); }, sel:['#syncRow'],
+      t: NL ? 'Op al je apparaten' : 'On all your devices',
+      b: NL ? L(['Koppel telefoon, tablet en pc met één <strong>sync-code</strong>', 'Je decks, collectie en potjes blijven overal gelijk', 'Te vinden onder Extras → Instellingen'])
+            : L(['Link phone, tablet and PC with one <strong>sync code</strong>', 'Your decks, collection and games stay the same everywhere', 'Found under Extras → Settings']) },
+    { k:'life', go:()=>{ if(state.xtSub){ state.xtSub = null; render(); } }, sel:['.banner-tab[data-page="life"]'],
+      t: 'Life counter',
+      b: NL ? L(['Levens, commander-schade, gif en meer', '<strong>Basis</strong> of <strong>Uitgebreid</strong>: met beurten, mulligans en een decklog', 'Hierna oefen je even op een <strong>oefentafel</strong>'])
+            : L(['Life, commander damage, poison and more', '<strong>Basic</strong> or <strong>Advanced</strong>: with turns, mulligans and a deck log', 'Next you try it out on a <strong>practice table</strong>']) }
   ].filter(st=>st.need !== 'deck' || d0());
 }
 /* 1.50: the tour bubble sits beside its feature -- above it when there is
@@ -11553,6 +11572,9 @@ function endAppTour(finished){
   document.getElementById('tourScrim')?.remove();
   state._tourI = null;
   try{ localStorage.setItem(LS_PREFIX+'welcomed','1'); }catch(e){}
+  state.xtSub = null;
+  // 3.24: a finished tour goes on at a practice table: the life counter's guide, Basic, then Advanced
+  if(finished){ try{ if(lcPracticeStart()) return; }catch(e){ window._lcPractice = null; } }
   setTimeout(()=>{ try{ maybeAskMyName(); }catch(e){} }, 900);   // 2.96: right after the first tour, never in the middle of things
   if(finished){
     switchPage('home');
@@ -11580,7 +11602,7 @@ function showTourStep(){
       <div style="display:flex;align-items:center;gap:8px;margin-top:8px;">
         <span style="font-size:11px;color:var(--sub-text);flex:0 0 auto;font-family:'JetBrains Mono',monospace;">${i+1}/${steps.length}</span>
         <button class="ghost-btn" id="tourSkip" style="flex:0 0 auto;padding:7px 10px;font-size:12px;">${NL ? 'Overslaan' : 'Skip'}</button>
-        <button class="primary-btn" id="tourNext" style="flex:1;padding:9px 10px;font-size:13.5px;">${last ? (NL ? 'Klaar' : 'Done') : (NL ? 'Volgende' : 'Next') + ' ›'}</button>
+        <button class="primary-btn" id="tourNext" style="flex:1;padding:9px 10px;font-size:13.5px;">${last ? (s.k === 'life' ? (NL ? 'Oefenen' : 'Practice') + ' ›' : (NL ? 'Klaar' : 'Done')) : (NL ? 'Volgende' : 'Next') + ' ›'}</button>
       </div>
     </div>`;
     // See-through guide: no darkening, the page stays fully visible while
@@ -16127,38 +16149,32 @@ function firstDeckTipsHtml(d, first, adm){
   const li = (a)=>`<ul class="fdt-list">${a.map(x=>`<li>${x}</li>`).join('')}</ul>`;
   const lead = fmtLeaderWord(deckFormat(d));
   const gen = nl ? [
-    `<b>Kaarten toevoegen:</b> tik op <b>+</b> of het veld <b>Kaart toevoegen</b> en typ een naam. Met het trechtertje zoek je op kleur, type, tekst en meer.`,
-    lead ? `<b>Je ${escapeHtml(lead)}</b> kies je bij het maken, of later: tik op de kaart en kies hem onder <b>⋯</b> als ${escapeHtml(lead)}.` : '',
-    `<b>Tik op een kaart</b> voor de details: een andere printing kiezen, tags geven, naar de maybeboard zetten of weghalen.`,
-    `<b>Aanbevelingen</b> (het sterretje) toont kaarten die veel gespeeld worden in decks zoals het jouwe.`,
-    `<b>Bovenin</b> zie je hoeveel kaarten je deck heeft. Mag iets niet in dit format, dan meldt de app dat onderaan de lijst.`,
-    `<b>Stats</b> laat je manacurve, kleuren en de kans zien dat je je kaarten op tijd kunt casten.`,
-    `<b>Decklog</b>: noteer je potjes. Zo zie je welke kaarten goed werken en welke eruit kunnen.`,
-    `Heb je al een lijst? Plak hem via het menu <b>⋯</b> bij <b>Import / Export</b>.`
+    `Voeg kaarten toe met het veld <b>Kaart toevoegen</b>`,
+    `<b>Tik een kaart</b>: printing, tags, maybeboard of weg`,
+    `<b>✦ Wat mist je deck?</b> geeft EDHREC-picks`,
+    `<b>Stats</b>: manacurve en kansen`,
+    `<b>Decklog</b>: houd je potjes bij`
   ] : [
-    `<b>Adding cards:</b> tap <b>+</b> or the <b>Add a card</b> field and type a name. The funnel searches by colour, type, text and more.`,
-    lead ? `<b>Your ${escapeHtml(lead)}</b> is picked when you make the deck, or later: tap the card and pick it as ${escapeHtml(lead)} under <b>⋯</b>.` : '',
-    `<b>Tap a card</b> for its details: pick another printing, give it tags, move it to the maybeboard or take it out.`,
-    `<b>Recommendations</b> (the star) shows cards that are played a lot in decks like yours.`,
-    `<b>At the top</b> you see how many cards the deck holds. If something is not allowed in this format, the app says so under the list.`,
-    `<b>Stats</b> shows your mana curve, colours and the odds of casting your cards on time.`,
-    `<b>Deck Log</b>: note your games. You will see which cards work and which can go.`,
-    `Already have a list? Paste it through the <b>⋯</b> menu, under <b>Import / Export</b>.`
+    `Add cards with the <b>Add a card</b> field`,
+    `<b>Tap a card</b>: printing, tags, maybeboard or out`,
+    `<b>✦ What does your deck miss?</b> gives EDHREC picks`,
+    `<b>Stats</b>: mana curve and odds`,
+    `<b>Deck Log</b>: keep track of your games`
   ];
   const adm1 = nl ? [
-    `<b>Je Admiral</b> is een legendarische kaart met kracht en taaiheid op de voorkant. Elke kaart in je deck moet in zijn kleuridentiteit passen.`,
-    `<b>Precies 60 kaarten</b>, de Admiral meegeteld, en elke naam maar één keer.`,
-    `<b>Alleen kaarten die ooit Standard-legaal waren</b>, uit Magic's eigen werelden, met een voorkant die geen land is. Let op de banlijst: verboden kaarten markeert de app.`,
-    `<b>Geen landen in je deck.</b> Om een land te spelen verban je een kaart uit je hand en pak je een passend basisland uit de gedeelde Landing Zone. Elke kaart kan dus ook je land worden.`,
-    `<b>De Admiral begint in de command zone</b> en kost {2} meer voor elke vorige keer dat je hem castte.`,
-    `<b>Je begint op 30 levens.</b> 18 combatschade van één Admiral verslaat een speler.`
+    `<b>De Admiral</b> bepaalt je kleuren`,
+    `<b>Precies 60 kaarten</b>, elke naam maar één keer`,
+    `<b>Alleen kaarten die ooit Standard-legaal waren</b>, met een voorkant die geen land is; let op de banlijst`,
+    `<b>Geen landen:</b> verban een kaart uit je hand en pak een basisland uit de Landing Zone`,
+    `<b>De Admiral</b> start in de command zone, +{2} per eerdere cast`,
+    `<b>30 levens</b>; 18 Admiral-schade verslaat een speler`
   ] : [
-    `<b>Your Admiral</b> is a legendary card with power and toughness on its front. Every card in the deck must fit its colour identity.`,
-    `<b>Exactly 60 cards</b>, the Admiral included, and each name only once.`,
-    `<b>Only cards that were ever Standard-legal</b>, from Magic's own worlds, with a front that is not a land. Mind the banlist: the app marks banned cards.`,
-    `<b>No lands in your deck.</b> To play a land, exile a card from your hand and take a matching basic from the shared Landing Zone. Any card can be your land.`,
-    `<b>The Admiral starts in the command zone</b> and costs {2} more for each earlier time you cast it.`,
-    `<b>You start at 30 life.</b> 18 combat damage from one Admiral defeats a player.`
+    `<b>The Admiral</b> sets your colours`,
+    `<b>Exactly 60 cards</b>, each name only once`,
+    `<b>Only cards that were ever Standard-legal</b>, with a front that is not a land; mind the banlist`,
+    `<b>No lands:</b> exile a card from your hand and take a basic from the Landing Zone`,
+    `<b>The Admiral</b> starts in the command zone, +{2} per earlier cast`,
+    `<b>30 life</b>; 18 Admiral damage defeats a player`
   ];
   return `${first ? `<div class="fdt-h">${nl ? 'Zo bouw je je deck' : 'How to build your deck'}</div>${li(gen.filter(Boolean))}` : ''}
     ${adm ? `<div class="fdt-h">${nl ? 'Een Admiral-deck bouwen' : 'Building an Admiral deck'}</div>${li(adm1)}` : ''}`;
@@ -44490,7 +44506,7 @@ function lcTourPart(){
   return '';
 }
 function lcTourMaybe(){
-  if(document.getElementById('lcTour')) return;
+  if(document.getElementById('lcTour') || window._lcPractice) return;
   const part = lcTourPart();
   if(!part || (lcTourSeen() || {})[part]) return;
   const L = state.life;
@@ -44534,37 +44550,37 @@ function lcTourSteps(part){
   if(part === 'basic') return [
     { t: T('Levens', 'Life'), ring: ()=>[card()],
       fx: ()=>[{ k: 'tap', p: pt(inCard('.tap-zone.left')) }, { k: 'tap', p: pt(inCard('.tap-zone.right')) }],
-      pts: [T('Tik <b>links</b>: −1, tik <b>rechts</b>: +1', 'Tap <b>left</b>: −1, tap <b>right</b>: +1'), T('<b>Vasthouden</b>: per 10', '<b>Hold</b>: steps of 10'), T('Tik op het <b>getal</b> om je levens in te stellen', 'Tap the <b>number</b> to set your life')] },
+      pts: [T('Tik <b>links</b> −1, <b>rechts</b> +1', 'Tap <b>left</b> −1, <b>right</b> +1'), T('<b>Vasthouden</b>: per 10', '<b>Hold</b>: steps of 10')] },
     { t: T('Jouw menu', 'Your menu'), go: openMine, leave: closeMine, ring: ()=>[menuEl()],
-      pts: [T('Tik op je <b>naam</b> onderin je tegel: dit menu opent', 'Tap your <b>name</b> at the foot of your tile: this menu opens'), T('Zet <b>tellers</b> aan, zoals mana, storm of energy', 'Switch on <b>counters</b> such as mana, storm or energy'), T('Gif, commander-schade, Monarch en Dungeon', 'Poison, commander damage, Monarch and Dungeon'), T('Houd je naam vast om hem te <b>wijzigen</b>', 'Hold your name to <b>rename</b>'), T('Zonder aanraking sluit het na 4 seconden', 'Left alone it closes after 4 seconds')] },
+      pts: [T('Tik je <b>naam</b> voor tellers', 'Tap your <b>name</b> for counters'), T('Gif, commander-schade, mana …', 'Poison, commander damage, mana …')] },
     { t: T('Het midden', 'The middle'), go: ()=>lcRingMenu(true), leave: ()=>lcRingMenu(false), ring: ()=>[{ el: ringEl(), round: true }],
-      pts: [T('Tik op het <b>midden</b>: dit menu', 'Tap the <b>middle</b>: this menu'), T('Opnieuw, Instellingen, Geschiedenis en Dobbelstenen', 'Restart, Settings, History and Dice'), T('In het hart: de <b>AI-judge</b> voor regelvragen', 'At its heart: the <b>AI judge</b> for rules questions'), finish.pts[0]] }
+      pts: [T('Opnieuw, instellingen en dobbelstenen', 'Restart, settings and dice'), T('In het hart: de <b>AI-judge</b>', 'At its heart: the <b>AI judge</b>'), finish.pts[0]] }
   ];
   if(part === 'proA') return [
     { t: T('Wie speelt er?', 'Who is playing?'), ring: ()=>[inCard('[data-pwho]')() || inCard('.pro-pickwrap')()], fx: ()=>[{ k: 'tap', p: pt(inCard('[data-pwho]')) }],
-      pts: [T('Elke speler tikt in zijn eigen tegel op <b>Wie ben je?</b>', 'Each player taps <b>Who are you?</b> in their own tile'), T('Kies je naam of typ een nieuwe', 'Pick your name or type a new one'), T('Kies daarna een <b>commander</b> of een van je decks', 'Then pick a <b>commander</b> or one of your decks'), T('Je tegel krijgt de art van je commander', 'Your tile takes your commander’s art'), T('Is iedereen klaar, dan wordt geloot wie begint', 'Once everyone is set, a draw decides who starts')] }
+      pts: [T('Tik <b>Wie ben je?</b> in je eigen tegel', 'Tap <b>Who are you?</b> in your own tile'), T('Kies daarna je <b>commander</b> of deck', 'Then pick your <b>commander</b> or deck'), T('Iedereen klaar: er wordt geloot wie begint', 'All set: a draw decides who starts')] }
   ];
   if(part === 'proB') return [
     { t: 'Mulligan', ring: ()=>[inCard('.pro-mull')()], fx: ()=>[{ k: 'tap', p: pt(inCard('[data-pmull]')) }],
-      pts: [T('<b>Houden</b>: je speelt met deze hand', '<b>Keep</b>: you play this hand'), T('<b>Mulligan</b>: 7 nieuwe kaarten', '<b>Mulligan</b>: 7 new cards'), T('Vanaf de 2e leg je er steeds 1 extra onder: de doorzichtige kaart', 'From the 2nd on you put 1 more on the bottom: the see-through card'), T('Houdt iedereen, dan begint het potje', 'Once everyone keeps, the game begins')] }
+      pts: [T('<b>Houden</b> of <b>Mulligan</b>', '<b>Keep</b> or <b>Mulligan</b>'), T('De doorzichtige kaart leg je onderop', 'The see-through card goes to the bottom'), T('Houdt iedereen, dan begint het potje', 'Once everyone keeps, the game begins')] }
   ];
   // proC: the game itself
   const opp = lcFar(me);
   return [
     { t: T('Schade doen', 'Deal damage'), ring: ()=>[lcCard(opp)], fx: ()=>[{ k: 'drag', a: pt(card), b: pt(()=>lcCard(opp)) }],
-      pts: [T('<b>Sleep</b> vanaf je tegel naar een tegenstander', '<b>Drag</b> from your tile to an opponent'), T('Laat los: bij hem verschijnen <b>−</b> en <b>+</b>', 'Let go: <b>−</b> and <b>+</b> appear on their tile'), T('Zet daar <b>Commander-schade</b> of <b>Infect</b> aan', 'Switch on <b>Commander damage</b> or <b>Infect</b> there'), T('Na een paar seconden gaan ze weer weg', 'After a few seconds they go away')] },
+      pts: [T('<b>Sleep</b> van je tegel naar een tegenstander', '<b>Drag</b> from your tile to an opponent'), T('Daar verschijnen <b>−</b> en <b>+</b>', '<b>−</b> and <b>+</b> appear there'), T('Met knoppen voor commander-schade en infect', 'With switches for commander damage and infect')] },
     { t: T('Drain en Extort', 'Drain and Extort'), ring: ()=>[{ el: lcHub(), round: true }], fx: ()=>[{ k: 'drag', a: pt(card), b: pt(lcHub) }],
-      pts: [T('<b>Sleep</b> van je tegel naar het <b>midden</b>', '<b>Drag</b> from your tile to the <b>middle</b>'), T('In je tegel verschijnen <b>Drain</b> en <b>Extort</b>', '<b>Drain</b> and <b>Extort</b> appear in your tile'), T('Tik: één keer · vasthouden: tien keer', 'Tap: once · hold: ten times')] },
+      pts: [T('<b>Sleep</b> naar het <b>midden</b>', '<b>Drag</b> to the <b>middle</b>'), T('In je tegel: <b>Drain</b> en <b>Extort</b>', 'In your tile: <b>Drain</b> and <b>Extort</b>')] },
     { t: T('Levens erbij', 'Gain life'), ring: ()=>[card()], fx: ()=>[{ k: 'tap', p: pt(card) }],
-      pts: [T('Tik <b>één keer</b> op je eigen tegel', 'Tap your own tile <b>once</b>'), T('Of sleep de pijl terug naar jezelf', 'Or drag the arrow back onto yourself'), T('Dan verschijnen <b>−</b> en <b>+</b> voor je levens', 'Then <b>−</b> and <b>+</b> appear for your life')] },
+      pts: [T('Tik <b>één keer</b> op je eigen tegel', 'Tap your own tile <b>once</b>'), T('Of sleep de pijl naar jezelf', 'Or drag the arrow onto yourself')] },
     { t: T('Beurt doorgeven', 'Pass the turn'), ring: ()=>[{ el: lcHub(), round: true }], fx: ()=>[{ k: 'tap', p: pt(lcHub) }],
-      pts: [T('Tik op het <b>midden</b>: de beurt gaat door', 'Tap the <b>middle</b>: the turn moves on'), T('Het midden toont beurtklok en ronde', 'The middle shows the turn clock and round'), T('Het pijltje wijst naar wie aan de beurt is', 'The little arrow points at whose turn it is'), T('Duurt een beurt lang, dan gaat het midden <b>ademen</b>', 'When a turn runs long, the middle <b>breathes</b>')] },
+      pts: [T('Tik het <b>midden</b>: volgende speler', 'Tap the <b>middle</b>: next player'), T('Met beurtklok, ronde en een pijltje', 'With turn clock, round and an arrow'), T('Een lange beurt laat het midden <b>ademen</b>', 'A long turn makes the middle <b>breathe</b>')] },
     { t: T('Het ringmenu', 'The ring menu'), go: ()=>lcRingMenu(true), leave: ()=>lcRingMenu(false), ring: ()=>[{ el: ringEl(), round: true }], fx: ()=>[{ k: 'hold', p: pt(lcHub) }],
-      pts: [T('<b>Houd</b> het midden vast: dit menu', '<b>Hold</b> the middle: this menu'), T('Opnieuw, Instellingen, Geschiedenis en Dobbelstenen', 'Restart, Settings, History and Dice'), T('In het hart: de <b>AI-judge</b>', 'At its heart: the <b>AI judge</b>')] },
+      pts: [T('<b>Houd</b> het midden vast', '<b>Hold</b> the middle'), T('Opnieuw, instellingen, geschiedenis, dobbelstenen', 'Restart, settings, history, dice'), T('In het hart: de <b>AI-judge</b>', 'At its heart: the <b>AI judge</b>')] },
     { t: T('Jouw menu', 'Your menu'), go: openMine, leave: closeMine, ring: ()=>[menuEl()],
-      pts: [T('Tik op je <b>naam</b>: dit menu', 'Tap your <b>name</b>: this menu'), T('<b>Tellers</b> aan of uit: mana, storm, energy …', '<b>Counters</b> on or off: mana, storm, energy …'), T('Monarch, Initiative en Dungeon', 'Monarch, Initiative and Dungeon'), T('Drain, Extort en schade aan iedereen', 'Drain, Extort and damage to everyone'), T('Naast je naam: <b>commander tax</b> en <b>gemiste landdrop</b>', 'Beside your name: <b>commander tax</b> and <b>missed land drop</b>')] },
+      pts: [T('Tik je <b>naam</b>: tellers aan of uit', 'Tap your <b>name</b>: counters on or off'), T('Monarch, Initiative en Dungeon', 'Monarch, Initiative and Dungeon'), T('Naast je naam: <b>tax</b> en <b>gemiste landdrop</b>', 'Beside your name: <b>tax</b> and <b>missed land drop</b>')] },
     { t: T('Einde van het potje', 'End of the game'),
-      pts: [T('Blijft er één speler over, dan vraagt de app om <b>extra info</b>', 'When one player is left, the app asks for <b>extra info</b>'), T('Zoals de beste kaart en van wie je verloor', 'Such as the best card and who beat you'), T('Nu of later; bij later krijg je een herinnering', 'Now or later; later sends you a reminder'), T('Alles komt in de <b>decklog</b> van de gekozen decks', 'It all goes into the <b>deck log</b> of the chosen decks'), finish.pts[0]] }
+      pts: [T('Eén speler over: de app vraagt <b>extra info</b>', 'One player left: the app asks for <b>extra info</b>'), T('Alles komt in de <b>decklog</b> van je deck', 'It all goes into your deck’s <b>deck log</b>'), finish.pts[0]] }
   ];
 }
 function lcTourStart(part){
@@ -44625,7 +44641,68 @@ function lcTourEnd(skip, fromStack){
   if(!fromStack){ const k = state.overlayStack.findIndex(o=>o.id === 'lcTour'); if(k >= 0) state.overlayStack.splice(k, 1); }
   const pro = T.part !== 'basic';
   lcTourMark(skip ? (pro ? ['proA', 'proB', 'proC'] : ['basic']) : [T.part]);
+  if(window._lcPractice){ lcPracticeNext(T.part, skip); return; }   // 3.24
   if(state.lifeOpen) lcTourQueue();   // the next part, when its moment has come
+}
+/* 3.24: the practice table after the app tour. A table of four, first the
+   Basic guide, then Advanced in its three parts -- the game is played for
+   them (who plays, the mulligan, the start). Nothing of it stays: the life
+   counter, its saved games and format come back as they were. */
+function lcPracticeStart(){
+  const raw = (k)=>{ try{ return localStorage.getItem(LS_PREFIX + k); }catch(e){ return null; } };
+  window._lcPractice = { life: JSON.parse(JSON.stringify(state.life)), saves: raw(LIFE_SAVE_KEY), fmt: raw('lifeFmt') };
+  try{ localStorage.setItem(LS_PREFIX + 'lifeFmt', 'commander'); }catch(e){}
+  const L = JSON.parse(JSON.stringify(window._lcPractice.life));
+  Object.assign(L, { count: 4, layout: '4q', players: null, setupDone: true, spinning: false, turnIdx: null, startIdx: null, turnNum: 1,
+    history: [], expandedIdx: null, settingsOpen: false, historyOpen: false, menuOpen: false, diceOpen: false, pro: null, gameId: null, pc: null, startGlow: null });
+  state.life = L;
+  ensureLifePlayers();
+  switchPage('home');
+  openLifeOverlay();
+  setTimeout(()=>{ if(window._lcPractice && state.lifeOpen) lcTourStart('basic'); else lcPracticeEnd(); }, 700);
+  return true;
+}
+function lcPracticeNext(part, skip){
+  const L = state.life;
+  if(skip || !state.lifeOpen || part === 'proC'){ lcPracticeEnd(); return; }
+  const me = lcMe(), ps = ensureLifePlayers();
+  if(part === 'basic'){
+    L.pro = proNewState(); proPrepPlayers();
+  } else if(part === 'proA'){
+    ps.forEach(p=>{ p.whoDone = true; p.cmdrDone = true; });
+    L.pro.stage = 'mull'; L.pro.first = me;
+    L.turnIdx = me; L.startIdx = me; L.turnNum = 1;
+  } else if(part === 'proB'){
+    ps.forEach(p=>{ p.kept = true; });
+    proMullDone();
+  }
+  renderLifeGrid();
+  const nxt = { basic: 'proA', proA: 'proB', proB: 'proC' }[part];
+  setTimeout(()=>{ if(window._lcPractice && state.lifeOpen) lcTourStart(nxt); else lcPracticeEnd(); }, 650);
+}
+function lcPracticeEnd(){
+  const P = window._lcPractice;
+  if(!P) return;
+  window._lcPractice = null;
+  clearTimeout(_lifeSaveT);
+  const put = (k, v)=>{ try{ if(v == null) localStorage.removeItem(LS_PREFIX + k); else localStorage.setItem(LS_PREFIX + k, v); }catch(e){} };
+  if(state.lifeOpen){
+    const top = state.overlayStack[state.overlayStack.length - 1];
+    if(top && top.id === 'life') closeTopOverlay();
+  }
+  setTimeout(()=>{
+    // a back step the browser skipped (no tap before it) leaves it open: close it directly
+    if(state.lifeOpen){ const k = state.overlayStack.findIndex(o=>o.id === 'life'); if(k >= 0){ const o = state.overlayStack.splice(k, 1)[0]; try{ o.closeFn(); }catch(e){} } }
+    clearTimeout(_lifeSaveT);
+    put(LIFE_SAVE_KEY, P.saves); put('lifeFmt', P.fmt);
+    state.life = P.life;
+    if(state.lifeOpen){ try{ renderLifeOverlay(); }catch(e){} }
+    else {
+      if(state.screen !== 'home') switchPage('home');
+      toast(appLang() === 'nl' ? 'Veel plezier met Deckhand!' : 'Enjoy Deckhand!');
+      setTimeout(()=>{ try{ maybeAskMyName(); }catch(e){} }, 900);
+    }
+  }, 450);
 }
 /* rings, gesture and bubble -- the bubble goes where it covers none of them */
 function lcTourPlace(){
