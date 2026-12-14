@@ -4334,7 +4334,8 @@ button.win-banner.pro-winb{pointer-events:auto;border:none;cursor:pointer;font-f
 .pro-gbtns{display:flex;gap:8px;flex:none;}
 .pro-gbtns > button{flex:1;margin:0;}
 .lset-games{margin-top:16px;border-top:2px solid var(--line);padding-top:12px;}
-.lset-glist{display:flex;flex-direction:column;gap:6px;margin-top:10px;}
+.lset-glist{display:flex;flex-direction:column;gap:6px;margin-top:10px;max-height:min(300px, 42vh);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding-right:2px;}   /* 3.19: the games scroll in their own box */
+.lset-glist > .lr-row{flex:0 0 auto;}
 .pro-ana{margin-top:10px;}
 .llay-grid i{background:#f6f1e7;}
 .llay.on .llay-grid i{background:#fff6d8;}
@@ -10488,15 +10489,15 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '3.18';
+const APP_VERSION = '3.19';
 const CHANGELOG_NOTES = {
   en: [
-    "Sharing: link with or without the guide",
-    "Maker: test the guide as a newcomer"
+    "Game list scrolls in its own box",
+    "Hold a game to change or delete it"
   ],
   nl: [
-    "Delen: link met of zonder uitleg",
-    "Maker: uitleg testen als nieuweling"
+    "Potjeslijst scrolt in eigen vak",
+    "Houd een potje vast: aanpassen/weg"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -10506,6 +10507,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-14';
 const CHANGELOG_HISTORY = [
+  { v: '3.18', d: '2026-12-14',
+    en: ["Sharing: link with or without the guide", "Maker: test the guide as a newcomer"],
+    nl: ["Delen: link met of zonder uitleg", "Maker: uitleg testen als nieuweling"] },
   { v: '3.17', d: '2026-12-14',
     en: ["Life counter: a short guide in Basic", "Advanced: a guided walk, step by step", "Guide shows each gesture as it goes", "Guide again: Settings → Show the guide"],
     nl: ["Life counter: korte uitleg bij Basis", "Uitgebreid: uitleg stap voor stap", "Uitleg toont elk gebaar met animatie", "Opnieuw: Instellingen → Uitleg opnieuw"] },
@@ -45182,7 +45186,7 @@ function proOverallHtml(bare){
   return `<div class="lset-games${bare ? ' bare' : ''}">${bare ? '' : `<h4>${nl ? 'Uitgebreide potjes' : 'Advanced games'}</h4>`}
     <div class="glog-stats">${chips.map(([v, l])=>`<div class="glog-chip"><b>${escapeHtml(String(v))}</b>${escapeHtml(l)}</div>`).join('')}</div>
     ${topW.length ? `<div class="glog-tally"><span class="glog-tally-h">${nl ? 'Meeste winst' : 'Most wins'}</span>${topW.map(([n, c])=>`<span class="glog-tag">${escapeHtml(n)} ×${c}</span>`).join('')}</div>` : ''}
-    <div class="lset-glist">${G.slice(0, 25).map(g=>{ const w = g.players[g.winner]; return `<button type="button" class="ghost-btn lr-row" data-pgame="${proAttr(g.id)}"><b>${escapeHtml(when(g.t))}${g.info ? '' : ' · ' + (nl ? 'aanvullen' : 'to fill in')}</b><span>${w ? '\u{1F3C6} ' + escapeHtml(w.name) + (w.cmdr ? ' (' + escapeHtml(w.cmdr) + ')' : '') + ' · ' : ''}${proRounds(g.rounds)} · ${escapeHtml(proMins(g.dur))}</span></button>`; }).join('')}</div>
+    <div class="lset-glist">${G.slice(0, 200).map(g=>{ const w = g.players[g.winner]; return `<button type="button" class="ghost-btn lr-row" data-pgame="${proAttr(g.id)}"><b>${escapeHtml(when(g.t))}${g.info ? '' : ' · ' + (nl ? 'aanvullen' : 'to fill in')}</b><span>${w ? '\u{1F3C6} ' + escapeHtml(w.name) + (w.cmdr ? ' (' + escapeHtml(w.cmdr) + ')' : '') + ' · ' : ''}${proRounds(g.rounds)} · ${escapeHtml(proMins(g.dur))}</span></button>`; }).join('')}</div>
   </div>`;
 }
 /* 2.96: your name and the remembered players, with how they do */
@@ -45223,7 +45227,32 @@ function wireProOverall(box){
     };
     proPress(b, go, go, 520, 0);
   });
-  box.querySelectorAll('[data-pgame]').forEach(b=>b.addEventListener('click', ()=>openProGame(b.dataset.pgame)));
+  // 3.19: tap opens the game, a hold offers change or delete
+  box.querySelectorAll('[data-pgame]').forEach(b=>{
+    const id = b.dataset.pgame;
+    proPress(b, ()=>openProGame(id), ()=>proGameHoldMenu(id), 520, 0);
+  });
+}
+function proGameHoldMenu(id){
+  const nl = proNL(), g = proGameGet(id);
+  if(!g) return;
+  const t = (()=>{ try{ return new Date(g.t).toLocaleString(nl ? 'nl-NL' : 'en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); }catch(e){ return ''; } })();
+  const inLogs = (state.decksIndex || []).some(d=>d.playLog && d.playLog.some(e=>e.gid === id));
+  const drop = (logs)=>{
+    proGameDel(id);
+    proPendSet(proPendAll().filter(x=>x.id !== id));
+    if(logs) (state.decksIndex || []).forEach(d=>{ if(d.playLog && d.playLog.some(e=>e.gid === id)){ d.playLog = d.playLog.filter(e=>e.gid !== id); scheduleSave(d); } });
+    renderSettingsPanel();
+    toast(nl ? 'Potje verwijderd.' : 'Game deleted.');
+  };
+  proChoice(null, (nl ? 'Potje van ' : 'Game of ') + t, [
+    { label: nl ? 'Aanpassen' : 'Change', main: true, fn: ()=>openProGameInfo(id) },
+    { label: nl ? 'Verwijderen' : 'Delete', danger: true, fn: ()=>proChoice(null, nl ? 'Dit potje verwijderen?' : 'Delete this game?', [
+      { label: nl ? 'Annuleren' : 'Cancel' },
+      inLogs ? { label: nl ? 'Ook uit de decklogs' : 'From the deck logs too', danger: true, fn: ()=>drop(true) } : null,
+      { label: inLogs ? (nl ? 'Alleen uit deze lijst' : 'Only from this list') : (nl ? 'Verwijderen' : 'Delete'), danger: true, fn: ()=>drop(false) }
+    ].filter(Boolean)) }
+  ]);
 }
 function openProGame(id){
   const nl = proNL(), g = proGameGet(id);
