@@ -3175,6 +3175,13 @@ html.desk #lifeRestoreSheet .br-sheet > .br-title{order:-1;}
 #lifeOverlay #lifeMenuPop{position:fixed;inset:0;right:auto;background:none;border:none;box-shadow:none;border-radius:0;overflow:visible;min-width:0;z-index:260;pointer-events:none;}
 #lifeMenuPop .lm-opt{position:fixed;left:var(--x);top:var(--y);transform:translate(-50%,-50%) rotate(var(--a,0deg));pointer-events:auto;width:max-content;text-align:center;display:inline-block;background:var(--ink-deep);border:2px solid var(--brass);color:var(--brass);border-radius:999px;padding:9px 12px;font-family:'Cinzel',serif;font-weight:700;font-size:17px;letter-spacing:.4px;white-space:nowrap;box-shadow:0 4px 16px rgba(0,0,0,0.55);cursor:pointer;}
 #lifeMenuPop hr{display:none;}
+/* 3.16: the ring -- four quarters, each a button clipped to its shape */
+#lifeMenuPop .lm-seg{position:fixed;padding:0;margin:0;border:0;background:none;pointer-events:auto;cursor:pointer;line-height:0;-webkit-tap-highlight-color:transparent;}
+#lifeMenuPop .lm-seg svg{display:block;overflow:visible;}
+#lifeMenuPop .lm-sp{fill:var(--ink-deep);stroke:var(--brass);stroke-width:3;}
+#lifeMenuPop .lm-st{fill:var(--brass);font-family:'Cinzel',serif;font-weight:700;letter-spacing:.5px;}
+#lifeMenuPop .lm-seg:active .lm-sp{stroke-width:6;}
+@media (hover:hover) and (pointer:fine){ #lifeMenuPop .lm-seg:hover .lm-sp{stroke:var(--gold);stroke-width:5;} #lifeMenuPop .lm-seg:hover .lm-st{fill:var(--gold);} }
 #lifeMenuShield{position:fixed;inset:0;z-index:255;background:rgba(0,0,0,0.55);}
 
 .life-grid-v2{position:relative;}
@@ -8361,23 +8368,25 @@ function migrateTagsToGlobal(){
   }catch(e){}
 }
 // legacy field, kept for share payloads
-function tagHides(d){ if(!d) return {}; if(!d.tagHide) d.tagHide = {}; return d.tagHide; }
+function tagHides(d){ if(!d) return {}; if(scryOn(d)){ if(!d.scryHide) d.scryHide = {}; return d.scryHide; } if(!d.tagHide) d.tagHide = {}; return d.tagHide; }
+function scryOn(d){ return !!(d && d.scryTags === true); }
 function getCardTags(d, name){
   let g = ensureGlobalTags()[name] || [];
   // In a deck, a card starts WITH its Scryfall recommended tags. They are not
   // copied anywhere: removing one simply hides it in this deck, like any tag.
   // 1.45: the deck's "Scryfall tags" switch (Sort Decklist) can turn them off;
   // tags you added yourself always stay.
-  if(d && d.scryTags !== false){
+  // 3.16: off by default. Switched on, the deck shows Scryfall's tags (plus
+  // any you add while it is on) and your own tags step aside -- untouched,
+  // they are back the moment it is switched off.
+  if(scryOn(d)){
     let auto = null;
     try{ auto = (state._otagCache || loadOtagCache())[name]; }catch(e){}
-    if(auto && auto.length){
-      const have = new Set(g.map(t=>String(t).toLowerCase()));
-      const extra = auto.filter(t=>!have.has(String(t).toLowerCase()));
-      if(extra.length) g = g.concat(extra);
-    }
+    g = (auto || []).slice();
+    const have = new Set(g.map(t=>String(t).toLowerCase()));
+    ((d.scryAdd && d.scryAdd[name]) || []).forEach(t=>{ if(!have.has(String(t).toLowerCase())){ have.add(String(t).toLowerCase()); g.push(t); } });
   }
-  const hidden = (d && d.tagHide && d.tagHide[name]) || [];
+  const hidden = (d && (scryOn(d) ? (d.scryHide && d.scryHide[name]) : (d.tagHide && d.tagHide[name]))) || [];
   return g.filter(t=>!hidden.some(h=>h.toLowerCase()===t.toLowerCase()));
 }
 /* Every card of a deck gets its recommended tags from the phone's own tag
@@ -8406,6 +8415,16 @@ async function ensureDeckOtags(d){
 function addCardTag(d, name, tag){
   const t = (tag||'').trim();
   if(!t) return false;
+  if(scryOn(d)){   // 3.16: added while Scryfall tags are on -- kept with that view
+    const hides = tagHides(d);
+    const wasHidden = (hides[name]||[]).some(x=>x.toLowerCase()===t.toLowerCase());
+    if(wasHidden){ hides[name] = hides[name].filter(x=>x.toLowerCase()!==t.toLowerCase()); if(!hides[name].length) delete hides[name]; }
+    if(getCardTags(d, name).some(x=>x.toLowerCase()===t.toLowerCase())) return wasHidden;
+    if(!d.scryAdd) d.scryAdd = {};
+    (d.scryAdd[name] || (d.scryAdd[name] = [])).push(t);
+    touchTagRecency(t);
+    return true;
+  }
   const g = ensureGlobalTags();
   const list = g[name] || (g[name]=[]);
   const already = list.some(x=>x.toLowerCase()===t.toLowerCase());
@@ -9109,7 +9128,37 @@ function sugEur(n){
     return (typeof b === 'number' && isFinite(b)) ? fmtEur(b) : '';
   }catch(e){ return ''; }
 }
-function sugCardish(n){ try{ const bc = _bulkIdx && _bulkIdx.byName && _bulkIdx.byName.get(String(n).toLowerCase()); return bc ? bulkToCardish(bc) : null; }catch(e){ return null; } }
+function sugCardish(n){ try{ const bc = _bulkIdx && _bulkIdx.byName && _bulkIdx.byName.get(String(n).toLowerCase()); return bc ? bulkToCardish(bc) : (sugExtraCard(n) || null); }catch(e){ return null; } }
+/* 3.16: a card newer than the phone's database (spoilers, a fresh set) still
+   shows as a picture among one or two matches: from the spoiler feed, or
+   asked of Scryfall once (low priority, the serial queue) */
+const _sugCards = {};
+function sugExtraCard(n){
+  if(_sugCards[n]) return _sugCards[n];
+  try{
+    let hit = null;
+    Object.values(state._spoilerCache || {}).some(h=>((h && h.cards) || []).some(c=>{ if(c && c.name === n){ hit = c; return true; } return false; }));
+    if(hit){ _sugCards[n] = hit; return hit; }
+  }catch(e){}
+  return null;
+}
+function sugImgOf(n){
+  try{
+    const bc = _bulkIdx && _bulkIdx.byName && _bulkIdx.byName.get(String(n).toLowerCase());
+    if(bc) return cardImageMed(bulkToCardish(bc));
+    const x = sugExtraCard(n);
+    return x ? (cardImageMed(x) || '') : '';
+  }catch(e){ return ''; }
+}
+const _sugAsked = new Set();
+function sugImgFetch(names, redo){
+  const miss = names.filter(n=>!sugImgOf(n) && !_sugAsked.has(n));
+  if(!miss.length || (typeof _netDown !== 'undefined' && _netDown)) return;
+  miss.forEach(n=>_sugAsked.add(n));
+  Promise.all(miss.map(n=>sfFetch(SF_BASE + '/cards/named?exact=' + encodeURIComponent(n), 0, true)
+    .then(r=>r && r.ok ? r.json() : null).then(j=>{ if(j && j.name) _sugCards[n] = j; }).catch(()=>{})))
+    .then(()=>{ if(names.every(n=>sugImgOf(n))) try{ redo(); }catch(e){} });
+}
 function sugTextHtml(n){ const p = sugEur(n); return `<span class="ns-n">${escapeHtml(n)}</span>${p ? `<span class="ns-p">${escapeHtml(p)}</span>` : ''}`; }
 function sugCardExtras(n){ const p = sugEur(n); return cardMarksHtml(sugCardish(n)) + (p ? `<span class="ns-cp">${escapeHtml(p)}</span>` : ''); }
 function cardBadgesHtml(c){
@@ -10409,25 +10458,21 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '3.15';
+const APP_VERSION = '3.16';
 const CHANGELOG_NOTES = {
   en: [
-    "Basic: big − and + like Advanced",
-    "Basic: who begins lights up",
-    "Simple question: Reset game?",
-    "Menu squares no longer cut off",
-    "Settings: short and folded",
-    "Turn tiles in one small row",
-    "Tap a player to change or remove"
+    "Middle menu is a ring around the judge",
+    "Maybeboard: type, mana value, name",
+    "Scryfall tags start switched off",
+    "Scryfall tags keep your own tags safe",
+    "New cards show as a picture too"
   ],
   nl: [
-    "Basis: grote − en + zoals Uitgebreid",
-    "Basis: wie begint licht op",
-    "Simpele vraag: Spel resetten?",
-    "Menuvakjes niet meer afgekapt",
-    "Instellingen: kort en ingeklapt",
-    "Tegels draaien in één kleine rij",
-    "Tik een speler: wijzigen of weg"
+    "Middenmenu is een ring om de judge",
+    "Maybeboard: type, manawaarde, naam",
+    "Scryfall-tags staan standaard uit",
+    "Scryfall-tags laten je eigen tags heel",
+    "Nieuwe kaarten ook als plaatje"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -10437,6 +10482,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-14';
 const CHANGELOG_HISTORY = [
+  { v: '3.15', d: '2026-12-14',
+    en: ["Basic: big − and + like Advanced", "Basic: who begins lights up", "Simple question: Reset game?", "Menu squares no longer cut off", "Settings: short and folded", "Turn tiles in one small row", "Tap a player to change or remove"],
+    nl: ["Basis: grote − en + zoals Uitgebreid", "Basis: wie begint licht op", "Simpele vraag: Spel resetten?", "Menuvakjes niet meer afgekapt", "Instellingen: kort en ingeklapt", "Tegels draaien in één kleine rij", "Tik een speler: wijzigen of weg"] },
   { v: '3.14', d: '2026-12-13',
     en: ["Tap the middle to pass the turn", "The middle breathes on long turns", "Bigger middle, time on top", "Arrow points at the right player", "Hold a name: change or remove", "Hold a deck to take it off a list", "Tablet: full-width keyboard", "Fold the keyboard away", "Small tiles show icons, not cut text", "Damage buttons stay a bit longer", "Shared game: life chart per turn", "Shared game: best card as a picture"],
     nl: ["Tik op het midden: beurt doorgeven", "Midden ademt bij een lange beurt", "Groter midden, tijd bovenaan", "Pijltje wijst naar de juiste speler", "Naam vasthouden: wijzigen of weg", "Deck vasthouden: uit de lijst", "Tablet: toetsenbord over de breedte", "Toetsenbord inklappen", "Kleine tegels: iconen, geen halve tekst", "Schadeknoppen blijven iets langer", "Gedeeld potje: levensgrafiek", "Gedeeld potje: beste kaart als plaatje"] },
@@ -12678,9 +12726,11 @@ function showNameSuggest(input, list, onPick){
   }
   _sug.input = input;
   // 2.35 phone, Search: two matches or fewer show as the cards themselves
-  const imgOf = (n)=>{ try{ const bc = _bulkIdx && _bulkIdx.byName && _bulkIdx.byName.get(String(n).toLowerCase()); return bc ? cardImageMed(bulkToCardish(bc)) : ''; }catch(e){ return ''; } };
+  const imgOf = sugImgOf;   // 3.16: newer cards too
   const imgs = (input.id === 'searchName' && list.length <= 2) ? list.map(imgOf) : null;   // 2.79: the PC too
   const asCards = !!(imgs && imgs.every(Boolean));
+  if(imgs && !asCards) sugImgFetch(list, ()=>{ if(_sug.input === input && _sug.el && _sug.el.isConnected && document.activeElement === input && _sug._list === list) showNameSuggest(input, list, onPick); });
+  _sug._list = list;
   el.classList.toggle('ns-cards', asCards);
   // DOM-first = the foot of this column-reverse list: best match lowest.
   el.innerHTML = asCards
@@ -18355,7 +18405,7 @@ function menuPopHtml(){
   // 2.89: the phone opens this menu upward from the dock (Sort by nearest the
   // thumb); the PC drops it down from the top bar -- the mirror image, so
   // Sort by sits nearest the button there too.
-  const items = [`<label class="m-switch" id="mScryRow"><span>${NL ? 'Scryfall-tags' : 'Scryfall tags'}</span><span class="toggle-switch"><input type="checkbox" id="mScryTags" ${(()=>{ const dd = getDeck(state.activeDeckId); return (!dd || dd.scryTags !== false) ? 'checked' : ''; })()}><span class="track"></span><span class="knob"></span></span></label>`
+  const items = [`<label class="m-switch" id="mScryRow"><span>${NL ? 'Scryfall-tags' : 'Scryfall tags'}</span><span class="toggle-switch"><input type="checkbox" id="mScryTags" ${(()=>{ const dd = getDeck(state.activeDeckId); return (!dd || dd.scryTags === true) ? 'checked' : ''; })()}><span class="track"></span><span class="knob"></span></span></label>`
     , `<button id="mDelete" class="danger">Delete deck</button>`
     , `<button id="mFormat">Format ⌄</button>`
     , `<button id="mDuplicate">Duplicate deck</button>`
@@ -20514,7 +20564,7 @@ function wireMenu(d){
     scheduleSave(d);
     try{ if(d.scryTags) ensureDeckOtags(d).then(()=>refreshDecklistBox(d)); }catch(err){}
     refreshDecklistBox(d);
-    toast(appLang() === 'nl' ? (d.scryTags ? 'Scryfall-tags aan voor dit deck.' : 'Scryfall-tags uit voor dit deck; je eigen tags blijven.') : (d.scryTags ? 'Scryfall tags on for this deck.' : 'Scryfall tags off for this deck; your own tags stay.'));
+    toast(appLang() === 'nl' ? (d.scryTags ? 'Scryfall-tags aan; je eigen tags staan even opzij.' : 'Scryfall-tags uit; je eigen tags zijn terug.') : (d.scryTags ? 'Scryfall tags on; your own tags step aside.' : 'Scryfall tags off; your own tags are back.'));
   });
   document.getElementById('mShare')?.addEventListener('click', ()=>{ popDeckMenu(); updateDeckMeter(d); shareDeck(d); });
   document.getElementById('mDelete')?.addEventListener('click', ()=>{ popDeckMenu(); openModal('delete'); });
@@ -20540,7 +20590,7 @@ function openMenuFly(d, kind, item){
     html = `<div class="mf-h">${NL ? 'Sorteren' : 'Sort decklist'}</div>` + SORT_MODES.map(s=>{
       const btn = `<button type="button" class="ghost-btn mf-opt${state.sortMode===s.key ? ' active' : ''}" data-mfsort="${s.key}">${s.label}</button>`;
       if(s.key !== 'tags') return btn;
-      return `<div class="sort-tags-row">${btn}<label class="sort-scry" title="Scryfall tags"><span class="toggle-switch"><input type="checkbox" id="mfScry" ${d.scryTags !== false ? 'checked' : ''}><span class="track"></span><span class="knob"></span></span><small>Scryfall tags</small></label></div>`;
+      return `<div class="sort-tags-row">${btn}<label class="sort-scry" title="Scryfall tags"><span class="toggle-switch"><input type="checkbox" id="mfScry" ${d.scryTags === true ? 'checked' : ''}><span class="track"></span><span class="knob"></span></span><small>Scryfall tags</small></label></div>`;
     }).join('');
   } else {
     const cur = deckFormat(d);
@@ -20573,6 +20623,7 @@ function openMenuFly(d, kind, item){
     scheduleSave(d);
     try{ if(d.scryTags) ensureDeckOtags(d).then(()=>refreshDecklistBox(d)); }catch(err){}
     refreshDecklistBox(d);
+    toast(appLang() === 'nl' ? (d.scryTags ? 'Scryfall-tags aan; je eigen tags staan even opzij.' : 'Scryfall-tags uit; je eigen tags zijn terug.') : (d.scryTags ? 'Scryfall tags on; your own tags step aside.' : 'Scryfall tags off; your own tags are back.'));
   });
 }
 function popDeckMenu(){
@@ -21197,6 +21248,14 @@ function dlUntaggedSort(d, idxs){
   }
   return out;
 }
+/* 3.16: the maybeboard reads like the decklist -- card type, then mana
+   value, then name -- in its one block */
+function mbOrderIdxs(d){
+  const mb = d.maybeboard || [];
+  const rank = {}; catsFor(d).forEach((c, i)=>rank[c] = i);
+  const rk = (i)=>{ try{ const r = rank[categoryOf(mb[i], d)]; return r == null ? 99 : r; }catch(e){ return 99; } };
+  return mb.map((_, i)=>i).filter(i=>mb[i]).sort((a, b)=>rk(a) - rk(b) || (mb[a].cmc || 0) - (mb[b].cmc || 0) || String(mb[a].name).localeCompare(String(mb[b].name)));
+}
 function groupPriceLabel(cards){
   const now = Date.now();
   let total = 0, complete = true;
@@ -21324,7 +21383,7 @@ function categorizedListHtml(d){
   }
 
   if(d.maybeboard.length){
-    let mIdxs = d.maybeboard.map((_,i)=>i).sort((a,b)=>d.maybeboard[a].name.localeCompare(d.maybeboard[b].name));
+    let mIdxs = mbOrderIdxs(d);   // 3.16: type, mana value, name
     if(_dlq) mIdxs = mIdxs.filter(i=>dlFindMatch(d.maybeboard[i], _dlq));
     if(_fPred) mIdxs = mIdxs.filter(i=>{ const c = d.maybeboard[i]; return !!c && _fPred(c); });   // 1.113: the deck filter narrows it too
     if(mIdxs.length){
@@ -21357,7 +21416,7 @@ function categorizedListHtml(d){
    chevrons move by visual proximity, exactly as the grid reads. */
 function displayOrderIdxs(d, loc){
   if(loc === 'maybe'){
-    const mIdxs = d.maybeboard.map((_,i)=>i).sort((a,b)=>d.maybeboard[a].name.localeCompare(d.maybeboard[b].name));
+    const mIdxs = mbOrderIdxs(d);
     return dedupeIdxs(mIdxs, d.maybeboard).map(g=>g.i);
   }
   const out = [];
@@ -23123,7 +23182,7 @@ function dlTagModeToggle(d){
     const utFold = ()=>!(d.cards || []).some(c=>c && !getCardTags(d, c.name).length && isNonlandFront(c));
     state.collapsed['tag:Untagged'] = utFold();
     state._utAuto = true;
-    try{ if(d.scryTags !== false) Promise.resolve(ensureDeckOtags(d)).then(()=>{
+    try{ if(d.scryTags === true) Promise.resolve(ensureDeckOtags(d)).then(()=>{
       if(!state._utAuto || !state._tagBtn || state.sortMode !== 'tags' || state.activeDeckId !== d.id) return;
       const want = utFold();
       if(state.collapsed['tag:Untagged'] !== want){ state.collapsed['tag:Untagged'] = want; if(state.screen === 'decklist') refreshDecklistBox(d); }
@@ -23221,7 +23280,7 @@ function openDlTagPanel(d, card, loc, idx, tile){
     <div class="dtp-mid"><div class="dtp-chips tag-chips"></div><div class="dtp-card"></div></div>
     <div class="dtp-row">
       <button type="button" class="dtp-x" style="left:${xL}px;width:${XW}px;" aria-label="${nl ? 'Sluiten' : 'Close'}">✕</button>
-      <label class="dtp-scry sort-scry" style="left:${scryL}px;width:${scryW}px;" title="Scryfall tags"><span class="toggle-switch"><input type="checkbox" id="dtpScry" ${d.scryTags !== false ? 'checked' : ''}><span class="track"></span><span class="knob"></span></span><small>Scryfall tags</small></label>
+      <label class="dtp-scry sort-scry" style="left:${scryL}px;width:${scryW}px;" title="Scryfall tags"><span class="toggle-switch"><input type="checkbox" id="dtpScry" ${d.scryTags === true ? 'checked' : ''}><span class="track"></span><span class="knob"></span></span><small>Scryfall tags</small></label>
       <div class="dtp-find" style="left:${colX(nbL)}px;width:${Math.round(w)}px;"><input id="dtpQ" type="text" data-keepkb enterkeyhint="enter" placeholder="${nl ? 'Tag zoeken of maken…' : 'Find or make a tag…'}" maxlength="24" autocomplete="off" autocapitalize="off" spellcheck="false"><span class="dtp-chev">${desk ? '▾' : '▴'}</span></div>
     </div>`;
   const q = el.querySelector('#dtpQ');
@@ -23272,7 +23331,7 @@ function openDlTagPanel(d, card, loc, idx, tile){
     if(up){ drop.style.top = 'auto'; drop.style.bottom = Math.round(window.innerHeight - b.bottom) + 'px'; }
     else drop.style.top = b.top + 'px';
     const v = (q.value || '').trim().toLowerCase();
-    const secs = buildTagPickerSections(getCardTags(d, card.name), d.scryTags !== false ? autoTags : [], allAppTags(), BUDGET_OTAGS)
+    const secs = buildTagPickerSections(getCardTags(d, card.name), d.scryTags === true ? autoTags : [], allAppTags(), BUDGET_OTAGS)
       .map(sec=>({ label: sec.label, items: sec.items.filter(t=>!v || t.toLowerCase().includes(v)).slice(0, 300) }))
       .filter(sec=>sec.items.length);
     const keep = drop.scrollTop;
@@ -23640,9 +23699,10 @@ function wireDeskAddField(d){
   const paint = ()=>{
     if(!names.length){ close(); return; }
     // 2.31 phone: two matches or fewer show as the cards themselves
-    const imgOf = (n)=>{ try{ const bc = _bulkIdx && _bulkIdx.byName && _bulkIdx.byName.get(String(n).toLowerCase()); return bc ? cardImageMed(bulkToCardish(bc)) : ''; }catch(e){ return ''; } };
+    const imgOf = sugImgOf;   // 3.16: newer cards too
     const imgs = names.length <= 2 ? names.map(imgOf) : null;   // 2.79: the PC too
     const asCards = !!(imgs && imgs.every(Boolean));
+    if(imgs && !asCards){ const was = names; sugImgFetch(names, ()=>{ if(names === was && !list.hidden && inp.isConnected) paint(); }); }
     list.classList.toggle('dk-add-cards', asCards);
     list.innerHTML = asCards
       ? names.map((n, i)=>`<button type="button" class="dk-add-opt dk-add-card${i === on ? ' on' : ''}" data-i="${i}" aria-label="${escapeHtml(n)}"><img src="${escapeHtml(imgs[i])}" alt="${escapeHtml(n)}" loading="eager">${sugCardExtras(n)}</button>`).join('')
@@ -42427,11 +42487,13 @@ function openLifeOverlay(){
   if(!state.life.setupDone) openModal('lifeSetup');
 }
 function lifeMenuPopHtml(){
+  const nl = appLang() === 'nl';
+  const seg = (id, lab)=>`<button type="button" class="lm-seg" id="${id}" aria-label="${escapeHtml(lab)}"><svg aria-hidden="true"><path class="lm-sp"/><path class="lm-tp" id="${id}Arc" fill="none" stroke="none"/><text class="lm-st" dominant-baseline="central" text-anchor="middle"><textPath href="#${id}Arc" startOffset="50%">${escapeHtml(lab)}</textPath></text></svg></button>`;
   return `<div class="menu-pop" id="lifeMenuPop">
-    <button class="lm-opt" id="mNewGame">${escapeHtml(trS('↺ Restart'))}</button>
-    <button class="lm-opt" id="mDice">${escapeHtml(trS('Dice'))}</button>
-    <button class="lm-opt" id="mHistory">${escapeHtml(trS('History'))}</button>
-    <button class="lm-opt" id="mLifeSettings">${escapeHtml(trS('Settings'))}</button>
+    ${seg('mNewGame', nl ? 'Opnieuw' : 'Restart')}
+    ${seg('mLifeSettings', nl ? 'Instellingen' : 'Settings')}
+    ${seg('mHistory', nl ? 'Geschiedenis' : 'History')}
+    ${seg('mDice', nl ? 'Dobbelstenen' : 'Dice')}
     <button class="lm-opt lm-judge" id="mJudge" title="${appLang() === 'nl' ? 'Vraag de AI-judge' : 'Ask AI judge'}" aria-label="${appLang() === 'nl' ? 'Vraag de AI-judge' : 'Ask AI judge'}">${ICONS.gavel}</button>
   </div>`;
 }
@@ -42443,8 +42505,10 @@ function dicePopHtml(){
     <div class="dice-grid">${state.life.settings && state.life.settings.planechase ? `<button class="dice-opt dice-planar" data-die="planar">Planar die</button>` : ''}${d(4)}${d(6)}${d(8)}${d(10)}${d(12)}${d(20)}<button class="dice-opt" data-die="coin">${inlIco('coin', 17)}${trS('Coin')}</button><button class="dice-opt" data-die="high">${inlIco('dice', 17)}${trS('High Roll')}</button></div>
   </div>`;
 }
-/* The spokes: diagonals rotated ±45° along their direction, verticals level.
-   Anchored on the cog's true centre, clamped to the viewport. */
+/* 3.16: a ring around the judge, cut in four at the top, bottom and sides;
+   each quarter's word runs along its arc, upright when read from the middle
+   (Restart top left, Settings top right, History bottom right, Dice bottom
+   left). Each quarter is a button clipped to its own shape. */
 function placeLifeRadial(){
   const pop = document.getElementById('lifeMenuPop');
   if(!pop) return;
@@ -42452,41 +42516,35 @@ function placeLifeRadial(){
   const r = cog ? cog.getBoundingClientRect() : null;
   const cx = r ? r.left + r.width/2 : window.innerWidth/2;
   const cy = r ? r.top + r.height/2 : window.innerHeight/2;
-  // A pinwheel around the cog. Picture a square around the cog, its sides
-  // on the diagonals, each side just touching the cog's edge (distance E
-  // from the centre). Every pill lies against one side of that square with
-  // its long inner edge, running along it. Restart and Settings START at
-  // the neighbouring side; Dice and History END at it -- so each pill's
-  // tip is flush with the cog's edge and no two pills cross.
-  //   a: the pill's reading direction   n: the side it lies on (outward)
-  const Q = Math.SQRT1_2;
-  const blades = {
-    mNewGame:      { rot:-45, a:[ Q,-Q], n:[-Q,-Q], anchor:'start' },   // above-left, reads up-right
-    mLifeSettings: { rot: 45, a:[ Q, Q], n:[ Q,-Q], anchor:'start' },   // above-right, reads down-right
-    mHistory:      { rot:-45, a:[ Q,-Q], n:[ Q, Q], anchor:'end'   },   // below-right, reads up-right
-    mDice:         { rot: 45, a:[ Q, Q], n:[-Q, Q], anchor:'end'   }    // below-left, reads down-right
-  };
-  { const j = document.getElementById('mJudge'); if(j){ const sz = r ? Math.round(r.width) : 56; j.style.width = sz + 'px'; j.style.height = sz + 'px'; j.style.setProperty('--x', cx + 'px'); j.style.setProperty('--y', cy + 'px'); j.style.setProperty('--a', '0deg'); } }
-  const E = (r ? r.width/2 : 28) + 4;   // the cog's edge, plus the width of its ring
-  const G = 4;                           // air between neighbouring pills
-  // Equal-length blades: every pill takes the width of its widest label.
-  let wMax = 0, hMax = 0;
-  Object.keys(blades).forEach(id=>{
-    const b = document.getElementById(id);
-    if(b){ b.style.width = ''; wMax = Math.max(wMax, b.offsetWidth || 0); hMax = Math.max(hMax, b.offsetHeight || 0); }
-  });
-  wMax = Math.ceil(wMax || 120) + 2; hMax = hMax || 42;
-  Object.entries(blades).forEach(([id, B])=>{
+  const cr = r ? r.width/2 : 28;
+  { const j = document.getElementById('mJudge'); if(j){ const sz = Math.round(cr * 2); j.style.width = sz + 'px'; j.style.height = sz + 'px'; j.style.setProperty('--x', cx + 'px'); j.style.setProperty('--y', cy + 'px'); j.style.setProperty('--a', '0deg'); } }
+  const Ri = cr + 5;
+  const T = Math.max(54, Math.min(120, cr * 0.72));
+  const Ro = Ri + T, Rm = (Ri + Ro) / 2;
+  const fs = Math.round(Math.max(14, Math.min(28, T * 0.3)));
+  const P = (R, a)=>{ const t = a * Math.PI / 180; return [Ro + R * Math.sin(t), Ro - R * Math.cos(t)]; };
+  const f = (n)=>n.toFixed(2);
+  const gapIn = (4 / Ri) * 180 / Math.PI, gapOut = (4 / Ro) * 180 / Math.PI, gapM = (4 / Rm) * 180 / Math.PI;
+  const segs = { mNewGame: 270, mLifeSettings: 0, mHistory: 90, mDice: 180 };
+  Object.entries(segs).forEach(([id, a])=>{
     const b = document.getElementById(id);
     if(!b) return;
-    b.style.width = wMax + 'px';
-    const off = E + hMax/2;                                        // centre line, out from the side
-    const along = B.anchor === 'start' ? (-E + G + wMax/2) : (E - G - wMax/2);
-    const x = cx + B.n[0]*off + B.a[0]*along;
-    const y = cy + B.n[1]*off + B.a[1]*along;
-    b.style.setProperty('--x', x + 'px');
-    b.style.setProperty('--y', y + 'px');
-    b.style.setProperty('--a', B.rot + 'deg');
+    const o0 = P(Ro, a + gapOut), o1 = P(Ro, a + 90 - gapOut), i1 = P(Ri, a + 90 - gapIn), i0 = P(Ri, a + gapIn);
+    const d = `M${f(o0[0])} ${f(o0[1])}A${f(Ro)} ${f(Ro)} 0 0 1 ${f(o1[0])} ${f(o1[1])}L${f(i1[0])} ${f(i1[1])}A${f(Ri)} ${f(Ri)} 0 0 0 ${f(i0[0])} ${f(i0[1])}Z`;
+    const m0 = P(Rm, a + gapM), m1 = P(Rm, a + 90 - gapM);
+    b.style.left = (cx - Ro) + 'px'; b.style.top = (cy - Ro) + 'px';
+    b.style.width = b.style.height = (Ro * 2) + 'px';
+    b.style.clipPath = `path('${d}')`;
+    const svg = b.querySelector('svg');
+    svg.setAttribute('width', Ro * 2); svg.setAttribute('height', Ro * 2);
+    svg.setAttribute('viewBox', `0 0 ${f(Ro * 2)} ${f(Ro * 2)}`);
+    b.querySelector('.lm-sp').setAttribute('d', d);
+    b.querySelector('.lm-tp').setAttribute('d', `M${f(m0[0])} ${f(m0[1])}A${f(Rm)} ${f(Rm)} 0 0 1 ${f(m1[0])} ${f(m1[1])}`);
+    const tx = b.querySelector('.lm-st');
+    tx.style.fontSize = fs + 'px';
+    tx.removeAttribute('textLength'); tx.removeAttribute('lengthAdjust');
+    // a word longer than its arc is drawn a little narrower, never cut
+    try{ const room = (Math.PI * Rm / 2) - 2 * (4 + fs * 0.4); const w = tx.getComputedTextLength(); if(w > room){ tx.setAttribute('textLength', Math.round(room)); tx.setAttribute('lengthAdjust', 'spacingAndGlyphs'); } }catch(e){}
   });
 }
 
@@ -45087,7 +45145,7 @@ function renderModal(){
         const btn = `<button class="ghost-btn ${state.sortMode===s.key?'active':''}" data-sortpick="${s.key}" style="width:100%;text-align:left;">${s.label}</button>`;
         if(s.key !== 'tags') return btn;
         const dd = getDeck(state.activeDeckId);
-        return `<div class="sort-tags-row">${btn}<label class="sort-scry" title="Scryfall tags"><span class="toggle-switch"><input type="checkbox" id="scryTagsSw" ${!dd || dd.scryTags !== false ? 'checked' : ''}><span class="track"></span><span class="knob"></span></span><span class="sort-scry-l">Scryfall tags</span></label></div>`;
+        return `<div class="sort-tags-row">${btn}<label class="sort-scry" title="Scryfall tags"><span class="toggle-switch"><input type="checkbox" id="scryTagsSw" ${!dd || dd.scryTags === true ? 'checked' : ''}><span class="track"></span><span class="knob"></span></span><span class="sort-scry-l">Scryfall tags</span></label></div>`;
       }).join('')}</div>
       <div class="modal-actions" style="margin-top:14px;"><button class="cancel" id="cancelBtn">Close</button></div>
     </div></div>`;
@@ -45097,7 +45155,7 @@ function renderModal(){
       scheduleSave(dd);
       try{ if(dd.scryTags) ensureDeckOtags(dd).then(()=>refreshDecklistBox(dd)); }catch(err){}
       refreshDecklistBox(dd);
-      toast(appLang() === 'nl' ? (dd.scryTags ? 'Scryfall-tags aan voor dit deck.' : 'Scryfall-tags uit voor dit deck; je eigen tags blijven.') : (dd.scryTags ? 'Scryfall tags on for this deck.' : 'Scryfall tags off for this deck; your own tags stay.'));
+      toast(appLang() === 'nl' ? (dd.scryTags ? 'Scryfall-tags aan; je eigen tags staan even opzij.' : 'Scryfall-tags uit; je eigen tags zijn terug.') : (dd.scryTags ? 'Scryfall tags on; your own tags step aside.' : 'Scryfall tags off; your own tags are back.'));
     });
     document.querySelectorAll('[data-sortpick]').forEach(b=>{
       b.addEventListener('click', ()=>{
