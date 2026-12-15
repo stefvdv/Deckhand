@@ -10751,15 +10751,17 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '3.35';
+const APP_VERSION = '3.36';
 const CHANGELOG_NOTES = {
   en: [
-    "Admiral: only pool cards in every list",
-    "Admiral: add a card hides non-pool cards"
+    "Admiral: pool decided on your phone",
+    "Admiral: works offline and when blocked",
+    "New sets checked once a day"
   ],
   nl: [
-    "Admiral: alleen poolkaarten in lijsten",
-    "Admiral: geen kaarten buiten pool zoeken"
+    "Admiral: pool beslist op je telefoon",
+    "Admiral: werkt offline en bij blokkade",
+    "Nieuwe sets één keer per dag gecheckt"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -10769,6 +10771,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-15';
 const CHANGELOG_HISTORY = [
+  { v: '3.35', d: '2026-12-15',
+    en: ["Admiral: only pool cards in every list", "Admiral: add a card hides non-pool cards"],
+    nl: ["Admiral: alleen poolkaarten in lijsten", "Admiral: geen kaarten buiten pool zoeken"] },
   { v: '3.34', d: '2026-12-15',
     en: ["Card page bar stays with a red note", "Set name beside Oracle text", "Red rims update right away"],
     nl: ["Kaartbalk blijft bij rode melding", "Setnaam naast Oracle text", "Rode randen meteen bijgewerkt"] },
@@ -31344,6 +31349,9 @@ function admiralLegalityNow(card){
     if(!isNonlandFront(card)) return 'not_legal';
     const pool = _admPool();
     if(card.set && pool.has(String(card.set).toLowerCase())) return 'legal';
+    const v = admPoolSync(card);   // 3.36: every-set list, notebook, collection
+    if(v === true) return 'legal';
+    if(v === false) return 'not_legal';
     const hit = _admLegCache.get(String(card.name).toLowerCase() + '|' + _admPoolSig());
     return hit || 'pending';
   }catch(e){ return 'pending'; }
@@ -31413,17 +31421,91 @@ function admPoolNote(name, v){
   _admPoolSave();
   try{ _dimMemo = { k: '', m: null }; }catch(e){}   // 3.34: a new verdict shows at once
 }
+function _admBulkCard(k){
+  if(!_bulkIdx || !_bulkIdx.byName) return null;
+  return _bulkIdx.byName.get(k) || (k.indexOf(' // ') > 0 ? _bulkIdx.byName.get(k.slice(0, k.indexOf(' // '))) : null);
+}
+/* The format's sets that came out after the card database was built (or are
+   still being spoiled): only there can a card have gained a printing the
+   database does not know yet. Usually empty. */
+let _admFresh = { key: '', s: new Set() };
+function _admFreshPool(){
+  try{
+    const built = _bulkIdx && _bulkIdx.built, sig = _admPoolSig();
+    const key = sig + '|' + (built || '') + '|' + ((state.allSetsRaw || []).length);
+    if(_admFresh.key === key) return _admFresh.s;
+    const out = new Set(), pool = _admPool(), ms = Date.parse(built || '');
+    if(!ms || !(state.allSetsRaw || []).length){ pool.forEach(c=>out.add(c)); }
+    else{
+      const cutoff = new Date(ms - _NEW_SET_GRACE_DAYS * 86400000).toISOString().slice(0, 10);
+      (state.allSetsRaw || []).forEach(x=>{ const c = String(x.code || '').toLowerCase(); if(pool.has(c) && (!x.released_at || x.released_at >= cutoff)) out.add(c); });
+    }
+    _admFresh = { key, s: out };
+    return out;
+  }catch(e){ return new Set(); }
+}
+/* ...and what is in those newest sets is fetched in ONE go (a few pages),
+   kept for a day (spoilers grow daily), so even then each card is decided
+   here rather than asked one by one. */
+const ADM_FRESH_LS = LS_PREFIX + 'admFreshNames';
+let _admFreshNames = (()=>{ try{ const j = JSON.parse(localStorage.getItem(ADM_FRESH_LS) || 'null'); return (j && j.key && Array.isArray(j.n)) ? { key: j.key, at: j.at || 0, s: new Set(j.n) } : null; }catch(e){ return null; } })();
+let _admFreshP = null, _admFreshFailAt = 0;
+function _admFreshKey(){ return Array.from(_admFreshPool()).sort().join(','); }
+function admFreshKnown(k){
+  const key = _admFreshKey();
+  if(!key) return false;
+  if(_admFreshNames && _admFreshNames.key === key && Date.now() - _admFreshNames.at < 86400000) return _admFreshNames.s ? _admFreshNames.s.has(k) : undefined;
+  admFreshLoad();
+  // offline or Scryfall resting: the database's own set list stands
+  return (Date.now() - _admFreshFailAt < 600000) ? false : undefined;
+}
+function admFreshLoad(){
+  const key = _admFreshKey();
+  if(!key) return Promise.resolve(true);
+  if(_admFreshNames && _admFreshNames.key === key && Date.now() - _admFreshNames.at < 86400000) return Promise.resolve(true);
+  if(_admFreshP) return _admFreshP;
+  _admFreshP = (async ()=>{
+    const names = new Set();
+    let url = SF_BASE + '/cards/search?unique=cards&q=' + encodeURIComponent('(' + key.split(',').map(c=>'set:' + c).join(' or ') + ') game:paper');
+    for(let page = 0; page < 12 && url; page++){
+      let r = null;
+      try{ r = await sfFetch(url, 0, true); }catch(e){ r = null; }
+      if(r && r.status === 404){ url = null; break; }
+      if(!r || !r.ok){ _admFreshFailAt = Date.now(); return false; }
+      let j = null; try{ j = await r.json(); }catch(e){ _admFreshFailAt = Date.now(); return false; }
+      (j.data || []).forEach(c=>{ const n = _admPoolKey(c.name); names.add(n); const cut = n.indexOf(' // '); if(cut > 0) names.add(n.slice(0, cut)); });
+      url = j.has_more ? j.next_page : null;
+    }
+    if(url){   // too much new for one go (a database weeks old): ask per card
+      _admFreshNames = { key, at: Date.now(), s: null };
+      return false;
+    }
+    _admFreshNames = { key, at: Date.now(), s: names };
+    try{ localStorage.setItem(ADM_FRESH_LS, JSON.stringify({ key, at: _admFreshNames.at, n: Array.from(names) })); }catch(e){}
+    try{ _dimMemo = { k:'', m:null }; _cmdrBansTouchUi(); }catch(e){}
+    return true;
+  })().finally(()=>{ _admFreshP = null; });
+  return _admFreshP;
+}
 function admPoolSync(card){
   try{
     if(!card || !card.name) return undefined;
     const k = _admPoolKey(card.name), m = _admPoolMemo();
-    if(m[k] !== undefined) return m[k] === 1;
     const pool = _admPool();
+    if(pool.size && card.set && pool.has(String(card.set).toLowerCase())) return true;
+    // 3.36: the card database knows every set a card was ever printed in
+    // (ss) -- "ever in one of the format's sets" is a fixed fact, decided
+    // here on the phone. Only sets that came out after the database was
+    // built can still add a printing; for those Scryfall is asked.
+    const bc = _admBulkCard(k);
+    const ss = (pool.size && bc && bc.ss) ? (Array.isArray(bc.ss) ? bc.ss : String(bc.ss).split(',')) : null;
+    if(ss && ss.length){
+      if(ss.some(x=>pool.has(String(x).toLowerCase()))) return true;
+      const f = admFreshKnown(k); if(f !== undefined) return f;
+    }
+    if(m[k] !== undefined) return m[k] === 1;
     if(!pool.size) return undefined;
-    if(card.set && pool.has(String(card.set).toLowerCase())) return true;
-    const bc = _bulkIdx && _bulkIdx.byName && (_bulkIdx.byName.get(k) || (k.indexOf(' // ') > 0 ? _bulkIdx.byName.get(k.slice(0, k.indexOf(' // '))) : null));
     if(bc && bc.st && pool.has(String(bc.st).toLowerCase())) return true;
-    if(bc && bc.ss){ const ss = Array.isArray(bc.ss) ? bc.ss : String(bc.ss).split(','); if(ss.length) return ss.some(x=>pool.has(String(x).toLowerCase())); }   // 3.35: every printing's set, when the card database carries them
     const own = _admOwnMap().get(k);
     if(own !== undefined) return own;
     const hit = _admLegCache.get(String(card.name).toLowerCase() + '|' + _admPoolSig());
@@ -31507,12 +31589,24 @@ async function admPoolCheck(names, opts){
   });
   if(!todo.length) return out;
   if(!pool.length){ todo.forEach(k=>out.set(k, null)); return out; }
-  for(const ch of chunkArr(todo, 12)){
+  // 3.36: a card whose every set is known only needs the newest sets asked
+  const fresh = Array.from(_admFreshPool());
+  const known = todo.filter(k=>{ const bc = _admBulkCard(k); return !!(bc && bc.ss); });
+  const rest = todo.filter(k=>known.indexOf(k) < 0);
+  const jobs = [];
+  chunkArr(rest, 12).forEach(ch=>jobs.push([ch, pool]));
+  if(known.length){
+    const got = fresh.length ? await admFreshLoad() : true;
+    if(got) known.forEach(k=>out.set(k, fresh.length ? _admFreshNames.s.has(k) : false));
+    else if(_admFreshNames && _admFreshNames.key === _admFreshKey() && !_admFreshNames.s) chunkArr(known, 12).forEach(ch=>jobs.push([ch, fresh]));
+    else known.forEach(k=>out.set(k, null));
+  }
+  for(const [ch, sets] of jobs){
     const nameClause = '(' + ch.map(n=>'!"' + n.split(' // ')[0].replace(/"/g, '') + '"').join(' or ') + ')';
     const per = Math.max(12, Math.min(65, Math.floor((940 - nameClause.length) / 10)));
     const found = new Set();
     let failed = false;
-    for(const g of chunkArr(pool, per)){
+    for(const g of chunkArr(sets, per)){
       const q = nameClause + ' (' + g.map(c=>'set:' + c).join(' or ') + ') game:paper';
       let url = SF_BASE + '/cards/search?unique=cards&q=' + encodeURIComponent(q);
       for(let page = 0; page < 3 && url; page++){
