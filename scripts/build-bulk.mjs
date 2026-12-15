@@ -44,6 +44,10 @@
      eur cheapest of prices.eur / eur_foil   eurf prices.eur_foil
      rk edhrec_rank         gc  1 when game_changer
      f  card_faces, each {name, mc, tl, ot, c, pw, tg}
+     ss every set the card was ever printed in on paper, comma-separated
+        (e.g. "dom,m19,cmm"). A fixed fact per card: the phone decides
+        "was it ever in one of the format's sets" (Admiral) offline, without
+        asking Scryfall. Only written when the full Default Cards pass ran.
    ============================================================ */
 import { createGunzip, createGzip, gunzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
@@ -200,6 +204,21 @@ function regularPrint(c){
   if(c.set === 'plst' || /^(sld|slp|slc|sch)$/.test(String(c.set || ''))) return false;
   if(Array.isArray(c.frame_effects) && c.frame_effects.some(x=>/showcase|extendedart|etched|inverted|shatteredglass|textless/.test(x))) return false;
   return true;
+}
+/* Every paper set a card was printed in, gathered while another step reads
+   Default Cards anyway (one download, two uses). done flips to true only
+   when the whole file went by -- a half pass must never say "not in any
+   of these sets". */
+export async function* tapPrintSets(prints, into){
+  for await (const c of prints){
+    if(c && c.oracle_id && c.set && isPaperPrint(c) && !c.oversized){
+      let s = into.sets.get(c.oracle_id);
+      if(!s){ s = new Set(); into.sets.set(c.oracle_id, s); }
+      s.add(String(c.set).toLowerCase());
+    }
+    yield c;
+  }
+  into.done = true;
 }
 export async function pickIconicArt(prints, wanted){
   // wanted: optional Set of oracle_ids; prints: iterable of printing objects
@@ -558,10 +577,11 @@ async function main(){
   if(oracleCount < 25000) throw new Error(`Sanity check failed: only ${oracleCount} oracle cards — refusing to publish a broken file.`);
   // The most recognisable art, from Default Cards (every printing). A failure
   // here only means this week's file shows Scryfall's own pick, as before.
+  const printSets = { sets: new Map(), done: false };
   try{
     const dEntry = idx.default_cards || idx['default-cards'];
     if(!dEntry) throw new Error('no default_cards entry');
-    const iconic = await pickIconicArt(bulkLines(requireDownloadUrl(dEntry, 'Default Cards')));
+    const iconic = await pickIconicArt(tapPrintSets(bulkLines(requireDownloadUrl(dEntry, 'Default Cards')), printSets));
     let set = 0;
     for(const t of oracleOut){
       const ia = t.o && iconic.get(t.o);
@@ -569,6 +589,21 @@ async function main(){
     }
     console.log(`Recognisable art: ${iconic.size} cards counted, ${set} shown with their most printed art.`);
   }catch(e){ console.log('Recognisable art: skipped this week (' + e.message + ').'); }
+  // Every set per card (ss): only from a complete pass, else left out and the
+  // phone asks Scryfall as before.
+  if(printSets.done && printSets.sets.size > 25000){
+    let n = 0;
+    for(const t of oracleOut){
+      const ps = t.o && printSets.sets.get(t.o);
+      if(!ps || !ps.size) continue;
+      if(t.st) ps.add(String(t.st).toLowerCase());
+      t.ss = Array.from(ps).sort().join(',');
+      n++;
+    }
+    console.log(`Print sets: ${n} cards carry every set they were printed in.`);
+  }else{
+    console.log('Print sets: left out this week (Default Cards pass incomplete: ' + printSets.sets.size + ' cards).');
+  }
   const oracleSha = await writeJsonlGz(`${OUT_DIR}/oracle-slim.jsonl.gz`, oracleOut.map(t=>JSON.stringify(t) + '\n'));
   console.log(`oracle-slim.jsonl.gz: ${oracleCount} cards (${skipped} skipped)`);
 
