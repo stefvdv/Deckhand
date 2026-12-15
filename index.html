@@ -1606,6 +1606,7 @@ main.has-dock{padding-bottom:84px;}
 .vg-card.vg-illegal{border-color:var(--danger);box-shadow:0 0 0 1.5px var(--danger), 0 0 10px rgba(200,60,60,0.55);}
 /* 3.32: the card page of a flagged card: the same red rim, and why */
 .cd-hero.cd-illegal > img, .cd-hero.cd-illegal .cc-slide.cur > img{outline:3px solid var(--danger);outline-offset:-1px;border-radius:4.75% / 3.5%;box-shadow:0 0 14px rgba(200,60,60,0.55) !important;}
+.sr-tile.adm-wait{display:none !important;}
 .cd-flag{color:var(--danger);font-weight:700;font-size:13.5px;text-align:center;margin:8px 0 6px;line-height:1.35;}
 /* 3.32: Bulk edit paints a flagged line red -- a twin layer over the field
    draws the words, the field itself keeps the caret and the typing */
@@ -10750,17 +10751,15 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '3.34';
+const APP_VERSION = '3.35';
 const CHANGELOG_NOTES = {
   en: [
-    "Card page bar stays with a red note",
-    "Set name beside Oracle text",
-    "Red rims update right away"
+    "Admiral: only pool cards in every list",
+    "Admiral: add a card hides non-pool cards"
   ],
   nl: [
-    "Kaartbalk blijft bij rode melding",
-    "Setnaam naast Oracle text",
-    "Rode randen meteen bijgewerkt"
+    "Admiral: alleen poolkaarten in lijsten",
+    "Admiral: geen kaarten buiten pool zoeken"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -10770,6 +10769,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-15';
 const CHANGELOG_HISTORY = [
+  { v: '3.34', d: '2026-12-15',
+    en: ["Card page bar stays with a red note", "Set name beside Oracle text", "Red rims update right away"],
+    nl: ["Kaartbalk blijft bij rode melding", "Setnaam naast Oracle text", "Rode randen meteen bijgewerkt"] },
   { v: '3.33', d: '2026-12-15',
     en: ["Change printing loads again", "Kinder to Scryfall: no more blocks", "Says when Scryfall needs a break"],
     nl: ["Andere versie kiezen laadt weer", "Rustiger voor Scryfall: geen blokkade", "Meldt wanneer Scryfall rust vraagt"] },
@@ -24269,12 +24271,17 @@ function wireDeskAddField(d){
     // 3.30 Admiral: names the phone can't place yet are looked up, then the
     // list loses whatever falls outside the card pool
     if(deckFormat(dd) === 'admiral'){
-      const ask = names.filter(n=>admPoolSync({ name: n }) === undefined);
+      // 3.35: only names KNOWN to be in the pool are offered; the unknown
+      // ones join once Scryfall says yes
+      const cand = names.slice();
+      const known = cand.filter(n=>admPoolSync({ name: n }) === true);
+      if(known.length !== cand.length){ names = known; on = 0; paint(); }
+      const ask = cand.filter(n=>admPoolSync({ name: n }) === undefined);
       if(ask.length){
         let m = null;
         try{ m = await admPoolCheck(ask); }catch(e){ m = null; }
         if(my !== seq || !inp.isConnected || !m) return;
-        const keep = names.filter(n=>m.get(_admPoolKey(n)) !== false);
+        const keep = cand.filter(n=>admPoolSync({ name: n }) === true || m.get(_admPoolKey(n)) === true);
         if(keep.length !== names.length){ names = keep; on = 0; paint(); }
       }
     }
@@ -27706,6 +27713,15 @@ function loadTilePrices(cards){
 function ciBlockWhy(card, deck){ return deck ? deckBlockReason(card, deck) : (isBanned(card) ? 'Banned' : ''); }
 function searchRowHtml(c, d, opts){
   opts = opts || {};
+  // 3.35: from an Admiral deck, a card shows only once it is KNOWN to be in
+  // the card pool. Not yet known: the tile waits hidden while Scryfall is
+  // asked, and appears only if the answer is yes.
+  let _admWait = false;
+  if(d && !state.searchShowOffColor && deckFormat(d) === 'admiral' && copiesIn(d.cards || [], c.name) === 0){
+    const v = admPoolSync(c);
+    if(v === false) return '';
+    if(v === undefined){ _admWait = true; admGateAsk(c.name); }
+  }
   const banned = d ? !!deckBlockReason(c, d) : isBanned(c);
   let tag='ok', tagTxt='', disabled = banned;
   if(d){
@@ -27735,7 +27751,7 @@ function searchRowHtml(c, d, opts){
   // 1.52: a card you own shows YOUR printing on its tile
   const _own = ownedPrintingOf(c.name);
   const _oImg = (_own && _own.img && !(String(c.set || '').toLowerCase() === String(_own.set).toLowerCase() && String(c.collector_number || '') === String(_own.cn))) ? _own.img : null;
-  return `<div class="sr-tile" data-name="${encodeURIComponent(c.name)}">
+  return `<div class="sr-tile${_admWait ? ' adm-wait' : ''}" data-name="${encodeURIComponent(c.name)}">
     <img class="${wbClass(c)}" src="${_oImg || cardImageMed(c)}" data-preview="${_oImg ? _oImg.replace('/normal/', '/large/') : cardImageLarge(c)}" data-wb="${wbClass(c)?1:''}" alt="${escapeHtml(c.name)}" loading="lazy">${cardBadgesHtml(c)}${canPairPop ? `<span class="pair-pop-wrap"><button type="button" class="pair-pop-btn" data-pairpop="${encodeURIComponent(c.name)}" title="${trS('Partner pairings')}" aria-label="${trS('Partner pairings')}">${PAIR_ICON}</button></span>` : ''}
     <div class="st-body">
       ${tag!=='ok' ? `<div class="st-meta"><span class="tag ${tag}">${tagTxt}</span></div>` : ''}
@@ -31407,6 +31423,7 @@ function admPoolSync(card){
     if(card.set && pool.has(String(card.set).toLowerCase())) return true;
     const bc = _bulkIdx && _bulkIdx.byName && (_bulkIdx.byName.get(k) || (k.indexOf(' // ') > 0 ? _bulkIdx.byName.get(k.slice(0, k.indexOf(' // '))) : null));
     if(bc && bc.st && pool.has(String(bc.st).toLowerCase())) return true;
+    if(bc && bc.ss){ const ss = Array.isArray(bc.ss) ? bc.ss : String(bc.ss).split(','); if(ss.length) return ss.some(x=>pool.has(String(x).toLowerCase())); }   // 3.35: every printing's set, when the card database carries them
     const own = _admOwnMap().get(k);
     if(own !== undefined) return own;
     const hit = _admLegCache.get(String(card.name).toLowerCase() + '|' + _admPoolSig());
@@ -31452,6 +31469,29 @@ function admPoolQueue(names){
     if(decided) try{ _cmdrBansTouchUi(); }catch(e){}
     if(_admPoolWait.size) admPoolQueue([]);
   }, 700);
+}
+/* 3.35: tiles waiting on the pool answer -- asked together, at the head of
+   the queue; a yes shows the tile, a no removes it, no answer keeps it hidden */
+const _admGateWait = new Set(); let _admGateT = null;
+function admGateAsk(name){
+  const k = _admPoolKey(name); if(!k) return;
+  _admGateWait.add(name);
+  if(_admGateT) return;
+  _admGateT = setTimeout(async ()=>{
+    _admGateT = null;
+    const names = Array.from(_admGateWait); _admGateWait.clear();
+    let m = null;
+    try{ m = await admPoolCheck(names); }catch(e){ m = null; }
+    names.forEach(n=>{
+      const v = m ? m.get(_admPoolKey(n)) : null;
+      const enc = encodeURIComponent(n);
+      document.querySelectorAll('.sr-tile.adm-wait').forEach(t=>{
+        if(t.dataset.name !== enc) return;
+        if(v === true) t.classList.remove('adm-wait');
+        else if(v === false) t.remove();
+      });
+    });
+  }, 150);
 }
 /* names -> Map(lowercased name -> true | false | null); null = Scryfall
    could not be reached, so nothing is decided (and nothing is kept). */
