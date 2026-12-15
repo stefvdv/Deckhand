@@ -440,7 +440,7 @@ main{flex:1;padding:16px 16px calc(var(--nav-h) + 30px + env(safe-area-inset-bot
 /* Results replace the welcome: once either results box holds anything
    (spinner included), the hero steps aside and the cards get the room. */
 .app > main:has(> #browseResults:not(:empty)) > .browse-hero,
-.app > main:has(> #bsNameResults:not(:empty)) > .browse-hero{display:none;}
+.app > main:has(> #bsNameResults:not(:empty)) > .browse-hero{display:none !important;}   /* 3.31: !important -- the loading-hero flex rule out-ranked this and showed a second spinner */
 .app > main:has(> .browse-selects){padding-bottom:calc(var(--nav-h) + env(safe-area-inset-bottom));}
 /* Inspiration: the free room goes ABOVE the results, not between them and
    the pickers -- one found leader rests right on the selects (bottom-up).
@@ -3539,7 +3539,8 @@ html.desk .browse-selects .cselect-panel, html.desk #recoOverlay .cselect-panel,
 html.desk .cselect-panel{top:calc(100% + 4px) !important;bottom:auto !important;}
 html.desk .otag-pop{top:calc(100% + 4px);bottom:auto;}
 html.desk .app > main.cs-open:has(> .browse-selects) > *:not(.browse-selects):not(.searchbar):not(.adv-panel):not(#colAdvBox):not(#advSlot){display:revert;}
-html.desk .app > main.cs-open:has(> .browse-selects) > :is(#inspireResults, #browseResults, #bsNameResults, .browse-hero){display:block;}
+html.desk .app > main.cs-open:has(> .browse-selects) > :is(#inspireResults, #browseResults, #bsNameResults){display:block;}
+html.desk .app > main.cs-open:has(> .browse-selects):not(:has(> #browseResults:not(:empty))):not(:has(> #bsNameResults:not(:empty))) > .browse-hero{display:block;}
 /* the tag picker drops down under its field */
 html.desk .tag-add-row .tag-drop, html.desk #ciTagBox .tag-drop{position:absolute;top:calc(100% + 6px);bottom:auto;left:0;right:0;width:auto;max-height:min(60vh, 520px);box-shadow:0 14px 34px rgba(0,0,0,0.55);}
 html.desk .tag-drop-search{border-top:none;border-bottom:2px solid var(--pop-line);}
@@ -5344,13 +5345,14 @@ try{(function(){
 
 const LEGAL_SET_NAMES = [
 "Limited Edition Alpha","Limited Edition Beta","Unlimited Edition","Arabian Nights","Antiquities",
-"Legends","The Dark","Fallen Empires","Ice Age","Homelands","Alliances","Mirage","Visions",
-"Weatherlight","Tempest","Stronghold","Exodus","Urza's Saga","Urza's Legacy","Urza's Destiny",
-"Mercadian Masques","Nemesis","Prophecy","Invasion","Planeshift","Apocalypse","Odyssey","Torment",
-"Judgment","Onslaught","Legions","Scourge","Mirrodin","Darksteel","Fifth Dawn",
-"Champions of Kamigawa","Betrayers of Kamigawa","Saviors of Kamigawa",
+"Revised Edition","Legends","The Dark","Fallen Empires","Fourth Edition","Ice Age","Chronicles",
+"Homelands","Alliances","Mirage","Visions","Fifth Edition",
+"Weatherlight","Tempest","Stronghold","Exodus","Urza's Saga","Urza's Legacy","Classic Sixth Edition","Urza's Destiny",
+"Mercadian Masques","Nemesis","Prophecy","Invasion","Planeshift","Seventh Edition","Apocalypse","Odyssey","Torment",
+"Judgment","Onslaught","Legions","Scourge","Eighth Edition","Mirrodin","Darksteel","Fifth Dawn",
+"Champions of Kamigawa","Betrayers of Kamigawa","Saviors of Kamigawa","Ninth Edition",
 "Ravnica: City of Guilds","Guildpact","Dissension","Coldsnap","Time Spiral",
-"Time Spiral Timeshifted","Planar Chaos","Future Sight","Lorwyn","Morningtide",
+"Time Spiral Timeshifted","Planar Chaos","Future Sight","Tenth Edition","Lorwyn","Morningtide",
 "Shadowmoor","Eventide","Shards of Alara","Conflux","Alara Reborn","Magic 2010",
 "Zendikar","Worldwake","Rise of the Eldrazi","Magic 2011","Scars of Mirrodin",
 "Mirrodin Besieged","New Phyrexia","Magic 2012","Innistrad","Dark Ascension",
@@ -9203,7 +9205,10 @@ async function ensureGcList(force){
   finally{ _gcLoading = false; }
   return false;
 }
-function gcMarkHtml(c){ return isGameChanger(c) ? `<span class="gc-mark" title="Game Changer"><span>GC</span></span>` : ''; }
+/* 3.31: Game Changers are Commander's brackets -- Admiral has none, so no
+   mark wherever the page is about Admiral (its decks and their tabs, Search
+   and Inspiration set to Admiral, an Admiral recommendation) */
+function gcMarkHtml(c){ return (isGameChanger(c) && ctxFmt() !== 'admiral') ? `<span class="gc-mark" title="Game Changer"><span>GC</span></span>` : ''; }
 /* The bottom-left badge rail: UB, the spoiler 🔮 (matching the Spoilers
    page's own button), and the owned-✓ as small circles packed from the
    card's bottom-left rightward — over the type line and art edge, the least
@@ -10504,8 +10509,7 @@ function resolveLocal(rawName, fmt, known){
       // already proven for a collection card -- otherwise Scryfall decides
       const pool = new Set(activeLegalSetCodes());
       const lc = card.name.toLowerCase();
-      legal = pool.has(slim.st) || (card.legalities && card.legalities.standard === 'legal')
-        || (state.collection.items || []).some(it=>it.legal_adm === true && String(it.name || '').toLowerCase() === lc);
+      legal = pool.has(slim.st) || admPoolSync(card) === true;   // 3.31: never "Standard now" -- a UB set can be
       if(!legal) return null;
     } else {
       legal = (fmt && fmt !== 'commander') ? true : (slim.lg || 'legal') !== 'not_legal';
@@ -10690,21 +10694,21 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '3.30';
+const APP_VERSION = '3.31';
 const CHANGELOG_NOTES = {
   en: [
-    "Admiral: cards outside the pool flagged",
-    "Admiral: no lands or illegal adds",
-    "Admiral: import checks the card pool",
-    "Admiral: only real Admirals to pick",
-    "Admiral and Commander picks kept apart"
+    "Admiral: old core sets now legal",
+    "Admiral: no Game Changer marks",
+    "Universe Beyond switches check right",
+    "Inspiration: colour tiles show art",
+    "Inspiration: one loading spot"
   ],
   nl: [
-    "Admiral: kaarten buiten pool gemarkeerd",
-    "Admiral: geen landen of illegale adds",
-    "Admiral: import controleert kaartpool",
-    "Admiral: alleen echte Admirals kiezen",
-    "Admiral- en Commander-advies apart"
+    "Admiral: oude basissets nu legaal",
+    "Admiral: geen Game Changer-tekens",
+    "Universe Beyond-schakelaars kloppen",
+    "Inspiration: kleurtegels met plaatje",
+    "Inspiration: één laadplek"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -10712,8 +10716,11 @@ const CHANGELOG_NOTES = {
    above and set APP_DATE. The start-up note shows every release since the
    player's last visit; Extras -> What's new shows the past month (the
    button appears once there is a history: 1.0 is the starting point). */
-const APP_DATE = '2026-12-14';
+const APP_DATE = '2026-12-15';
 const CHANGELOG_HISTORY = [
+  { v: '3.30', d: '2026-12-14',
+    en: ["Admiral: cards outside the pool flagged", "Admiral: no lands or illegal adds", "Admiral: import checks the card pool", "Admiral: only real Admirals to pick", "Admiral and Commander picks kept apart"],
+    nl: ["Admiral: kaarten buiten pool gemarkeerd", "Admiral: geen landen of illegale adds", "Admiral: import controleert kaartpool", "Admiral: alleen echte Admirals kiezen", "Admiral- en Commander-advies apart"] },
   { v: '3.29', d: '2026-12-14',
     en: ["Failed cards at the top of the report", "Deck menu no longer flickers", "Import / Export stays in place", "Imports and bulk edits much faster"],
     nl: ["Mislukte kaarten bovenaan de lijst", "Deckmenu knippert niet meer", "Import / Export verspringt niet", "Importeren en bulk veel sneller"] },
@@ -16158,9 +16165,9 @@ async function healDeckCardFlags(d){
       if(f.legalities){
         const wasBanned = c.legalities && c.legalities.commander === 'banned';
         c.legalities = { commander: f.legalities.commander, standard: f.legalities.standard };
-        if(!wasBanned && c.legalities.commander === 'banned') toast(`${c.name} is now banned in Commander.`);
+        if(!wasBanned && c.legalities.commander === 'banned' && deckKind(d) === 'cmdr') toast(`${c.name} is now banned in Commander.`);
       }
-      if(typeof c.game_changer === 'boolean'){
+      if(typeof c.game_changer === 'boolean' && deckKind(d) === 'cmdr'){   // 3.31: Commander's news only
         if(wasGC && !c.game_changer) toast(`${c.name} is no longer a Game Changer.`);
         if(!wasGC && c.game_changer) toast(`${c.name} is now a Game Changer.`);
       }
@@ -19014,9 +19021,20 @@ async function checkCollectionLegality(){
   await resolveLegalSets();
   const pool = new Set((activeLegalSetCodes()||[]).map(c=>String(c).toLowerCase()));
   let changed = false;
-  // Cheap pass: owned-in-pool or currently-Standard cards are certainly legal.
+  // 3.31: the answers belong to one set list -- a Universes Beyond switch or
+  // a set added to the format asks every card again
+  const sig = _admPoolSig();
+  if(sig && state.collection.admSig !== sig){
+    (state.collection.items||[]).forEach(it=>{ if(it.legal_adm !== undefined){ delete it.legal_adm; } });
+    state.collection.admSig = sig; changed = true;
+    try{ _admOwnReset(); }catch(e){}
+  }
+  // Cheap pass: a card owned in a printing from the pool is certainly legal.
   (state.collection.items||[]).forEach(it=>{
-    if(it.legal_adm === undefined && (it.legal_std === 'legal' || pool.has(String(it.set||'').toLowerCase()))){ it.legal_adm = true; changed = true; }
+    if(it.legal_adm !== undefined) return;
+    if(pool.has(String(it.set||'').toLowerCase())){ it.legal_adm = true; changed = true; return; }
+    const v = admPoolSync({ name: it.name });
+    if(v === true || v === false){ it.legal_adm = v; changed = true; }
   });
   // Everything still unknown needs its full print list checked (dedupe by name).
   const todo = new Map();
@@ -19025,12 +19043,17 @@ async function checkCollectionLegality(){
   if(!todo.size){ if(changed && state.screen==='collection') render(); return; }
   state._colLegalRunning = true;
   let filledAny = false;
-  await runLimited([...todo.values()], async (nm)=>{
-    const legal = await cardEverStandardLegal(nm, pool);
-    if(legal === undefined) return;                // leave for a later pass
-    state.collection.items.forEach(it=>{ if(norm(it.name)===norm(nm) && it.legal_adm === undefined){ it.legal_adm = legal; filledAny = true; } });
-  }, 5);
+  // 3.31: asked in batches (a dozen names per question) instead of one by one
+  for(const ch of chunkArr([...todo.values()], 48)){
+    let m = null;
+    try{ m = await admPoolCheck(ch, { bg: true }); }catch(e){ m = null; }
+    if(!m) continue;
+    const got = new Map();
+    ch.forEach(nm=>{ const v = m.get(_admPoolKey(nm)); if(v === true || v === false) got.set(norm(nm), v); });   // null: leave for a later pass
+    if(got.size) state.collection.items.forEach(it=>{ const v = got.get(norm(it.name)); if(v !== undefined && it.legal_adm === undefined){ it.legal_adm = v; filledAny = true; } });
+  }
   state._colLegalRunning = false;
+  try{ _admOwnReset(); }catch(e){}
   if(filledAny){ saveCollection(); if(state.screen==='collection') render(); }
 }
 /* ---------------- Collection CSV import / export (Moxfield-compatible) ----------------
@@ -31083,7 +31106,7 @@ function admiralLegalityNow(card){
     if(!isNonlandFront(card)) return 'not_legal';
     const pool = _admPool();
     if(card.set && pool.has(String(card.set).toLowerCase())) return 'legal';
-    const hit = _admLegCache.get(String(card.name).toLowerCase() + '|' + pool.size);
+    const hit = _admLegCache.get(String(card.name).toLowerCase() + '|' + _admPoolSig());
     return hit || 'pending';
   }catch(e){ return 'pending'; }
 }
@@ -31095,7 +31118,7 @@ async function admiralLegality(card){
   const again = admiralLegalityNow(card);
   if(again !== 'pending') return again;
   const pool = _admPool();
-  const key = String(card.name).toLowerCase() + '|' + pool.size;
+  const key = String(card.name).toLowerCase() + '|' + _admPoolSig();
   if(!pool.size) return null;
   // every printing of the card, in one go: one in an Admiral set is enough
   let url = `${SF_BASE}/cards/search?unique=prints&q=${encodeURIComponent('!"' + String(card.name).split(' // ')[0] + '" game:paper')}`;
@@ -31124,6 +31147,7 @@ const ADM_POOL_LS = LS_PREFIX + 'admPool';
 let _admPoolBook = (()=>{ try{ const j = JSON.parse(localStorage.getItem(ADM_POOL_LS) || 'null'); return (j && j.m) ? j : { sig: '', m: {} }; }catch(e){ return { sig: '', m: {} }; } })();
 let _admPoolSaveT = null;
 function _admPoolSig(){
+  if(!state.setsResolved) return '';   // 3.31: before the set list is known nothing is reset
   const p = (activeLegalSetCodes() || []).map(c=>String(c).toLowerCase()).sort();
   if(!p.length) return '';
   let h = 0; const t = p.join('.');
@@ -31161,13 +31185,14 @@ function admPoolSync(card){
     if(bc && bc.st && pool.has(String(bc.st).toLowerCase())) return true;
     const own = _admOwnMap().get(k);
     if(own !== undefined) return own;
-    const hit = _admLegCache.get(String(card.name).toLowerCase() + '|' + pool.size);
+    const hit = _admLegCache.get(String(card.name).toLowerCase() + '|' + _admPoolSig());
     if(hit === 'legal') return true;
     if(hit === 'not_legal' && isNonlandFront(card)) return false;
     return undefined;
   }catch(e){ return undefined; }
 }
 let _admOwn = { ref: null, n: -1, m: new Map() };
+function _admOwnReset(){ _admOwn = { ref: null, n: -1, m: new Map() }; }
 function _admOwnMap(){
   const items = (state.collection && state.collection.items) || [];
   if(_admOwn.ref === items && _admOwn.n === items.length) return _admOwn.m;
@@ -34880,7 +34905,7 @@ async function filterCardsByFormat(cards, fmt, role){
   role = role === 'leader' ? 'leader' : 'card';
   if(!fmt || fmt === 'commander') return new Set(cards.map(c=>c.name));
   if(!window._fmtOkMemo) window._fmtOkMemo = {};
-  const mk = fmt + ':' + role;
+  const mk = fmt + ':' + role + (fmt === 'admiral' ? ':' + _admPoolSig() : '');   // 3.31: a UB switch asks again
   const memo = window._fmtOkMemo[mk] || (window._fmtOkMemo[mk] = {});
   const todo = Array.from(new Set(cards.map(c=>c.name))).filter(n=>memo[n] === undefined);
   for(const ch of chunkArr(todo, 15)){
@@ -34901,6 +34926,8 @@ async function filterCardsByFormat(cards, fmt, role){
   }
   return new Set(cards.map(c=>c.name).filter(n=>memo[n]));
 }
+/* 3.31: a format's legality answers, tied to Admiral's exact set list */
+function fmtPoolKey(f){ return f === 'admiral' ? 'admiral:' + _admPoolSig() : f; }
 function filterLeadersByFormat(cards, fmt){ return filterCardsByFormat(cards, fmt, 'leader'); }
 function renderEdhrecSections(box, key, S, keepScroll){
   const pinned = null;   // 1.7: the loose Inspiration page has no tie to any deck
@@ -34908,18 +34935,18 @@ function renderEdhrecSections(box, key, S, keepScroll){
   // its leaders through that format's rules and ban list; nothing shows
   // until the check is done, so an illegal commander never appears.
   const bfmt = state.browseFormat || 'commander';
-  if(bfmt !== 'commander' && !(S._fmtOk && S._fmtOk.fmt === bfmt)){
+  if(bfmt !== 'commander' && !(S._fmtOk && S._fmtOk.fmt === fmtPoolKey(bfmt))){
     box.innerHTML = `<div class="status"><div class="spinner"></div>Checking ${fmtLabelOf(bfmt)} legality…</div>`;
     const secCards = (S.cardSecs||[]).flatMap(cs=>cs.list||[]);
     Promise.all([filterLeadersByFormat((S.newCmd||[]).concat(S.topCmd||[]), bfmt), filterCardsByFormat(secCards, bfmt, 'card')]).then(([ok, okCards])=>{
-      S._fmtOk = { fmt: bfmt, ok, okCards };
+      S._fmtOk = { fmt: fmtPoolKey(bfmt), ok, okCards };
       if(state.screen !== 'browse' || (state.browseFormat||'commander') !== bfmt || !box.isConnected) return;
       renderEdhrecSections(box, key, S, keepScroll);
     });
     return;
   }
-  const fOk = (arr)=> (S._fmtOk && S._fmtOk.fmt === bfmt) ? (arr||[]).filter(c=>S._fmtOk.ok.has(c.name)) : (arr||[]);
-  const fOkCard = (arr)=> (S._fmtOk && S._fmtOk.fmt === bfmt) ? (arr||[]).filter(c=>S._fmtOk.okCards.has(c.name)) : (arr||[]);
+  const fOk = (arr)=> (S._fmtOk && S._fmtOk.fmt === fmtPoolKey(bfmt)) ? (arr||[]).filter(c=>S._fmtOk.ok.has(c.name)) : (arr||[]);
+  const fOkCard = (arr)=> (S._fmtOk && S._fmtOk.fmt === fmtPoolKey(bfmt)) ? (arr||[]).filter(c=>S._fmtOk.okCards.has(c.name)) : (arr||[]);
   const newCmd = fOk(S.newCmd), topCmd = fOk(S.topCmd);
   const noun = leaderNoun(bfmt, true);
   const lbl = (t)=> `<div class="section-label" style="margin-top:14px;">${t}</div>`;
@@ -35205,9 +35232,60 @@ function _tileArtWarmImg(url){
   _tileImgWarm.add(url);
   try{ const im = new Image(); im.src = url; }catch(e){}
 }
-async function _tileArtSfPick(fmt, clause){
+/* 3.31: simple leader-by-colour tiles come straight from the phone's own
+   card database -- instant, offline, and never starved behind the network
+   queue. Admiral keeps to real Admirals: legendary creature front with
+   power/toughness, inside the card pool, not banned. Anything the local
+   reader does not understand returns null and asks Scryfall as before. */
+function _tileArtLocalPick(fmt, clause){
+  try{
+    const ix = _bulkIdx;
+    if(!ix || !ix.cards) return null;
+    const adm = fmt === 'admiral';
+    if(!adm && fmt !== 'any' && fmt !== 'commander') return null;
+    let rest = String(clause || '').trim();
+    const base = adm ? 't:legendary t:creature' : 'is:commander';
+    if(rest.indexOf(base) !== 0) return null;
+    rest = rest.slice(base.length).trim();
+    let test = ()=>true;
+    let m;
+    if(!rest){}
+    else if(rest === 'id=c') test = (ci)=>ci.length === 0;
+    else if((m = /^id=([wubrg]+)$/.exec(rest))){ const want = m[1].split('').sort().join(''); test = (ci)=>ci.toLowerCase().split('').sort().join('') === want; }
+    else if((m = /^c=(\d)$/.exec(rest))){ const n = +m[1]; test = (ci)=>ci.length === n; }
+    else if((m = /^c>=(\d)$/.exec(rest))){ const n = +m[1]; test = (ci)=>ci.length >= n; }
+    else return null;
+    const out = [];
+    for(const bc of ix.cards){
+      if(typeof bc.rk !== 'number') continue;
+      if(!test(String(bc.ci || ''))) continue;
+      const front = String(bc.tl || '').split('//')[0];
+      if(!/\bLegendary\b/.test(front) || /\bLand\b/.test(front)) continue;
+      if(adm){
+        if(!/\bCreature\b/.test(front) || bc.pw == null || bc.tg == null) continue;
+        if(bannedSet.has(norm(bc.n || ''))) continue;
+        const x = bulkToCardish(bc);
+        if(admPoolSync(x) !== true) continue;
+        out.push(x);
+      }else{
+        if(bc.lg !== 'legal') continue;
+        if(!/\bCreature\b/.test(front) && !/can be your commander/i.test(String(bc.ot || ''))) continue;
+        out.push(bulkToCardish(bc));
+      }
+    }
+    if(!out.length) return null;
+    out.sort((a, b)=>a.edhrec_rank - b.edhrec_rank);
+    const list = out.filter(x=>!isBanned(x, adm ? 'admiral' : 'commander')).slice(0, 5);
+    const c = list[0];
+    if(!c) return null;
+    return { n: c.name, a: artCropFrom(cardImageMedRaw(c)), alts: list.slice(1).map(x=>({ n: x.name, a: artCropFrom(cardImageMedRaw(x)) })) };
+  }catch(e){ return null; }
+}
+async function _tileArtSfPick(fmt, clause, front){
   if(!clause) return null;
-  const { results } = await searchAndVerifyLegal(clause, 'edhrec', 20, { format: fmt || 'any', bg: true });
+  const local = _tileArtLocalPick(fmt || 'any', clause);
+  if(local) return local;
+  const { results } = await searchAndVerifyLegal(clause, 'edhrec', 20, { format: fmt || 'any', bg: !front });
   const pool = (results||[]).filter(x=>isNonlandFront(x) && !isBanned(x));
   // Unranked (brand-new) cards can lead the sorted page -- the tile wants
   // the lowest REAL rank, i.e. the most played card that has data.
@@ -35252,7 +35330,7 @@ function _tagSrc(o, src){ return o ? Object.assign({}, o, { src }) : null; }
 async function _tileArtFetchFresh(key, live, front){
   if(!front) await waitUserIdle(20000);   // 1.84: background tiles wait for what the person asked; tiles on screen do not
   const parts = key.split('|');
-  if(parts[0] === 'sf') return _tagSrc(await _tileArtSfPick(parts[1] || 'any', parts.slice(2).join('|').trim()), 'live');
+  if(parts[0] === 'sf') return _tagSrc(await _tileArtSfPick(parts[1] || 'any', parts.slice(2).join('|').trim(), front), 'live');
   if(parts[0] === 'nm') return _tagSrc(await _tileArtNamePick(parts.slice(1).join('|'), front), 'fixed');
   if(parts[0] === 'ed'){
     const slug = parts[1], combo = parts[2] || '';
@@ -35444,7 +35522,7 @@ function leaderArtClause(f){
        : f === 'duel' ? 'is:duelcommander'
        : 'is:commander';
 }
-function artFmtParam(f){ return (f === 'paupercommander' || f === 'admiral') ? 'any' : f; }
+function artFmtParam(f){ return f === 'paupercommander' ? 'any' : f; }
 function bsArtSf(extra){
   const f = browseFmt();
   return 'sf|' + artFmtParam(f) + '|' + (leaderArtClause(f) + ' ' + (extra||'')).trim();
@@ -35941,6 +36019,7 @@ async function _loadInspFeed(){
   const box = document.getElementById('inspFeed');
   if(!box) return;
   if(box.offsetParent === null) return;   // hidden: results own the page
+  if(browseReady()) return;               // 3.31: a selection owns the page -- one loading place, not two
   if(box.dataset.busy) return;
   box.dataset.busy = '1';
   const bf = state.browseFormat || 'commander';
