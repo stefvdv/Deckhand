@@ -10751,17 +10751,19 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '3.36';
+const APP_VERSION = '3.37';
 const CHANGELOG_NOTES = {
   en: [
-    "Admiral: pool decided on your phone",
-    "Admiral: works offline and when blocked",
-    "New sets checked once a day"
+    "Advanced: + adds commander damage",
+    "Game report never lost on full storage",
+    "Guide: none, short or extended",
+    "Extended guide with examples"
   ],
   nl: [
-    "Admiral: pool beslist op je telefoon",
-    "Admiral: werkt offline en bij blokkade",
-    "Nieuwe sets één keer per dag gecheckt"
+    "Uitgebreid: + geeft commander-schade",
+    "Spelverslag nooit kwijt bij volle opslag",
+    "Rondleiding: geen, kort of uitgebreid",
+    "Uitgebreide uitleg met voorbeelden"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -10771,6 +10773,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-15';
 const CHANGELOG_HISTORY = [
+  { v: '3.36', d: '2026-12-15',
+    en: ["Admiral: pool decided on your phone", "Admiral: works offline and when blocked", "New sets checked once a day"],
+    nl: ["Admiral: pool beslist op je telefoon", "Admiral: werkt offline en bij blokkade", "Nieuwe sets één keer per dag gecheckt"] },
   { v: '3.35', d: '2026-12-15',
     en: ["Admiral: only pool cards in every list", "Admiral: add a card hides non-pool cards"],
     nl: ["Admiral: alleen poolkaarten in lijsten", "Admiral: geen kaarten buiten pool zoeken"] },
@@ -11651,8 +11656,10 @@ function noticeNext(){ setTimeout(()=>{ if(noticeBusy()) return; const f = _noti
    dark panel, no new colors) at z-index 120, above card-sheet overlays
    (z 100). switchPage() dismisses any overlay a step opened, so every
    transition is clean. Texts are bilingual like the old welcome. */
+function tourMode(){ try{ return localStorage.getItem(LS_PREFIX + 'guideMode') || 'short'; }catch(e){ return 'short'; } }
 function tourSteps(){
   const NL = appLang() === 'nl';
+  const LONG = tourMode() === 'long';   // 3.37: the extended guide adds the steps marked long
   const d0 = ()=> (state.decksIndex && state.decksIndex[0]) || null;
   // 2.5: short points, no running text -- and in Dutch plain speech with the
   // Magic words in English (commander, staples, removal, rarity …); where
@@ -11661,7 +11668,7 @@ function tourSteps(){
   const L = (items)=>items;   // 3.25: points for the guide bubble (lcTour)
   const dsk = isDesk();
   const openDeck = ()=>{ const d = d0(); if(d){ state.activeDeckId = d.id; state.builderTab = 'list'; switchPage('decklist'); } };
-  return [
+  const base = [
     { k:'home', go:()=>switchPage('home'), sel:['.banner-tabs'],
       t: NL ? 'Welkom bij Deckhand' : 'Welcome to Deckhand',
       b: NL ? L(['De alles-in-één Magic-app: <strong>decks, collectie, spoilers, nieuws</strong> en <strong>life counter</strong>', dsk ? '' : 'Alles zit <strong>onderin</strong>, bij je duim', 'Veel werkt ook <strong>offline</strong>'].filter(Boolean))
@@ -11710,7 +11717,86 @@ function tourSteps(){
       t: 'Life counter',
       b: NL ? L(['Levens, commander-schade, gif en meer', '<strong>Basis</strong> of <strong>Uitgebreid</strong>: met beurten, mulligans en een decklog', 'Hierna oefen je even op een <strong>oefentafel</strong>'])
             : L(['Life, commander damage, poison and more', '<strong>Basic</strong> or <strong>Advanced</strong>: with turns, mulligans and a deck log', 'Next you try it out on a <strong>practice table</strong>']) }
-  ].filter(st=>st.need !== 'deck' || d0());
+  ];
+  // 3.37: the extended guide -- the same walk, with more stops and examples
+  const X = (after, st)=>({ after, st: Object.assign({ long: true }, st) });
+  const more = [
+    X('home', { k:'homenews', go:()=>switchPage('home'), sel:['#homeNews'],
+      t: NL ? 'Het startscherm' : 'The home screen',
+      b: NL ? L(['Het laatste <strong>Magic-nieuws</strong> en nieuwe sets', 'Tik een bericht om het te lezen', 'Onderin staan de pagina\u2019s: Decks, Zoeken, Collectie, Inspiration en Life'])
+            : L(['The latest <strong>Magic news</strong> and new sets', 'Tap a story to read it', 'The pages sit at the bottom: Decks, Search, Collection, Inspiration and Life']) }),
+    X('decks', { k:'deckbuild', go:()=>switchPage('decks'), sel:['#deckFab'],
+      t: NL ? 'Zo bouw je een deck' : 'How to build a deck',
+      b: NL ? L(['<strong>1.</strong> Tik <strong>+</strong> → Nieuw deck en kies een format, bijv. Commander', '<strong>2.</strong> Kies je commander, bijv. <em>Atraxa</em>: die bepaalt je kleuren', '<strong>3.</strong> Voeg kaarten toe; de app let op kleuren, legaliteit en het aantal'])
+            : L(['<strong>1.</strong> Tap <strong>+</strong> → New deck and pick a format, e.g. Commander', '<strong>2.</strong> Pick your commander, e.g. <em>Atraxa</em>: it sets your colours', '<strong>3.</strong> Add cards; the app watches colours, legality and the count']) }),
+    X('deckbuild', { k:'deckimport', go:()=>switchPage('decks'), sel:['#deckFab'],
+      t: NL ? 'Een bestaand deck overnemen' : 'Bring an existing deck',
+      b: NL ? L(['Tik <strong>+</strong> → <strong>Importeren</strong>', 'Plak een lijst, bijv. <em>1 Sol Ring</em> per regel, of uit Moxfield of Archidekt', 'Een .txt-bestand kan ook'])
+            : L(['Tap <strong>+</strong> → <strong>Import</strong>', 'Paste a list, e.g. <em>1 Sol Ring</em> per line, or from Moxfield or Archidekt', 'A .txt file works too']) }),
+    X('deckimport', { k:'deckfolders', go:()=>switchPage('decks'), sel:['#deckFilter', '#deckFab'],
+      t: NL ? 'Mappen' : 'Folders',
+      b: NL ? L(['Elk format heeft een eigen map; je decks gaan er vanzelf in', 'Maak eigen mappen met <strong>+</strong> → Nieuwe map', '<strong>Houd een deck vast</strong> voor verplaatsen, kopiëren, delen of verwijderen'])
+            : L(['Every format has its own folder; your decks go there by themselves', 'Make your own folders with <strong>+</strong> → New folder', '<strong>Hold a deck</strong> to move, copy, share or delete it']) }),
+    X('decklist', { k:'deckadd', need:'deck', go:openDeck, sel:['#dockAddCards', '#dkAddQ'],
+      t: NL ? 'Kaarten toevoegen' : 'Adding cards',
+      b: NL ? L(['Typ een naam, bijv. <em>Sol Ring</em>, en tik <strong>+</strong>', 'Kaarten die niet mogen (kleur, format) laat de app niet toe', 'Met de trechter zoek je ook op type, mana en tekst'])
+            : L(['Type a name, e.g. <em>Sol Ring</em>, and tap <strong>+</strong>', 'Cards that don\u2019t fit (colour, format) are kept out', 'The funnel also searches by type, mana and text']) }),
+    X('deckadd', { k:'deckfind', need:'deck', go:openDeck, sel:['#dockSearchBtn'],
+      t: NL ? 'Zoeken en taggen in je deck' : 'Find and tag in your deck',
+      b: NL ? L(['<strong>Zoek in deck</strong>: vind snel een kaart, bijv. alle removal', '<strong>Tags</strong>: groepeer kaarten op wat ze doen (ramp, draw …)', 'Houd een kaart vast om meerdere te kiezen'])
+            : L(['<strong>Find in deck</strong>: find a card fast, e.g. all removal', '<strong>Tags</strong>: group cards by what they do (ramp, draw …)', 'Hold a card to select several']) }),
+    X('deckfind', { k:'deckcount', need:'deck', go:openDeck, sel:['#capDeckCount'],
+      t: NL ? 'Teller en legaliteit' : 'Count and legality',
+      b: NL ? L(['Bovenin: hoeveel kaarten je hebt, bijv. <strong>91/100</strong>', 'Een kaart die niet mag, krijgt een <strong>rode rand</strong>; tik hem voor de reden', 'Het <strong>bracket</strong> schat hoe sterk je deck is'])
+            : L(['At the top: how many cards you have, e.g. <strong>91/100</strong>', 'A card that isn\u2019t allowed gets a <strong>red rim</strong>; tap it for the reason', 'The <strong>bracket</strong> estimates how strong your deck is']) }),
+    X('deckcount', { k:'deckmenu', need:'deck', go:openDeck, sel:['#menuBtn'],
+      t: NL ? 'Het deckmenu ⋯' : 'The deck menu ⋯',
+      b: NL ? L(['<strong>Importeren / exporteren</strong>: naar Moxfield, Archidekt of tekst', '<strong>Delen</strong>: een link die ook werkt zonder app', '<strong>Bulk bewerken</strong>, ongedaan maken en de geschiedenis van je deck'])
+            : L(['<strong>Import / export</strong>: to Moxfield, Archidekt or text', '<strong>Share</strong>: a link that works without the app too', '<strong>Bulk edit</strong>, undo and your deck\u2019s history']) }),
+    X('deckmenu', { k:'deckstats', need:'deck', go:openDeck, sel:['.b-tab[data-btab="stats"]'],
+      t: NL ? 'Stats en Decklog' : 'Stats and Deck Log',
+      b: NL ? L(['<strong>Stats</strong>: manacurve, kleuren en de kans op je kaarten', '<strong>Decklog</strong>: houd potjes bij en zie je zwakste kaarten', 'Potjes uit de life counter komen hier vanzelf in'])
+            : L(['<strong>Stats</strong>: mana curve, colours and the odds of drawing your cards', '<strong>Deck Log</strong>: log games and see your weakest cards', 'Games from the life counter land here by themselves']) }),
+    X('collection', { k:'coladd', go:()=>switchPage('collection'), sel:['#colFab'],
+      t: NL ? 'Kaarten in je collectie' : 'Cards in your collection',
+      b: NL ? L(['Tik <strong>+</strong> → Kaart toevoegen, of <strong>Importeren</strong> voor een hele lijst', '<strong>Bouwen uit collectie</strong>: welke decks kun je al bijna maken?', 'In je decks zie je met een <strong>vinkje</strong> wat je al hebt'])
+            : L(['Tap <strong>+</strong> → Add card, or <strong>Import</strong> for a whole list', '<strong>Build from collection</strong>: which decks can you almost make?', 'In your decks a <strong>tick</strong> shows what you own']) }),
+    X('coladd', { k:'coltrade', go:()=>switchPage('collection'), sel:['#tradeBtn', '#colSearchQ'],
+      t: NL ? 'Zoeken en ruilen' : 'Search and trade',
+      b: NL ? L(['Zoek in je collectie op naam, of met <strong>▾</strong> op kleur, set en prijs', '<strong>Ruilen</strong>: zet kaarten tegen elkaar af en zie of de ruil eerlijk is'])
+            : L(['Search your collection by name, or with <strong>▾</strong> by colour, set and price', '<strong>Trade</strong>: weigh cards against each other and see if a trade is fair']) }),
+    X('search', { k:'searchex', go:()=>switchPage('search'), sel:['#searchName'],
+      t: NL ? 'Zoeken: voorbeelden' : 'Searching: examples',
+      b: NL ? L(['Typ een stuk naam, bijv. <em>bolt</em> → Lightning Bolt', 'Trechter → <em>Type: creature, Kleur: groen, Mana ≤ 3</em>', 'Of op wat een kaart doet: <em>removal</em>, <em>ramp</em>, <em>card draw</em>'])
+            : L(['Type part of a name, e.g. <em>bolt</em> → Lightning Bolt', 'Funnel → <em>Type: creature, Colour: green, Mana ≤ 3</em>', 'Or by what a card does: <em>removal</em>, <em>ramp</em>, <em>card draw</em>']) }),
+    X('searchex', { k:'searchspoil', go:()=>switchPage('search'), sel:['#spoilersBtn', '#srSortBtn'],
+      t: NL ? 'Spoilers en sorteren' : 'Spoilers and sorting',
+      b: NL ? L(['<strong>🔮 Spoilers</strong>: de nieuwste kaarten uit sets die nog komen', 'Sorteer op naam, mana, prijs of populariteit', 'Tik een kaart voor details en <strong>+</strong> om hem in een deck te zetten'])
+            : L(['<strong>🔮 Spoilers</strong>: the newest cards from sets still to come', 'Sort by name, mana, price or popularity', 'Tap a card for details and <strong>+</strong> to put it in a deck']) }),
+    X('inspiration', { k:'inspme', go:()=>switchPage('browse'), sel:['#guideBtn'],
+      t: NL ? 'Inspireer mij' : 'Inspire me',
+      b: NL ? L(['Een paar vragen over hoe je graag speelt, bijv. <em>aanvallen</em> of <em>combo\u2019s</em>', 'Je krijgt commanders die daarbij passen', 'Tik er een en bouw meteen een deck'])
+            : L(['A few questions about how you like to play, e.g. <em>attacking</em> or <em>combos</em>', 'You get commanders that suit you', 'Tap one and start a deck right away']) }),
+    X('extras', { k:'extrules', go:()=>{ state.xtSub = null; switchPage('settings'); }, sel:['#fmtRulesRow', '#banListsRow'],
+      t: NL ? 'Regels en banlijsten' : 'Rules and ban lists',
+      b: NL ? L(['<strong>Formatregels</strong>: wat mag in elk format', '<strong>Banlijsten</strong>: altijd actueel', 'Verandert er iets, dan zie je een melding met <strong>Nieuw</strong>'])
+            : L(['<strong>Format rules</strong>: what each format allows', '<strong>Ban lists</strong>: always up to date', 'When something changes you get a <strong>New</strong> notice']) }),
+    X('extrules', { k:'extpkg', go:()=>{ state.xtSub = null; switchPage('settings'); }, sel:['#pkgRow'],
+      t: NL ? 'Pakketten' : 'Packages',
+      b: NL ? L(['Kant-en-klare groepen kaarten, bijv. <em>ramp</em> of <em>removal</em> in jouw kleuren', 'Voeg een heel pakket in één keer aan een deck toe'])
+            : L(['Ready-made groups of cards, e.g. <em>ramp</em> or <em>removal</em> in your colours', 'Add a whole package to a deck in one go']) }),
+    X('sync', { k:'backup', go:()=>{ state.xtSub = 'prefs'; if(state.screen === 'settings') render(); else switchPage('settings'); }, sel:['#backupRow'],
+      t: NL ? 'Back-up' : 'Backup',
+      b: NL ? L(['Bewaar al je decks en je collectie in één bestand', 'Zet het terug op een nieuwe telefoon', 'Tip: maak af en toe een back-up'])
+            : L(['Keep all your decks and your collection in one file', 'Restore it on a new phone', 'Tip: make a backup now and then']) }),
+    X('backup', { k:'prefs', go:()=>{ state.xtSub = 'prefs'; if(state.screen === 'settings') render(); else switchPage('settings'); }, sel:['#guildRow', '#notifRow'],
+      t: NL ? 'Jouw voorkeuren' : 'Your preferences',
+      b: NL ? L(['<strong>Kleurschema</strong>: kies je guild, de hele app kleurt mee', '<strong>Meldingen</strong>: spoilers, nieuws en bans', '<strong>Taal</strong>: Nederlands of Engels'])
+            : L(['<strong>Colour scheme</strong>: pick your guild, the whole app follows', '<strong>Notifications</strong>: spoilers, news and bans', '<strong>Language</strong>: Dutch or English']) })
+  ];
+  const list = [].concat(base);
+  if(LONG) more.forEach(m=>{ const at = list.findIndex(x=>x.k === m.after); list.splice(at < 0 ? list.length : at + 1, 0, m.st); });
+  return list.filter(st=>st.need !== 'deck' || d0());
 }
 /* 1.50: the tour bubble sits beside its feature -- above it when there is
    room, else below -- and a gold arrow runs from the bubble to a pulsing
@@ -11767,13 +11853,48 @@ function placeTourBubble(){
 window.addEventListener('resize', ()=>{ try{ placeTourBubble(); }catch(e){} });
 function startAppTour(){
   state._tourI = 0;
+  state._tourChosen = false;
   // A brand-new user has never chosen a language — the tour opens with that
   // question, and the whole app (tour included) follows the answer. Anyone
   // who already picked one (or replays from Extras) goes straight in.
   let hasLang = null;
   try{ hasLang = localStorage.getItem(LS_PREFIX+'lang'); }catch(e){}
   if(!hasLang){ showTourLangChoice(); return; }
-  showTourStep();
+  showTourModeChoice();
+}
+/* 3.37: how much guide: none, the short walk, or the extended one */
+function showTourModeChoice(){
+  document.getElementById('tourScrim')?.remove();
+  const nl = appLang() === 'nl';
+  const el = document.createElement('div');
+  el.className = 'deckpick-scrim'; el.id = 'tourScrim';
+  const opt = (k, title, sub, main)=>`<button class="${main ? 'primary-btn' : 'ghost-btn'}" data-tourmode="${k}" style="width:100%;padding:9px 10px;font-size:13.5px;text-align:left;display:flex;flex-direction:column;align-items:flex-start;gap:1px;"><b>${title}</b><small style="font-size:11.5px;opacity:.85;font-weight:400;">${sub}</small></button>`;
+  el.innerHTML = `<div class="deckpick" style="border-radius:14px;margin:0 12px;max-width:330px;padding:10px 12px 12px;box-shadow:0 10px 30px rgba(0,0,0,0.6);">
+    <h4 style="font-size:12.5px;margin:0 0 2px;">${nl ? 'Rondleiding' : 'Guide'}</h4>
+    <p style="font-size:12px;line-height:1.45;color:var(--ink-text);margin:4px 0;">${nl ? 'Hoeveel uitleg wil je? Je kunt hem later opnieuw starten in Extras.' : 'How much explanation would you like? You can start it again later in Extras.'}</p>
+    <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px;">
+      ${opt('short', nl ? 'Korte rondleiding' : 'Short guide', nl ? 'De belangrijkste dingen, ±2 minuten' : 'The main things, about 2 minutes', true)}
+      ${opt('long', nl ? 'Uitgebreide rondleiding' : 'Extended guide', nl ? 'Bijna alles, met voorbeelden, ±6 minuten' : 'Nearly everything, with examples, about 6 minutes', false)}
+      ${opt('none', nl ? 'Geen rondleiding' : 'No guide', nl ? 'Ik zoek het zelf uit' : 'I\u2019ll find my own way', false)}
+    </div>
+  </div>`;
+  document.body.appendChild(el);
+  el.style.background = 'transparent';
+  el.style.alignItems = 'flex-start';
+  el.style.paddingTop = 'calc(64px + env(safe-area-inset-top))';
+  el.querySelectorAll('[data-tourmode]').forEach(b=>b.addEventListener('click', ()=>{
+    const k = b.dataset.tourmode;
+    try{ localStorage.setItem(LS_PREFIX + 'guideMode', k); }catch(e){}
+    state._tourChosen = true;
+    if(k === 'none'){
+      // no guides anywhere: the app tour, the first-deck walk and the life counter's
+      try{ ['firstDeckTips', 'admiralTips'].forEach(x=>localStorage.setItem(LS_PREFIX + x, '1')); lcTourMark(['basic', 'proA', 'proB', 'proC']); }catch(e){}
+      state._asNew = false;
+      endAppTour(false);
+      return;
+    }
+    showTourStep();
+  }));
 }
 function showTourLangChoice(){
   document.getElementById('tourScrim')?.remove();
@@ -11803,7 +11924,7 @@ function showTourLangChoice(){
       if(code === 'en'){ disableI18n(); render(); }
       else { render(); enableI18n(); try{ translateTree(document.body); }catch(err){} }
     }catch(e){}
-    showTourStep();
+    showTourModeChoice();   // 3.37
   }));
 }
 function endAppTour(finished){
@@ -16448,6 +16569,19 @@ function deckTourSteps(){
       pts: [T('<b>Stats</b>: manacurve en kansen', '<b>Stats</b>: mana curve and odds')] },
     { t: T('Decklog', 'Deck Log'), ring: ()=>[tgt('.b-tab[data-btab="primer"]')()], fx: tap('.b-tab[data-btab="primer"]'),
       pts: [T('<b>Decklog</b>: houd je potjes bij', '<b>Deck Log</b>: keep track of your games')] }
+  );
+  // 3.37: the extended guide shows the rest of the deck page too, with examples
+  if(o.first && tourMode() === 'long') out.splice(2, 0,
+    { t: T('Zoeken en taggen', 'Find and tag'), ring: ()=>[tgt(['#dockSearchBtn'])(), tgt(['#dockTags'])()].filter(Boolean), fx: tap('#dockSearchBtn'),
+      pts: [T('<b>Zoek in deck</b>: bijv. alle kaarten met <i>draw</i> in de tekst', '<b>Find in deck</b>: e.g. every card with <i>draw</i> in its text'), T('<b>Tags</b>: groepeer kaarten op wat ze doen, zoals ramp of removal', '<b>Tags</b>: group cards by what they do, like ramp or removal')] },
+    { t: T('Teller en legaliteit', 'Count and legality'), ring: ()=>[tgt(CNT)()], fx: tap(CNT),
+      pts: [T('Bovenin zie je hoeveel kaarten je hebt, bijv. <b>91/100</b>', 'At the top you see how many cards you have, e.g. <b>91/100</b>'), T('Een kaart die niet mag, krijgt een <b>rode rand</b>', 'A card that isn\u2019t allowed gets a <b>red rim</b>')] },
+    { t: T('Bracket en prijs', 'Bracket and price'), ring: ()=>[tgt(['#dlBracket'])(), tgt(['#capNoteBtn'])()].filter(Boolean),
+      pts: [T('<b>Bracket</b>: hoe sterk je deck is, van 1 (casual) tot 5', '<b>Bracket</b>: how strong your deck is, from 1 (casual) to 5'), T('<b>Prijs</b>: tik erop voor Budget en goedkopere kaarten', '<b>Price</b>: tap it for Budget and cheaper cards')] },
+    { t: T('Het deckmenu ⋯', 'The deck menu ⋯'), ring: ()=>[tgt(['#menuBtn'])()], fx: tap('#menuBtn'),
+      pts: [T('<b>Importeren en exporteren</b>, bijv. naar Moxfield', '<b>Import and export</b>, e.g. to Moxfield'), T('<b>Delen</b>, <b>bulk bewerken</b> en de <b>geschiedenis</b>', '<b>Share</b>, <b>bulk edit</b> and the <b>history</b>')] },
+    { t: T('Maybeboard', 'Maybeboard'), go: see(CARD), ring: ()=>[tgt(CARD)()],
+      pts: [T('Twijfel je over een kaart? Tik hem → <b>Naar maybeboard</b>', 'Unsure about a card? Tap it → <b>To maybeboard</b>'), T('Hij telt dan niet mee, maar je bent hem niet kwijt', 'It no longer counts, but you keep it at hand')] }
   );
   if(o.adm) out.push(
     { t: 'Admiral', go: see(['.leader-wrap']), ring: ()=>[tgt('.leader-wrap')()],
@@ -45189,7 +45323,7 @@ function proPopTimer(){
 function proPopStep(d){
   const L = state.life, pp = L._pp;
   if(!pp) return;
-  if(pp.inf) d = -d;   // 3.0: poison is a counter -- the + adds one
+  if(pp.inf || (pp.cmd && pp.src >= 0 && !pp.all)) d = -d;   // 3.0: poison is a counter -- the + adds one; 3.37: commander damage too
   pp.t = Date.now(); proPopTimer();
   const ps = ensureLifePlayers(), t = ps[pp.idx];
   if(!t) return;
@@ -45950,11 +46084,35 @@ function proGamesPack(live, tombs){
   const t = tombs.filter(x=>!ids.has(x.id)).sort((a, b)=>(b.t || 0) - (a.t || 0)).slice(0, 200);
   return live.slice().sort((x, y)=>(y.t || 0) - (x.t || 0)).slice(0, 100).concat(t);
 }
-function proGamesSave(a){ try{ localStorage.setItem(LS_PREFIX + LIFE_GAMES_KEY, JSON.stringify(proGamesPack(a, proGamesRaw().filter(x=>x.del)))); }catch(e){} }
+/* 3.37: a full phone storage made the save fail without a word -- and the
+   game report then said "no longer saved". Now: the newest games are kept
+   in memory too, and when room runs out the older games give up their
+   heavy parts (life graph, deck lists) before anything is lost. */
+const _proRecMem = new Map();
+let _proFullWarned = false;
+function proGamesWrite(packed){
+  const key = LS_PREFIX + LIFE_GAMES_KEY;
+  const lite = (g, keepAll)=>{ if(g.del || keepAll) return g; const o = Object.assign({}, g); delete o.snaps; delete o.lines; o.players = (g.players || []).map(p=>{ const q = Object.assign({}, p); delete q.cards; return q; }); return o; };
+  const steps = [
+    (a)=>a,
+    (a)=>{ const live = a.filter(g=>!g.del), tomb = a.filter(g=>g.del).slice(0, 50); return live.map((g, i)=>lite(g, i < 20)).concat(tomb); },
+    (a)=>{ const live = a.filter(g=>!g.del).slice(0, 60), tomb = a.filter(g=>g.del).slice(0, 20); return live.map((g, i)=>lite(g, i < 3)).concat(tomb); }
+  ];
+  for(const f of steps){
+    try{ localStorage.setItem(key, JSON.stringify(f(packed))); return true; }catch(e){}
+  }
+  return false;
+}
+function proGamesSave(a){
+  const ok = proGamesWrite(proGamesPack(a, proGamesRaw().filter(x=>x.del)));
+  if(!ok && !_proFullWarned){ _proFullWarned = true; toast(proNL() ? '\u26A0 Opslag vol: dit potje staat alleen tijdelijk klaar. Maak ruimte (back-up, oude potjes weg).' : '\u26A0 Storage full: this game is only kept for now. Make room (backup, remove old games).', 6000); }
+  return ok;
+}
 function proGameDel(id){
   const raw = proGamesRaw().filter(g=>g.id !== id);
   raw.push({ id, del: 1, t: Date.now() });
-  try{ localStorage.setItem(LS_PREFIX + LIFE_GAMES_KEY, JSON.stringify(proGamesPack(raw.filter(x=>!x.del && Array.isArray(x.players)), raw.filter(x=>x.del)))); }catch(e){}
+  _proRecMem.delete(id);
+  proGamesWrite(proGamesPack(raw.filter(x=>!x.del && Array.isArray(x.players)), raw.filter(x=>x.del)));
 }
 function proGamesMerge(a, b){
   const at = (g)=>g.del ? (g.t || 0) : (g.upd || g.t || 0);
@@ -45963,8 +46121,8 @@ function proGamesMerge(a, b){
   const all = [...m.values()];
   return proGamesPack(all.filter(g=>!g.del), all.filter(g=>g.del));
 }
-function proGameGet(id){ return proGamesAll().find(g=>g.id === id) || null; }
-function proGamePut(rec){ rec.upd = Date.now(); const a = proGamesAll().filter(g=>g.id !== rec.id); a.unshift(rec); a.sort((x, y)=>(y.t || 0) - (x.t || 0)); proGamesSave(a); }
+function proGameGet(id){ return proGamesAll().find(g=>g.id === id) || _proRecMem.get(id) || null; }
+function proGamePut(rec){ rec.upd = Date.now(); _proRecMem.set(rec.id, rec); const a = proGamesAll().filter(g=>g.id !== rec.id); a.unshift(rec); a.sort((x, y)=>(y.t || 0) - (x.t || 0)); proGamesSave(a); }
 function proPendAll(){ try{ const a = JSON.parse(localStorage.getItem(LS_PREFIX + LIFE_PEND_KEY) || '[]'); return Array.isArray(a) ? a : []; }catch(e){ return []; } }
 function proPendSet(a){ try{ localStorage.setItem(LS_PREFIX + LIFE_PEND_KEY, JSON.stringify(a.slice(0, 20))); }catch(e){} }
 function proBuildRecord(w){
