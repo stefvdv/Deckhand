@@ -15,11 +15,13 @@ import { kvStore } from './store.js';
 import { sendMail } from './mail.js';
 import { onDeckApi, onDeckPage } from './decks.js';
 import { onGameApi, onGamePage, onDeckImport } from './games.js';   // 2.89: shared games, deck import
-import { onFormat } from './format.js';   // 3.28: the maker edits Admiral's format live
+import { onFormat } from './format.js';
+import { onBrackets } from './brackets.js';
+import { onProfileApi } from './profiles.js';   // 3.38: profiles shared between friends   // 3.38: the maker sets the bracket limits live   // 3.28: the maker edits Admiral's format live
 import { onSeen, onStats } from './maker.js';      // 2.87: user count for the maker   // 2.83: short deck links
 
 const DATA_FILES = new Set(['oracle-slim.jsonl.gz', 'rulings-slim.jsonl.gz', 'bulk-meta.json', 'tags-slim.jsonl.gz', 'tags-index.json',
-  'combos-slim.jsonl.gz', 'prices-slim.tsv.gz', 'prices-meta.json', 'arthash.tsv.gz', 'arthash-meta.json', 'meta.json', 'edhrec-slim.json.gz', 'edhrec-meta.json']);
+  'combos-slim.jsonl.gz', 'prices-slim.tsv.gz', 'prices-meta.json', 'arthash.tsv.gz', 'arthash-meta.json', 'meta.json', 'edhrec-slim.json.gz', 'edhrec-meta.json', 'brackets-watch.json']);
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,POST,DELETE,OPTIONS', 'access-control-allow-headers': 'content-type' };
 const json = (o, status = 200, extra)=>Response.json(o, { status, headers: Object.assign({}, CORS, { 'cache-control': 'no-store' }, extra || {}) });
 const sha = async (s)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))).map(b=>b.toString(16).padStart(2, '0')).join('');
@@ -157,6 +159,8 @@ export default {
       }
       if(path === '/api/stats') return onStats(req, env, json);
       if(path === '/api/format') return onFormat(req, env, json);
+      if(path === '/api/brackets') return onBrackets(req, env, json);
+      if(path === '/api/profile') return onProfileApi(req, env, json, underLimit);
       if(path === '/api/deck' || path.startsWith('/api/deck/')) return onDeckApi(req, env, path, json, underLimit);
       if(path.startsWith('/d/') && (req.method === 'GET' || req.method === 'HEAD')) return onDeckPage(req, env, path, site(env, req));
       if(path === '/api/game') return onGameApi(req, env, json, underLimit);

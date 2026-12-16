@@ -1,0 +1,36 @@
+# Deckhand — weekly look at the Commander bracket pages of Wizards of the Coast.
+#
+# Writes brackets-watch.json to the "data" branch (see scripts/data-branch.sh).
+# When the bracket texts or the list of bracket articles change, the maker
+# panel in the app says so; the limits themselves are set there, live.
+#
+# Start by hand: Actions -> Bracket watch -> Run workflow.
+name: Bracket watch
+
+on:
+  schedule:
+    - cron: '17 5 * * 3'      # Wednesdays 05:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bulk-data
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Get the current data files
+        run: bash scripts/data-branch.sh pull
+      - name: Look at the bracket pages
+        run: node scripts/watch-brackets.mjs data/brackets-watch.json
+      - name: Publish
+        run: bash scripts/data-branch.sh push "Bracket watch"
