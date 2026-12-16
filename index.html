@@ -5205,6 +5205,17 @@ html.tag-typing:not(.desk) body > .overlay{bottom:0 !important;}
 .pgm-nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .pgm-th{font-size:11px;color:var(--sub-text);text-transform:uppercase;letter-spacing:.04em;}
 .pgm-r.me .pgm-nm{color:var(--brass);font-weight:700;}
+.pgm-r.pgm-vs{grid-template-columns:minmax(0,1fr) 50px 34px 34px 38px;cursor:pointer;}
+.pgm-r.pgm-vs.pgm-th{cursor:default;}
+.pgm-r.pgm-vs span:nth-child(2){text-align:right;}
+.pgm-r.pgm-vs.up span:nth-child(3), .pgm-r.pgm-vs.down span:nth-child(4){color:var(--brass);font-weight:700;}
+#sharedPage .sh-hint{margin:0 0 4px;}
+#sharedPage .pgm-box{margin:6px 0;}
+.sh-solo{margin-top:4px;}
+.nd-pub{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 2px 12px;cursor:pointer;color:var(--ink-text);}
+.nd-pub > span:first-child{display:flex;align-items:center;gap:10px;min-width:0;}
+.nd-pub > span:first-child > span:last-child{display:flex;flex-direction:column;font-size:14px;font-weight:600;}
+.nd-pub small{font-size:12px;font-weight:400;color:var(--sub-text);}
 .pev-h{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-text);opacity:.8;margin:2px 0 0;}
 .pev-list{display:flex;flex-direction:column;gap:4px;}
 .pev{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:transparent;border:1px solid var(--line);border-radius:10px;padding:7px 9px;color:var(--ink-text);font-size:13px;cursor:pointer;}
@@ -10829,17 +10840,21 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '3.41';
+const APP_VERSION = '3.42';
 const CHANGELOG_NOTES = {
   en: [
-    "Games with friends: head to head",
-    "Playgroups: a ranking of wins",
-    "Link a player name to a friend"
+    "Shared with me is now a folder",
+    "See friends' decks in their folders",
+    "Put a whole folder on your profile",
+    "New deck: On my profile switch",
+    "Head to head with every friend"
   ],
   nl: [
-    "Potjes met vrienden: onderlinge stand",
-    "Speelgroepen: ranglijst van winsten",
-    "Koppel een spelersnaam aan een vriend"
+    "Gedeeld met mij is nu een map",
+    "Decks van vrienden in hun mappen",
+    "Hele map op je profiel zetten",
+    "Nieuw deck: schakelaar profiel",
+    "Onderlinge stand met elke vriend"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -10849,6 +10864,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-16';
 const CHANGELOG_HISTORY = [
+  { v: '3.41', d: '2026-12-16',
+    en: ["Games with friends: head to head", "Playgroups: a ranking of wins", "Link a player name to a friend"],
+    nl: ["Potjes met vrienden: onderlinge stand", "Speelgroepen: ranglijst van winsten", "Koppel een spelersnaam aan een vriend"] },
   { v: '3.40', d: '2026-12-16',
     en: ["Playgroups: share decks with a group", "Invite to a playgroup by link", "Group players get their own folder", "Errors reach the maker by themselves"],
     nl: ["Speelgroepen: decks delen met groep", "Uitnodigen voor speelgroep via link", "Groepsspelers krijgen eigen mapje", "Fouten komen vanzelf bij de maker"] },
@@ -12395,7 +12413,7 @@ function folderIconSvg(name, px, naval){
 function loadFolders(){
   try{ return JSON.parse(localStorage.getItem(LS_PREFIX+'folders')||'[]'); }catch(e){ return []; }
 }
-function saveFolders(){ try{ localStorage.setItem(LS_PREFIX+'folders', JSON.stringify(state.folders||[])); }catch(e){ warnStorageOnce(); } }
+function saveFolders(){ try{ localStorage.setItem(LS_PREFIX+'folders', JSON.stringify(state.folders||[])); }catch(e){ warnStorageOnce(); } try{ if(profKey(false)) profPublishSoon(); }catch(e){} }
 function createFolder(name, parentId, icon){
   const f = { id: 'fld_'+Date.now().toString(36)+Math.random().toString(36).slice(2,6), name: name||'New Folder', parentId: parentId||null, format: 'commander', icon: icon || FOLDER_ICONS[(state.folders||[]).length % FOLDER_ICONS.length] };
   state.folders = (state.folders||[]).concat(f);
@@ -12749,7 +12767,7 @@ async function openDeckVersions(id){
 }
 async function persistDeck(d){
   try{ syncTouchDeck(d && d.id, false); }catch(e){}
-  try{ if(d && d.pub) profPublishSoon(); }catch(e){}   // 3.38: friends see the new version
+  try{ if(d && profKey(false) && (deckIsPublic(d) || d.pub === false || _profSentHas(d.id))) profPublishSoon(); }catch(e){}   // 3.38: friends see the new version (3.42: also when it left a public folder)
   const clean = {}; Object.keys(d).forEach(k=>{ if(k!=='_saveStatus') clean[k]=d[k]; });
   const payload = JSON.stringify(slimDeckForSave(clean));
   try{ undoTrack(d, payload); }catch(e){}   // 2.63
@@ -14689,7 +14707,8 @@ function navHtml(){
   const titles = { home: 'NEWS', decks:'MY DECKS', search:'SEARCH', browse:'INSPIRATION', inspiration:'INSPIRATION', settings:'EXTRAS', spoilers:'SPOILERS', trade:'TRADE', draft:'DRAFT', collection:'MY COLLECTION' };
   let title = titles[state.screen] || 'ADMIRAL';
   if(state.screen === 'settings' && state.xtSub === 'prefs') title = 'SETTINGS';   // 1.79
-  if(state.screen === 'decks' && state.folderNav){
+  if(state.screen === 'decks' && state.folderNav === SHARED_NAV) title = sharedTitle();   // 3.42
+  else if(state.screen === 'decks' && state.folderNav){
     const _p = isFmtFolder(state.folderNav) ? [{name: fmtFolderName(fmtOfFolder(state.folderNav))}] : folderPath(state.folderNav);
     if(_p.length) title = _p[_p.length - 1].name;
   }
@@ -15925,6 +15944,7 @@ function countFolderDecks(folderId){
   return total;
 }
 function homeHtml(){
+  if(state.folderNav === SHARED_NAV) return sharedPageHtml();   // 3.42
   const q = (state.deckFilter||'').trim().toLowerCase();
   const searching = !!q;
   // When searching, flatten across all folders; otherwise show current folder.
@@ -15940,7 +15960,8 @@ function homeHtml(){
                    : nav ? decksInFolder(nav).filter(d=>!d.fav && !d.collected)
                          : [];                 // root: unfiled decks live in their format folders
   const fmtFolders = (searching || nav) ? [] : FMT_ORDER.concat(['vintage']).filter(f=>fmtFolderDecks(f).length || childFolders(fmtFolderId(f)).length);   // an old Vintage deck keeps its folder
-  const fmtTiles = fmtFolders.map(fmtFolderTileHtml).join('') + ((searching || nav) ? '' : sharedFolderTileHtml());   // 3.38
+  const fmtTiles = fmtFolders.map(fmtFolderTileHtml).join('');
+  const shTile = (searching || nav) ? '' : sharedFolderTileHtml();   // 3.38 (3.42: always there)
   // ♥ Collected: decks saved from other players' shared pages — shown on the
   // top level as their own shelf (they can be organised into folders too).
   const collected = (searching || nav) ? [] : state.decksIndex.filter(d=>d.collected && (d.folderId||null)===null);
@@ -15963,11 +15984,11 @@ function homeHtml(){
          ${shownFolders.length ? `<div class="section-label">Folders</div><div class="deck-grid">${folderTiles}</div>` : ''}
          ${shownDecks.length ? `${(favs.length||shownFolders.length)?`<div class="section-label">${searching?'Results':'Decks'}</div>`:''}<div class="deck-grid">${deckTiles}</div>` : ''}
          ${collected.length ? `<div class="section-label">♥ Collected</div><div class="deck-grid">${collected.map(deckTileHtml).join('')}</div>` : ''}
-         ${fmtTiles ? `<div class="section-label">Formats</div><div class="deck-grid">${fmtTiles}</div>` : ''}
+         ${(fmtTiles || shTile) ? `<div class="section-label">Formats</div><div class="deck-grid">${fmtTiles}${shTile}</div>` : ''}
          ${(!favTiles&&!folderTiles&&!deckTiles&&nav)?`<div class="empty-note">${fmtNav ? `No ${fmtLabelOf(fmtNav)} decks yet.` : 'This folder is empty.'}</div>`:''}
        ` :
        searching ? `<div class="empty-note">No decks match “${escapeHtml(state.deckFilter)}”.</div>` :
-       `<div class="empty-home"><div class="seal lg">${formatSealSvg(fmtAncestorOf(state.folderNav) === 'admiral')}</div><p>No decks yet. Start a new deck, pick its format and add your cards.</p><button id="newDeckBtn2">New Deck</button></div>` }
+       `<div class="empty-home"><div class="seal lg">${formatSealSvg(fmtAncestorOf(state.folderNav) === 'admiral')}</div><p>No decks yet. Start a new deck, pick its format and add your cards.</p><button id="newDeckBtn2">New Deck</button></div>${shTile ? `<div class="deck-grid sh-solo">${shTile}</div>` : ''}` }
   </main>`;
   return folderView('decks') === 'list' ? _html.replace(/class="deck-grid"/g, 'class="deck-grid as-list"') : _html;
 }
@@ -16034,6 +16055,7 @@ async function sweepDeckPrices(){
   }
 }
 function wireHome(){
+  if(state.folderNav === SHARED_NAV){ wireSharedPage(); return; }   // 3.42
   sweepDeckPrices();
   setTimeout(()=>{ if(state.screen === 'decks') saltFillDecks(); }, 2500);
   wireDecksNotice();
@@ -16175,15 +16197,15 @@ function openDeckTileMenu(id, anchorEl){
     {label:mIco('image') + (appLang() === 'nl' ? 'Deckplaatje…' : 'Cover art…'), fn:()=>openCoverPicker(d)},
     {label:mIco('copy') + trS('Duplicate deck'), fn:()=>{ duplicateDeck(d); }},
     {label:mIco('share') + trS('Share deck'), fn:()=>shareDeck(d)},
-    {label:mIco('people') + (appLang() === 'nl' ? 'Op mijn profiel' : 'On my profile'), sw:true, on:!!d.pub, fn:(on)=>profSetPublic(d, on)},
-    ...(d.pub && profPid() ? [{label:mIco('chat') + (appLang() === 'nl' ? 'Likes en reacties' : 'Likes and comments'), fn:()=>openDeckSocial({ pid: profPid(), id: d.id, name: d.name, own: true })}] : []),
+    {label:mIco('people') + (appLang() === 'nl' ? 'Op mijn profiel' : 'On my profile'), sw:true, on:deckIsPublic(d), fn:(on)=>profSetPublic(d, on)},
+    ...(deckIsPublic(d) && profPid() ? [{label:mIco('chat') + (appLang() === 'nl' ? 'Likes en reacties' : 'Likes and comments'), fn:()=>openDeckSocial({ pid: profPid(), id: d.id, name: d.name, own: true })}] : []),
     {label:mIco('trash') + trS('Delete deck'), danger:true, fn:()=>{ state.activeDeckId=d.id; openModal('delete'); }}
   ]);
 }
 /* 1.82: an automatic format folder keeps its rules, but its name and icon
    are yours to choose; it also takes subfolders and shows its format rules */
 function fmtFolderPrefs(){ try{ return JSON.parse(localStorage.getItem(LS_PREFIX + 'fmtFolderPrefs') || '{}') || {}; }catch(e){ return {}; } }
-function saveFmtFolderPrefs(o){ try{ localStorage.setItem(LS_PREFIX + 'fmtFolderPrefs', JSON.stringify(o)); }catch(e){} }
+function saveFmtFolderPrefs(o){ try{ localStorage.setItem(LS_PREFIX + 'fmtFolderPrefs', JSON.stringify(o)); }catch(e){} try{ if(profKey(false)) profPublishSoon(); }catch(e){} }
 function fmtFolderName(fmt){ const p = fmtFolderPrefs()[fmt]; return (p && p.name) || fmtLabelOf(fmt); }
 function openFmtFolderMenu(fmt, anchorEl){
   const nl = appLang() === 'nl';
@@ -16194,6 +16216,7 @@ function openFmtFolderMenu(fmt, anchorEl){
     {label: mIco('image') + (nl ? 'Icoon wijzigen' : 'Change icon'), fn:()=>openFolderIconPicker({ icon: cur.icon || '', _fmt: fmt }, (ic)=>put('icon', ic))},
     {label:mIco('folderPlus') + trS('New subfolder'), fn:()=>openNewFolderPrompt(fmtFolderId(fmt))},
     {label:mIco('library') + (nl ? 'Formatregels' : 'Format rules'), fn:()=>openFmtRulesSheet(fmt)},
+    {label:mIco('people') + (nl ? 'Op mijn profiel' : 'On my profile'), sw:true, on:folderPubOn(fmtFolderId(fmt)), fn:(on)=>profSetFolderPublic(fmtFolderId(fmt), on)},   // 3.42
     {label:mIco('settings') + (nl ? 'Map-instellingen' : 'Folder settings'), fn:()=>openFolderSettings('fmt', fmt)}   // 2.49
   ]);
 }
@@ -16269,6 +16292,7 @@ function openFolderMenu(id, anchorEl){
     {label:mIco('edit') + trS('Rename'), fn:()=>openInAppPrompt('Rename folder','Folder name',f.name,(v)=>{ if(v&&v.trim()){ f.name=v.trim(); saveFolders(); render(); } })},
     {label: mIco('image') + (appLang() === 'nl' ? 'Icoon wijzigen' : 'Change icon'), fn:()=>openFolderIconPicker(f)},
     {label:mIco('folderPlus') + trS('New subfolder'), fn:()=>openNewFolderPrompt(f.id)},
+    {label:mIco('people') + (appLang() === 'nl' ? 'Op mijn profiel' : 'On my profile'), sw:true, on:folderPubOn(f.id), fn:(on)=>profSetFolderPublic(f.id, on)},   // 3.42
     {label:mIco('settings') + (appLang() === 'nl' ? 'Map-instellingen' : 'Folder settings'), fn:()=>openFolderSettings('user', f.id)},   // 2.49
     {label:mIco('trash') + trS('Delete folder'), danger:true, fn:()=>{ openModal('deleteFolder', {folderId:f.id}); }}
   ]);
@@ -16675,7 +16699,7 @@ function createNewDeck(name, fmt, cmd, partner){
     tipAdm = (fmt || '') === 'admiral' && (state._asNew || !(state.decksIndex || []).some(x=>deckFormat(x) === 'admiral')) && !localStorage.getItem(LS_PREFIX + 'admiralTips');
   }catch(e){}
   // Born where you stand: creating a deck while inside a folder files it there.
-  const homeFolder = (state.screen === 'decks' && !isFmtFolder(state.folderNav)) ? (state.folderNav || null) : null;
+  const homeFolder = (state.screen === 'decks' && !isFmtFolder(state.folderNav) && state.folderNav !== SHARED_NAV) ? (state.folderNav || null) : null;
   const d = { id: uid(), name: name || 'Untitled deck', admiral: null, cards: [], maybeboard: [], tags: {}, primer: '', format: fmt || fmtAncestorOf(state.screen === 'decks' ? state.folderNav : null) || 'commander', folderId: homeFolder, createdAt: Date.now(), updatedAt: Date.now() };
   if(cmd){ d.admiral = cmd; logDeckChange(d, {type:'add', name:cmd.name, card:cmd}); }
   if(cmd && partner){ d.partner = partner; logDeckChange(d, {type:'add', name:partner.name, card:partner}); }
@@ -16683,6 +16707,7 @@ function createNewDeck(name, fmt, cmd, partner){
   persistDeck(d);
   openDeck(d.id);
   if(tipFirst || tipAdm) setTimeout(()=>{ try{ openFirstDeckTips(d, tipFirst, tipAdm); }catch(e){} }, 650);
+  return d;
 }
 /* 2.97, 3.27: someone's first deck -- and the first Admiral deck -- get a guided walk */
 function openFirstDeckTips(d, first, adm){
@@ -20296,7 +20321,7 @@ async function openShareQr(d, url, text){
   { const row = document.createElement('label'); row.className = 'sq-pub';
     row.style.cssText = 'display:flex;align-items:center;gap:10px;font-size:13.5px;color:var(--ink-text);padding:4px 2px;cursor:pointer;';
     row.style.justifyContent = 'space-between';
-    row.innerHTML = `<span style="display:flex;align-items:center;gap:8px;">${mIco('people')}<span>${T('Op mijn profiel', 'On my profile')}<br><small style="opacity:.75;">${T('Vrienden zien het bij Gedeeld met mij', 'Friends see it under Shared with me')}</small></span></span><span class="toggle-switch"><input type="checkbox" id="sqPub"${d.pub ? ' checked' : ''}><span class="track"></span><span class="knob"></span></span>`;
+    row.innerHTML = `<span style="display:flex;align-items:center;gap:8px;">${mIco('people')}<span>${T('Op mijn profiel', 'On my profile')}<br><small style="opacity:.75;">${T('Vrienden zien het bij Gedeeld met mij', 'Friends see it under Shared with me')}</small></span></span><span class="toggle-switch"><input type="checkbox" id="sqPub"${deckIsPublic(d) ? ' checked' : ''}><span class="track"></span><span class="knob"></span></span>`;
     const sh = m.querySelector('.bc-sheet'); sh.insertBefore(row, sh.firstElementChild ? sh.firstElementChild.nextSibling : null);
     row.querySelector('#sqPub').addEventListener('change', (ev)=>profSetPublic(d, ev.target.checked)); }
   brSheetOpen(m, 'shareQrSheet', ()=>{});
@@ -20464,10 +20489,11 @@ async function profRefreshFriends(){
   let was = null; try{ was = localStorage.getItem(LS_PREFIX + PROF_FRIENDS_LS); }catch(e){}
   if(txt !== was){
     try{ localStorage.setItem(LS_PREFIX + PROF_FRIENDS_LS, txt); }catch(e){}
-    try{ if(state.screen === 'decks' && !state.folderNav && !(state.deckFilter || '').trim()) render(); }catch(e){}
+    try{ if(state.screen === 'decks' && (!state.folderNav || state.folderNav === SHARED_NAV) && !(state.deckFilter || '').trim()) render(); }catch(e){}
   }
   return j.friends;
 }
+function _profSentHas(id){ try{ return !!(JSON.parse(localStorage.getItem(LS_PREFIX + PROF_SENT_LS) || '{}') || {})[id]; }catch(e){ return false; } }
 function profHash(t){ let h = 2166136261; for(let i = 0; i < t.length; i++){ h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(16) + t.length.toString(16); }
 let _profPubT = null, _profPubBusy = false;
 function profPublishSoon(ms){ if(!profKey(false)) return; clearTimeout(_profPubT); _profPubT = setTimeout(profPublish, ms == null ? 15000 : ms); }
@@ -20478,29 +20504,69 @@ async function profPublish(){
   try{
     let sent = {}; try{ sent = JSON.parse(localStorage.getItem(LS_PREFIX + PROF_SENT_LS) || '{}') || {}; }catch(e){}
     const decks = []; let snaps = 0, more = false;
-    for(const d of (state.decksIndex || []).filter(x=>x.pub)){
+    const fset = new Map();   // 3.42: the folders around the public decks, so friends see the same tree
+    const addChain = (id)=>{ let cur = id, g = 0; while(cur && !isFmtFolder(cur) && g++ < 50){ const f = (state.folders || []).find(x=>x.id === cur); if(!f || fset.has(f.id)) break; fset.set(f.id, f); cur = f.parentId || null; } };
+    for(const d of (state.decksIndex || []).filter(deckIsPublic)){
       let snap; try{ snap = await deckSharePayload(d); }catch(e){ continue; }
       const h = profHash(JSON.stringify(snap));
       const L = deckLeaders(d)[0], cv = deckCoverCard(d);
-      const e = { id: d.id, n: d.name || '', cmdr: L ? L.name : '', img: cv ? (cardImageMed(cv) || '') : '', fmt: deckFormat(d), ci: deckColorIdentity(d).join(''), h };
+      const e = { id: d.id, n: d.name || '', cmdr: L ? L.name : '', img: cv ? (cardImageMed(cv) || '') : '', fmt: deckFormat(d), ci: deckColorIdentity(d).join(''), h, f: d.folderId || '' };
+      if(d.folderId) addChain(d.folderId);
       // 3.39: only a change in its cards tells friends "changed" (not prices)
       e.ch = profHash(deckLeaders(d).map(c=>c.name).concat((d.cards || []).map(c=>(c.qty || 1) + ' ' + c.name)).sort().join('|'));
       if(sent[d.id] !== h){ if(snaps < 6){ e.snap = snap; snaps++; } else more = true; }
       decks.push(e);
     }
-    const j = await profCall({ action: 'publish', name: proMyName(), decks }, false);
+    const folders = [...fset.values()].map(f=>({ id: f.id, n: f.name || '', icon: typeof f.icon === 'string' && f.icon.length < 40000 ? f.icon : '', p: f.parentId || '' }));
+    const fp = fmtFolderPrefs(), fmts = {};
+    new Set(decks.map(e=>e.fmt).concat(folders.map(f=>isFmtFolder(f.p) ? fmtOfFolder(f.p) : ''))).forEach(k=>{ const p = k && fp[k]; if(p && (p.name || p.icon)) fmts[k] = { n: p.name || '', icon: p.icon || '' }; });
+    const j = await profCall({ action: 'publish', name: proMyName(), decks, folders, fmts }, false);
     if(j && j.ok){ profPidSave(j.pid); const ns = {}; (j.decks || []).forEach(x=>{ ns[x.id] = x.h; }); try{ localStorage.setItem(LS_PREFIX + PROF_SENT_LS, JSON.stringify(ns)); }catch(e){} if(more) profPublishSoon(3000); }
     else profPublishSoon(120000);
   }finally{ _profPubBusy = false; }
 }
+/* 3.42: a folder (or a format folder) can be on your profile too: every
+   deck in it -- and in its subfolders, also ones made later -- is public */
+function folderPubOn(id){
+  let cur = id, guard = 0;
+  while(cur && guard++ < 50){
+    if(isFmtFolder(cur)) return !!(fmtFolderPrefs()[fmtOfFolder(cur)] || {}).pub;
+    const f = (state.folders || []).find(x=>x.id === cur); if(!f) return false;
+    if(f.pub) return true;
+    cur = f.parentId || null;
+  }
+  return false;
+}
+function folderPubOwn(id){ if(isFmtFolder(id)) return !!(fmtFolderPrefs()[fmtOfFolder(id)] || {}).pub; const f = (state.folders || []).find(x=>x.id === id); return !!(f && f.pub); }
+function deckIsPublic(d){ return !!(d && !d.collected && (d.pub || folderPubOn(d.folderId || fmtFolderId(deckFormat(d))))); }
+async function profSetFolderPublic(id, on){
+  const nl = appLang() === 'nl';
+  if(!on && !folderPubOwn(id) && folderPubOn(id)){ toast(nl ? 'Een map hierboven staat op je profiel. Zet die uit om deze map weer privé te maken.' : 'A folder above this one is on your profile. Switch that off to make this folder private.', 4500); render(); return; }
+  if(on){ await profEnsureName(); const had = profKey(false); profKey(true); if(!had) setTimeout(profStartPolling, 2000); }
+  if(isFmtFolder(id)){
+    const fmt = fmtOfFolder(id), o = fmtFolderPrefs();
+    o[fmt] = Object.assign({}, o[fmt] || {}); if(on) o[fmt].pub = true; else delete o[fmt].pub;
+    saveFmtFolderPrefs(o);
+  } else {
+    const f = (state.folders || []).find(x=>x.id === id); if(!f) return;
+    if(on) f.pub = true; else delete f.pub;
+    saveFolders();
+  }
+  render();
+  await profPublish();
+  toast(on ? (nl ? 'Deze map staat op je profiel. Je vrienden zien de decks erin, ook nieuwe.' : 'This folder is on your profile. Friends see its decks, new ones too.') : (nl ? 'Deze map is weer alleen voor jou.' : 'This folder is just yours again.'), 4000);
+}
 async function profSetPublic(d, on){
   const nl = appLang() === 'nl';
   if(on){ await profEnsureName(); const had = profKey(false); profKey(true); d.pub = true; if(!had) setTimeout(profStartPolling, 2000); }
-  else delete d.pub;
+  else{
+    delete d.pub;
+    if(deckIsPublic(d)){ persistDeck(d); toast(nl ? 'Dit deck staat in een map die op je profiel staat. Zet die map uit, of verplaats het deck.' : 'This deck is in a folder on your profile. Switch that folder off, or move the deck.', 4500); return; }
+  }
   persistDeck(d);
   await profPublish();
   toast(on ? (nl ? 'Je vrienden zien dit deck bij Gedeeld met mij.' : 'Your friends see this deck under Shared with me.') : (nl ? 'Dit deck is weer alleen voor jou.' : 'This deck is just yours again.'));
-  if(on && !profFriends().length) setTimeout(()=>toast(nl ? 'Tip: deel je profiel via Decks → + → Gedeeld met mij.' : 'Tip: share your profile via Decks → + → Shared with me.', 4500), 2600);
+  if(on && !profFriends().length) setTimeout(()=>toast(nl ? 'Tip: deel je profiel via Decks → Gedeeld met mij.' : 'Tip: share your profile via Decks → Shared with me.', 4500), 2600);
 }
 async function profInvite(){
   const nl = appLang() === 'nl';
@@ -20561,144 +20627,233 @@ function profCheckLink(){
     setTimeout(()=>profAccept(ds), 600);
   }catch(e){}
 }
+/* 3.42: "Shared with me" is a page in My Decks, not a sheet. It looks like
+   the sharer's own decks page: their format folders and folders, and the
+   decks inside -- as if you were looking at their app. */
+const SHARED_NAV = '@shared';
 function sharedFolderTileHtml(){
   const fr = profFriends(), gr = profGroups(), nl = appLang() === 'nl';
-  if(!fr.length && !gr.length) return '';
   const n = fr.reduce((a, f)=>a + ((f.decks || []).length), 0);
-  const gTxt = gr.length ? `${gr.length} ${nl ? (gr.length === 1 ? 'groep' : 'groepen') : (gr.length === 1 ? 'group' : 'groups')} · ` : '';
+  const sub = (!fr.length && !gr.length) ? (nl ? 'Deel decks met vrienden' : 'Share decks with friends')
+    : (gr.length ? `${gr.length} ${nl ? (gr.length === 1 ? 'groep' : 'groepen') : (gr.length === 1 ? 'group' : 'groups')} · ` : '') + `${fr.length} ${nl ? (fr.length === 1 ? 'persoon' : 'personen') : (fr.length === 1 ? 'person' : 'people')} · ${n} deck${n === 1 ? '' : 's'}`;
   return `<div class="folder-tile" id="sharedFolderTile">
-      <div class="folder-face">${PEOPLE_SVG}</div>
+      <div class="folder-face" style="font-size:44px;line-height:1;color:var(--brass);">${PEOPLE_SVG}</div>
       <div class="folder-name">${nl ? 'Gedeeld met mij' : 'Shared with me'}</div>
-      <div class="folder-sub">${gTxt}${fr.length} ${nl ? (fr.length === 1 ? 'persoon' : 'personen') : (fr.length === 1 ? 'person' : 'people')} · ${n} deck${n === 1 ? '' : 's'}</div>
+      <div class="folder-sub">${sub}</div>
       ${profUnread() ? `<span class="pev-badge">${profUnread()}</span>` : ''}
     </div>`;
 }
 document.addEventListener('click', (e)=>{ if(e.target.closest && e.target.closest('#sharedFolderTile')){ e.stopPropagation(); openSharedSheet(); } });
-/* The shared folder: people first, then one person's public decks. The sheet
-   is anchored at the foot (bottom-up): the buttons in the DOM first. */
-async function openSharedSheet(pid, gid){
-  const nl = appLang() === 'nl', T = (a, b)=>nl ? a : b;
-  let fromG = null;   // 3.40: the playgroup a person was opened from
-  let el = document.getElementById('sharedSheet');
-  if(!el){ el = document.createElement('div'); el.className = 'deckpick-scrim'; el.id = 'sharedSheet'; }
-  el.style.alignItems = 'flex-end';
+function openSharedSheet(pid, gid){
   // Opened by an invite link at start-up (no touch yet): stay out of history,
   // or the first back press would sail past home onto the exit guard.
   const noHist = !!(navigator.userActivation && !navigator.userActivation.hasBeenActive);
-  if(!el.isConnected){ brSheetOpen(el, 'sharedSheet', null, noHist); el.addEventListener('click', ev=>{ if(ev.target === el) brSheetClose('sharedSheet'); }); }
-  const paint = (friends)=>{
-    const f = pid ? friends.find(x=>x.pid === pid) : null;
-    if(pid && !f){ pid = null; }
-    const groups = profGroups();
-    const g = !f && gid ? groups.find(x=>x.gid === gid) : null;
-    if(gid && !g && !f) gid = null;
-    if(g){ paintGroup(friends, g); return; }
-    const gTiles = f ? '' : groups.map(x=>`<div class="folder-tile pg-tile" data-fgroup="${x.gid}"><div class="folder-face">${GROUP_SVG}</div><div class="folder-name">${escapeHtml(x.name || '')}</div><div class="folder-sub">${T('Speelgroep', 'Playgroup')} · ${(x.members || []).length} ${T('spelers', 'players')}</div></div>`).join('')
-      + `<div class="folder-tile pg-tile pg-new" id="shNewGroup"><div class="folder-face" style="font-size:34px;">＋</div><div class="folder-name">${T('Nieuwe speelgroep', 'New playgroup')}</div><div class="folder-sub">${T('Iedereen ziet elkaars decks', 'Everyone sees each other\u2019s decks')}</div></div>`;
-    const grid = f
-      ? ((f.decks || []).length ? `<div class="deck-grid">${f.decks.slice().sort((a, b)=>(b.t || 0) - (a.t || 0)).map(d=>`<div class="deck-tile" data-fdeck="${escapeHtml(d.id)}">
-          <div class="art" style="${d.img ? `background-image:url('${escapeHtml(d.img)}')` : ''}">${d.img ? '' : `<div class="ph">${fmtFolderGlyph(d.fmt || 'commander', 34)}</div>`}</div>
-          <div class="id-strip" style="background:${identityStripCss((d.ci || '').split('').filter(Boolean))}"></div>
-          <div class="body"><div class="nm">${escapeHtml(d.n || '')}</div><div class="meta"><span>${escapeHtml(fmtLabelOf(d.fmt || 'commander'))}</span></div></div>
-        </div>`).join('')}</div>` : `<div class="empty-note">${T(`${escapeHtml(f.name || 'Deze persoon')} heeft nog geen openbare decks.`, `${escapeHtml(f.name || 'This person')} has no public decks yet.`)}</div>`)
-      : (friends.length ? `<div class="deck-grid">${gTiles}${friends.map(x=>`<div class="folder-tile" data-fperson="${x.pid}"><div class="folder-face">${PEOPLE_SVG}</div><div class="folder-name">${escapeHtml(x.name || T('Naamloos', 'No name'))}</div><div class="folder-sub">${(x.decks || []).length} deck${(x.decks || []).length === 1 ? '' : 's'}</div></div>`).join('')}</div>`
-        : `<div class="deck-grid">${gTiles}</div><div class="empty-note">${T('Nog niemand deelt decks met je. Deel je profiel, maak een speelgroep, of vul de code in die je kreeg.', 'Nobody shares decks with you yet. Share your profile, start a playgroup, or enter the code you got.')}</div>`);
-    const friendOnly = f && f.via !== 'g';
-    const acts = f
-      ? `<div class="px-quick"><button type="button" class="ghost-btn" id="shBack" style="flex:1;margin:0;">‹ ${fromG ? escapeHtml(fromG.name || T('Speelgroep', 'Playgroup')) : T('Personen', 'People')}</button>${friendOnly ? `<button type="button" class="ghost-btn" id="shStop" style="flex:1;margin:0;">${T('Stop met delen', 'Stop sharing')}</button>` : ''}</div>`
-      : `<div class="px-quick"><button type="button" class="primary-btn" id="shInvite" style="flex:1;margin:0;">${T('Deel je profiel', 'Share your profile')}</button><button type="button" class="ghost-btn" id="shCode" style="flex:1;margin:0;">${T('Code invullen', 'Enter a code')}</button><button type="button" class="ghost-btn" id="shPrefs" style="flex:0 0 auto;margin:0;" aria-label="${T('Meldingen', 'Notifications')}">${ICONS.bell ? `<span class="ib" style="margin:0;">${ICONS.bell}</span>` : '\u2699'}</button></div>`;
-    // 3.39: what happened lately (newest at the foot, next to the buttons)
-    const evs = f ? [] : profEvents().slice(-8);
-    const evHtml = evs.length ? `<div class="pev-list">${evs.map((e, k)=>`<button type="button" class="pev${e.n > profSeen() ? ' new' : ''}" data-pev="${profEvents().length - evs.length + k}"><span class="ib">${ICONS[{ like: 'thumb', cmt: 'chat', re: 'chat', game: 'chart' }[e.k] || 'people']}</span><span class="pev-t">${escapeHtml(profEventText(e))}</span><span class="pev-d">${escapeHtml(profAgo(e.t))}</span></button>`).join('')}</div>` : '';
-    el.innerHTML = `<div class="deckpick bc-sheet" style="max-height:86vh;">
-      ${acts}
-      ${f ? `<div class="pgm-box" id="shStand" data-for="${f.pid}">${profStandHtml(f, _profGamesMem.get('p:' + f.pid))}</div>` : ''}
-      ${f ? `<p class="hint" style="margin:0;">${T('Tik een deck: lijst, stats en decklog. Kopiëren kan, aanpassen niet.', 'Tap a deck: list, stats and deck log. You can copy it, not change it.')}</p>` : ''}
-      ${evHtml}${f ? '' : (evs.length ? `<div class="pev-h">${T('Nieuws van vrienden', 'News from friends')}</div>` : '')}
-      ${grid}
-      <div class="bc-head"><div><b>${f ? escapeHtml(f.name || '') : T('Gedeeld met mij', 'Shared with me')}</b><span>${f ? T('Openbare decks', 'Public decks') : T('Vrienden en speelgroepen die decks met je delen. Jij ziet hun openbare decks, zij de jouwe.', 'Friends and playgroups who share decks with you. You see their public decks, they see yours.')}</span></div></div>
+  if(state.screen !== 'decks') switchPage('decks');
+  state.shNav = { pid: pid || null, gid: (!pid && gid) || null, f: null, fromG: null };
+  state.folderNav = SHARED_NAV; state.deckFilter = '';
+  if(!noHist){ try{ history.pushState({screen:'decks', folder: SHARED_NAV}, '', '#decks'); }catch(e){} }
+  render(); scrollToPageFoot();
+  profRefreshFriends(); profRefreshGroups();
+}
+function sharedGo(mut){
+  state.shNav = Object.assign(state.shNav || {}, mut);
+  try{ history.pushState({screen:'decks', folder: SHARED_NAV}, '', '#decks'); }catch(e){}
+  render(); scrollToPageFoot();
+}
+// One step up: a folder to its parent, a person back to the playgroup they
+// were opened from (or the people), a group to the people, then out.
+function sharedUp(){
+  const s = state.shNav || (state.shNav = {});
+  if(s.f){
+    const fr = profFriends().find(x=>x.pid === s.pid);
+    const fo = fr && (fr.folders || []).find(x=>x.id === s.f);
+    s.f = fo && fo.p ? fo.p : null;
+  } else if(s.pid){ s.pid = null; if(s.fromG){ s.gid = s.fromG; s.fromG = null; } }
+  else if(s.gid) s.gid = null;
+  else state.folderNav = null;
+  render(); scrollToPageFoot();
+}
+function sharedTitle(){
+  const s = state.shNav || {}, nl = appLang() === 'nl';
+  if(s.pid){
+    const fr = profFriends().find(x=>x.pid === s.pid);
+    if(fr && s.f){
+      if(isFmtFolder(s.f)){ const k = fmtOfFolder(s.f); return ((fr.fmts || {})[k] || {}).n || fmtLabelOf(k); }
+      const fo = (fr.folders || []).find(x=>x.id === s.f); if(fo) return fo.n || '';
+    }
+    if(fr) return fr.name || '';
+  }
+  if(s.gid){ const g = profGroups().find(x=>x.gid === s.gid); if(g) return g.name || ''; }
+  return nl ? 'GEDEELD MET MIJ' : 'SHARED WITH ME';
+}
+// The friend's tree: where does a deck live, which folders sit in a folder
+function shDeckHome(fr, d){ const ok = d.f && (fr.folders || []).some(x=>x.id === d.f); return ok ? d.f : fmtFolderId(d.fmt || 'commander'); }
+function shKids(fr, id){ return (fr.folders || []).filter(x=>(x.p || '') === (id || '')); }
+function shCount(fr, id){
+  let n = 0; const ids = [id], seen = new Set();
+  while(ids.length){ const cur = ids.pop(); if(seen.has(cur)) continue; seen.add(cur); n += (fr.decks || []).filter(d=>shDeckHome(fr, d) === cur).length; shKids(fr, cur).forEach(x=>ids.push(x.id)); }
+  return n;
+}
+function shNaval(fr, id){ let cur = id, g = 0; while(cur && g++ < 50){ if(isFmtFolder(cur)) return fmtOfFolder(cur) === 'admiral'; const fo = (fr.folders || []).find(x=>x.id === cur); if(!fo) return false; cur = fo.p || ''; } return false; }
+function shSub(fr, id){ const n = shCount(fr, id), k = shKids(fr, id).length, b = []; if(n) b.push(n + ' deck' + (n === 1 ? '' : 's')); if(k) b.push(k + ' folder' + (k === 1 ? '' : 's')); return b.join(' · ') || 'empty'; }
+function shFolderTile(fr, fo){
+  return `<div class="folder-tile" data-sfold="${escapeHtml(fo.id)}"><div class="folder-face">${folderIconSvg(fo.icon || 'anchor', 56, shNaval(fr, fo.id))}</div><div class="folder-name">${escapeHtml(fo.n || '')}</div><div class="folder-sub">${shSub(fr, fo.id)}</div></div>`;
+}
+function shFmtTile(fr, fmt){
+  const p = (fr.fmts || {})[fmt] || {};
+  return `<div class="folder-tile" data-sfold="${fmtFolderId(fmt)}"><div class="folder-face" style="font-size:44px;line-height:1;color:var(--brass);">${p.icon ? folderIconSvg(p.icon, 48, fmt === 'admiral') : fmtFolderGlyph(fmt, 40)}</div><div class="folder-name">${escapeHtml(p.n || fmtLabelOf(fmt))}</div><div class="folder-sub">${shSub(fr, fmtFolderId(fmt))}</div></div>`;
+}
+function shDeckTile(d){
+  return `<div class="deck-tile" data-fdeck="${escapeHtml(d.id)}">
+      <div class="art" style="${d.img ? `background-image:url('${escapeHtml(d.img)}')` : ''}">${d.img ? '' : `<div class="ph">${fmtFolderGlyph(d.fmt || 'commander', 34)}</div>`}</div>
+      <div class="id-strip" style="background:${identityStripCss((d.ci || '').split('').filter(Boolean))}"></div>
+      <div class="body"><div class="nm">${escapeHtml(d.n || '')}</div><div class="meta"><span>${escapeHtml(fmtLabelOf(d.fmt || 'commander'))}</span></div></div>
     </div>`;
-    el.querySelector('#shBack')?.addEventListener('click', ()=>{ pid = null; if(fromG){ gid = fromG.gid; fromG = null; } paint(friends); });
-    el.querySelectorAll('[data-fgroup]').forEach(t=>t.addEventListener('click', ()=>{ gid = t.dataset.fgroup; paint(friends); }));
-    el.querySelector('#shNewGroup')?.addEventListener('click', async ()=>{
-      const name = await new Promise(res=>openInAppPrompt(T('Nieuwe speelgroep', 'New playgroup'), T('Bijv. Vrijdagavond', 'E.g. Friday night'), '', x=>res(x)));
-      if(!name || !String(name).trim()) return;
-      const r = await groupCreate(String(name).trim());
-      if(r){ gid = r.gid; paint((await profRefreshFriends()) || friends); }
+}
+// Head to head with everyone you played (3.42): from all your games
+function profVsHtml(games){
+  const nl = appLang() === 'nl', T = (a, b)=>nl ? a : b, me = profPid();
+  const head = `<div class="pgm-h">${T('Onderlinge stand', 'Head to head')}</div>`;
+  if(!games) return head + `<div class="hint pgm-empty">${T('Laden…', 'Loading…')}</div>`;
+  const rows = new Map();
+  games.forEach(g=>{
+    const a = (g.players || []).find(p=>p.pid === me); if(!a) return;
+    (g.players || []).forEach(p=>{
+      if(!p.pid || p.pid === me) return;
+      const r = rows.get(p.pid) || { pid: p.pid, name: p.name || '', n: 0, mw: 0, tw: 0 };
+      r.n++; if(a.win) r.mw++; if(p.win) r.tw++; if(p.name) r.name = p.name;
+      rows.set(p.pid, r);
     });
-    el.querySelector('#shInvite')?.addEventListener('click', ()=>profInvite());
-    el.querySelector('#shCode')?.addEventListener('click', async ()=>{
-      const v = await new Promise(res=>openInAppPrompt(T('Code invullen', 'Enter a code'), 'ABCD-1234', '', x=>res(x)));
-      if(!v) return;
-      const c = String(v).toUpperCase().replace(/[^A-Z0-9]/g, '');
-      if(/^G[A-Z0-9]{8}$/.test(c)) groupInviteShow(c.slice(1)); else profAccept(v);   // 3.40: a playgroup code starts with G
-    });
-    el.querySelector('#shStop')?.addEventListener('click', ()=>{
-      openInAppConfirm(T(`Stoppen met delen met ${f.name || 'deze persoon'}? Jullie zien elkaars decks dan niet meer.`, `Stop sharing with ${f.name || 'this person'}? You will no longer see each other's decks.`), async ok=>{
-        if(!ok) return;
-        const j = await profCall({ action: 'unfriend', pid: f.pid }, false);
-        if(!j || !j.ok){ toast(T('Dat lukte niet — probeer het zo opnieuw.', 'That did not work — try again in a moment.')); return; }
-        pid = null; const fr = (await profRefreshFriends()) || profFriends().filter(x=>x.pid !== f.pid); paint(fr);
-      }, { ok: T('Stoppen', 'Stop'), danger: true });
-      const c = document.getElementById('inAppConfirm'); if(c) c.style.zIndex = 230;
-    });
-    el.querySelectorAll('[data-fperson]').forEach(t=>t.addEventListener('click', ()=>{ pid = t.dataset.fperson; paint(friends); }));
-    if(f && f.via === 'g'){ const gn = (f.groups || []).map(x=>(groups.find(y=>y.gid === x) || {}).name).filter(Boolean); const p = el.querySelector('.bc-head span'); if(p && gn.length) p.textContent = T('Via speelgroep ', 'Through playgroup ') + gn.join(', '); }
-    el.querySelectorAll('[data-fdeck]').forEach(t=>t.addEventListener('click', async ()=>{
-      t.style.opacity = '0.6';
-      await profOpenFriendDeck(f.pid, t.dataset.fdeck, false, t);
-      t.style.opacity = '';
-    }));
-    el.querySelectorAll('[data-pev]').forEach(t=>t.addEventListener('click', ()=>profEventOpen(profEvents()[+t.dataset.pev])));
-    if(f) profGamesFetch({ pid: f.pid }).then(gs=>{ const b = el.querySelector('#shStand'); if(gs && b && b.dataset.for === f.pid){ b.innerHTML = profStandHtml(f, gs); } });
-    el.querySelector('#shPrefs')?.addEventListener('click', ()=>openProfPrefs());
-    // bottom-up: the sheet opens at its foot
-    const sh = el.querySelector('.bc-sheet'); if(sh) sh.scrollTop = sh.scrollHeight;
-    if(!f) profMarkSeen();
-  };
-  // 3.40: one playgroup -- its players, each with a folder of their own
-  const paintGroup = (friends, g)=>{
+  });
+  const list = [...rows.values()].sort((x, y)=>y.n - x.n || (y.mw - y.tw) - (x.mw - x.tw));
+  if(!list.length) return head + `<div class="hint pgm-empty">${T('Nog geen potjes met vrienden. Speel met de life counter (Uitgebreid) en kies bij “Wie ben je?” elkaars naam.', 'No games with friends yet. Play with the life counter (Advanced) and pick each other’s name at “Who are you?”.')}</div>`;
+  return head + `<div class="pgm-tab">
+    <div class="pgm-r pgm-vs pgm-th"><span>${T('Tegen', 'Against')}</span><span>${T('Potjes', 'Games')}</span><span>${T('Jij', 'You')}</span><span>${T('Zij', 'They')}</span><span>%</span></div>
+    ${list.map(r=>`<div class="pgm-r pgm-vs${r.mw > r.tw ? ' up' : r.tw > r.mw ? ' down' : ''}" data-vsp="${r.pid}"><span class="pgm-nm">${escapeHtml(r.name || T('Naamloos', 'No name'))}</span><span>${r.n}</span><span>${r.mw}</span><span>${r.tw}</span><span>${Math.round(100 * r.mw / r.n)}</span></div>`).join('')}
+  </div>`;
+}
+function sharedPageHtml(){
+  const nl = appLang() === 'nl', T = (a, b)=>nl ? a : b;
+  const s = state.shNav || (state.shNav = {});
+  const friends = profFriends(), groups = profGroups();
+  const fr = s.pid ? friends.find(x=>x.pid === s.pid) : null;
+  if(s.pid && !fr){ s.pid = null; s.f = null; }
+  const g = !fr && s.gid ? groups.find(x=>x.gid === s.gid) : null;
+  if(s.gid && !g && !fr) s.gid = null;
+  const grid = (h)=>`<div class="deck-grid">${h}</div>`;
+  const label = (t)=>`<div class="section-label">${t}</div>`;
+  let body = '';
+  if(fr && s.f){
+    // one of their folders: its folders at the foot, then its decks (like your own)
+    const kids = shKids(fr, s.f), decks = (fr.decks || []).filter(d=>shDeckHome(fr, d) === s.f).sort((a, b)=>(a.n || '').localeCompare(b.n || ''));
+    body = `<div class="px-quick"><button type="button" class="ghost-btn" id="shBack" style="flex:1;margin:0;">‹ ${T('Terug', 'Back')}</button></div>
+      ${kids.length ? label('Folders') + grid(kids.map(x=>shFolderTile(fr, x)).join('')) : ''}
+      ${decks.length ? (kids.length ? label('Decks') : '') + grid(decks.map(shDeckTile).join('')) : ''}
+      ${!kids.length && !decks.length ? `<div class="empty-note">${T('Deze map is leeg.', 'This folder is empty.')}</div>` : ''}`;
+  } else if(fr){
+    // their decks page: folders at the foot, the formats above -- as in your own app
+    const friendOnly = fr.via !== 'g';
+    const root = shKids(fr, '').filter(x=>shCount(fr, x.id));
+    const fmts = FMT_ORDER.concat(['vintage']).filter(k=>shCount(fr, fmtFolderId(k)));
+    const gn = fr.via === 'g' ? (fr.groups || []).map(x=>(groups.find(y=>y.gid === x) || {}).name).filter(Boolean) : [];
+    body = `<div class="px-quick"><button type="button" class="ghost-btn" id="shBack" style="flex:1;margin:0;">‹ ${s.fromG ? escapeHtml((groups.find(x=>x.gid === s.fromG) || {}).name || T('Speelgroep', 'Playgroup')) : T('Personen', 'People')}</button>${friendOnly ? `<button type="button" class="ghost-btn" id="shStop" style="flex:1;margin:0;">${T('Stop met delen', 'Stop sharing')}</button>` : ''}</div>
+      ${root.length ? label('Folders') + grid(root.map(x=>shFolderTile(fr, x)).join('')) : ''}
+      ${fmts.length ? label('Formats') + grid(fmts.map(k=>shFmtTile(fr, k)).join('')) : ''}
+      ${!root.length && !fmts.length ? `<div class="empty-note">${T(`${escapeHtml(fr.name || 'Deze persoon')} heeft nog geen openbare decks.`, `${escapeHtml(fr.name || 'This person')} has no public decks yet.`)}</div>` : ''}
+      <div class="pgm-box" id="shStand" data-for="${fr.pid}">${profStandHtml(fr, _profGamesMem.get('p:' + fr.pid))}</div>
+      <p class="hint sh-hint">${gn.length ? T('Via speelgroep ', 'Through playgroup ') + escapeHtml(gn.join(', ')) + ' · ' : ''}${T('Tik een deck: lijst, stats en decklog. Kopiëren kan, aanpassen niet.', 'Tap a deck: list, stats and deck log. You can copy it, not change it.')}</p>`;
+  } else if(g){
     const others = (g.members || []).filter(m=>!m.me);
-    const grid = others.length ? `<div class="deck-grid">${others.map(m=>{ const fr = friends.find(x=>x.pid === m.pid); const n = fr ? (fr.decks || []).length : (m.n || 0);
-        return `<div class="folder-tile" data-gperson="${m.pid}"><div class="folder-face">${PEOPLE_SVG}</div><div class="folder-name">${escapeHtml(m.name || T('Naamloos', 'No name'))}</div><div class="folder-sub">${n} deck${n === 1 ? '' : 's'}</div></div>`; }).join('')}</div>`
-      : `<div class="empty-note">${T('Nog niemand anders in deze groep. Tik Nodig uit en stuur de link, bijv. via WhatsApp of Signal.', 'Nobody else in this group yet. Tap Invite and send the link, e.g. via WhatsApp or Signal.')}</div>`;
-    el.innerHTML = `<div class="deckpick bc-sheet" style="max-height:86vh;">
-      <div class="px-quick"><button type="button" class="primary-btn" id="gInvite" style="flex:1;margin:0;">${T('Nodig uit', 'Invite')}</button><button type="button" class="ghost-btn" id="gMore" style="flex:0 0 auto;margin:0;" aria-label="${T('Meer', 'More')}">⋯</button></div>
+    body = `<div class="px-quick"><button type="button" class="primary-btn" id="gInvite" style="flex:1;margin:0;">${T('Nodig uit', 'Invite')}</button><button type="button" class="ghost-btn" id="gMore" style="flex:0 0 auto;margin:0;" aria-label="${T('Meer', 'More')}">⋯</button></div>
       <div class="px-quick"><button type="button" class="ghost-btn" id="gBack" style="flex:1;margin:0;">‹ ${T('Gedeeld met mij', 'Shared with me')}</button></div>
+      ${others.length ? label(T('Spelers', 'Players')) + grid(others.map(m=>{ const f2 = friends.find(x=>x.pid === m.pid); const n = f2 ? (f2.decks || []).length : (m.n || 0);
+        return `<div class="folder-tile" data-gperson="${m.pid}"><div class="folder-face">${PEOPLE_SVG}</div><div class="folder-name">${escapeHtml(m.name || T('Naamloos', 'No name'))}</div><div class="folder-sub">${n} deck${n === 1 ? '' : 's'}</div></div>`; }).join(''))
+        : `<div class="empty-note">${T('Nog niemand anders in deze groep. Tik Nodig uit en stuur de link, bijv. via WhatsApp of Signal.', 'Nobody else in this group yet. Tap Invite and send the link, e.g. via WhatsApp or Signal.')}</div>`}
       <div class="pgm-box" id="gBoard" data-for="${g.gid}">${profBoardHtml(g, _profGamesMem.get('g:' + g.gid))}</div>
-      ${grid}
-      <div class="bc-head"><div><b>${escapeHtml(g.name || '')}</b><span>${T('Speelgroep', 'Playgroup')} · ${(g.members || []).length} ${T('spelers', 'players')} · ${T('jullie zien elkaars openbare decks', 'you see each other\u2019s public decks')}</span></div></div>
-    </div>`;
-    el.querySelector('#gBack').addEventListener('click', ()=>{ gid = null; paint(friends); });
-    el.querySelector('#gInvite').addEventListener('click', ()=>groupInviteShare(g));
-    el.querySelector('#gMore').addEventListener('click', (ev)=>{
-      ev.stopPropagation();
-      const items = [];
-      if(g.mine) items.push({ label: T('Naam aanpassen', 'Rename'), fn: async ()=>{
-        const v = await new Promise(res=>openInAppPrompt(T('Naam van de groep', 'Group name'), '', g.name || '', x=>res(x)));
-        if(!v || !String(v).trim()) return;
-        const r = await profCall({ action: 'grename', gid: g.gid, name: String(v).trim() }, false);
-        if(r && r.ok){ await profRefreshGroups(); paint(friends); } else toast(T('Dat lukte niet \u2014 ben je online?', 'That did not work \u2014 are you online?'));
-      } });
-      items.push({ label: T('Nieuwe uitnodigingslink', 'New invite link'), fn: ()=>groupInviteShare(g, true) });
-      items.push({ label: T('Groep verlaten', 'Leave group'), danger: true, fn: ()=>{
-        openInAppConfirm(T(`De speelgroep ${g.name || ''} verlaten? Je ziet de decks van de groep dan niet meer.`, `Leave the playgroup ${g.name || ''}? You will no longer see the group's decks.`), async ok=>{
-          if(!ok) return;
-          const r = await profCall({ action: 'gleave', gid: g.gid }, false);
-          if(!r || !r.ok){ toast(T('Dat lukte niet \u2014 ben je online?', 'That did not work \u2014 are you online?')); return; }
-          gid = null; await profRefreshGroups(); paint((await profRefreshFriends()) || friends);
-        }, { ok: T('Verlaten', 'Leave'), danger: true });
-        const c = document.getElementById('inAppConfirm'); if(c) c.style.zIndex = 230;
-      } });
-      openTileMenu(ev.currentTarget, items);
-    });
-    el.querySelectorAll('[data-gperson]').forEach(t=>t.addEventListener('click', ()=>{ fromG = g; gid = null; pid = t.dataset.gperson; paint(friends); }));
-    profGamesFetch({ gid: g.gid }).then(gs=>{ const b = el.querySelector('#gBoard'); if(gs && b && b.dataset.for === g.gid){ b.innerHTML = profBoardHtml(g, gs); } });
-    const sh = el.querySelector('.bc-sheet'); if(sh) sh.scrollTop = sh.scrollHeight;
-  };
-  paint(profFriends());
-  const [fresh] = await Promise.all([profRefreshFriends(), profRefreshGroups()]);
-  if(el.isConnected) paint(fresh || profFriends());
+      <p class="hint sh-hint">${T('Speelgroep', 'Playgroup')} · ${(g.members || []).length} ${T('spelers', 'players')} · ${T('jullie zien elkaars openbare decks', 'you see each other’s public decks')}</p>`;
+  } else {
+    const evs = profEvents().slice(-8);
+    const evHtml = evs.length ? `<div class="pev-list">${evs.map((e, k)=>`<button type="button" class="pev${e.n > profSeen() ? ' new' : ''}" data-pev="${profEvents().length - evs.length + k}"><span class="ib">${ICONS[{ like: 'thumb', cmt: 'chat', re: 'chat', game: 'chart' }[e.k] || 'people']}</span><span class="pev-t">${escapeHtml(profEventText(e))}</span><span class="pev-d">${escapeHtml(profAgo(e.t))}</span></button>`).join('')}</div><div class="pev-h">${T('Nieuws van vrienden', 'News from friends')}</div>` : '';
+    const people = friends.map(x=>`<div class="folder-tile" data-fperson="${x.pid}"><div class="folder-face">${PEOPLE_SVG}</div><div class="folder-name">${escapeHtml(x.name || T('Naamloos', 'No name'))}</div><div class="folder-sub">${(x.decks || []).length} deck${(x.decks || []).length === 1 ? '' : 's'}</div></div>`).join('');
+    const gTiles = groups.map(x=>`<div class="folder-tile pg-tile" data-fgroup="${x.gid}"><div class="folder-face">${GROUP_SVG}</div><div class="folder-name">${escapeHtml(x.name || '')}</div><div class="folder-sub">${T('Speelgroep', 'Playgroup')} · ${(x.members || []).length} ${T('spelers', 'players')}</div></div>`).join('')
+      + `<div class="folder-tile pg-tile pg-new" id="shNewGroup"><div class="folder-face" style="font-size:34px;">＋</div><div class="folder-name">${T('Nieuwe speelgroep', 'New playgroup')}</div><div class="folder-sub">${T('Iedereen ziet elkaars decks', 'Everyone sees each other’s decks')}</div></div>`;
+    body = `<div class="px-quick"><button type="button" class="primary-btn" id="shInvite" style="flex:1;margin:0;">${T('Deel je profiel', 'Share your profile')}</button><button type="button" class="ghost-btn" id="shCode" style="flex:1;margin:0;">${T('Code invullen', 'Enter a code')}</button><button type="button" class="ghost-btn" id="shPrefs" style="flex:0 0 auto;margin:0;" aria-label="${T('Meldingen', 'Notifications')}">${ICONS.bell ? `<span class="ib" style="margin:0;">${ICONS.bell}</span>` : '⚙'}</button></div>
+      ${evHtml}
+      ${people ? label(T('Personen', 'People')) + grid(people) : `<div class="empty-note">${T('Nog niemand deelt decks met je. Deel je profiel, maak een speelgroep, of vul de code in die je kreeg. Zet daarna een deck of map op je profiel: houd hem vast en kies Op mijn profiel.', 'Nobody shares decks with you yet. Share your profile, start a playgroup, or enter the code you got. Then put a deck or folder on your profile: hold it and pick On my profile.')}</div>`}
+      ${label(T('Speelgroepen', 'Playgroups')) + grid(gTiles)}
+      ${profKey(false) ? `<div class="pgm-box" id="shVs">${profVsHtml(_profGamesMem.get('p:'))}</div>` : ''}
+      <p class="hint sh-hint">${T('Vrienden en speelgroepen die decks met je delen. Jij ziet hun openbare decks, zij de jouwe.', 'Friends and playgroups who share decks with you. You see their public decks, they see yours.')}</p>`;
+  }
+  const html = `<main class="dk-home" id="sharedPage">${body}</main>`;
+  return folderView('decks') === 'list' ? html.replace(/class="deck-grid"/g, 'class="deck-grid as-list"') : html;
+}
+function wireSharedPage(){
+  const nl = appLang() === 'nl', T = (a, b)=>nl ? a : b;
+  const root = document.getElementById('sharedPage'); if(!root) return;
+  const s = state.shNav || {};
+  const fr = s.pid ? profFriends().find(x=>x.pid === s.pid) : null;
+  const g = !fr && s.gid ? profGroups().find(x=>x.gid === s.gid) : null;
+  const on = (sel, fn)=>root.querySelectorAll(sel).forEach(t=>t.addEventListener('click', (e)=>fn(t, e)));
+  on('#shBack', ()=>sharedUp());
+  on('#gBack', ()=>sharedUp());
+  on('[data-fperson]', (t)=>sharedGo({ pid: t.dataset.fperson, f: null, fromG: null }));
+  on('[data-gperson]', (t)=>sharedGo({ pid: t.dataset.gperson, f: null, fromG: s.gid, gid: null }));
+  on('[data-fgroup]', (t)=>sharedGo({ gid: t.dataset.fgroup, pid: null, f: null }));
+  on('[data-sfold]', (t)=>sharedGo({ f: t.dataset.sfold }));
+  on('[data-vsp]', (t)=>{ if(profFriends().some(x=>x.pid === t.dataset.vsp)) sharedGo({ pid: t.dataset.vsp, f: null, fromG: null }); });
+  on('[data-pev]', (t)=>profEventOpen(profEvents()[+t.dataset.pev]));
+  on('[data-fdeck]', async (t)=>{ if(!fr) return; t.style.opacity = '0.6'; await profOpenFriendDeck(fr.pid, t.dataset.fdeck, false, t); t.style.opacity = ''; });
+  on('#shInvite', ()=>profInvite());
+  on('#shPrefs', ()=>openProfPrefs());
+  on('#shCode', async ()=>{
+    const v = await new Promise(res=>openInAppPrompt(T('Code invullen', 'Enter a code'), 'ABCD-1234', '', x=>res(x)));
+    if(!v) return;
+    const c = String(v).toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if(/^G[A-Z0-9]{8}$/.test(c)) groupInviteShow(c.slice(1)); else profAccept(v);   // 3.40: a playgroup code starts with G
+  });
+  on('#shNewGroup', async ()=>{
+    const name = await new Promise(res=>openInAppPrompt(T('Nieuwe speelgroep', 'New playgroup'), T('Bijv. Vrijdagavond', 'E.g. Friday night'), '', x=>res(x)));
+    if(!name || !String(name).trim()) return;
+    const r = await groupCreate(String(name).trim());
+    if(r){ await profRefreshFriends(); sharedGo({ gid: r.gid, pid: null, f: null }); }
+  });
+  on('#shStop', ()=>{
+    if(!fr) return;
+    openInAppConfirm(T(`Stoppen met delen met ${fr.name || 'deze persoon'}? Jullie zien elkaars decks dan niet meer.`, `Stop sharing with ${fr.name || 'this person'}? You will no longer see each other's decks.`), async ok=>{
+      if(!ok) return;
+      const j = await profCall({ action: 'unfriend', pid: fr.pid }, false);
+      if(!j || !j.ok){ toast(T('Dat lukte niet — probeer het zo opnieuw.', 'That did not work — try again in a moment.')); return; }
+      state.shNav = { pid: null, gid: null, f: null, fromG: null };
+      await profRefreshFriends(); render(); scrollToPageFoot();
+    }, { ok: T('Stoppen', 'Stop'), danger: true });
+  });
+  on('#gInvite', ()=>{ if(g) groupInviteShare(g); });
+  on('#gMore', (t, ev)=>{
+    if(!g) return;
+    ev.stopPropagation();
+    const items = [];
+    if(g.mine) items.push({ label: T('Naam aanpassen', 'Rename'), fn: async ()=>{
+      const v = await new Promise(res=>openInAppPrompt(T('Naam van de groep', 'Group name'), '', g.name || '', x=>res(x)));
+      if(!v || !String(v).trim()) return;
+      const r = await profCall({ action: 'grename', gid: g.gid, name: String(v).trim() }, false);
+      if(r && r.ok){ await profRefreshGroups(); render(); } else toast(T('Dat lukte niet — ben je online?', 'That did not work — are you online?'));
+    } });
+    items.push({ label: T('Nieuwe uitnodigingslink', 'New invite link'), fn: ()=>groupInviteShare(g, true) });
+    items.push({ label: T('Groep verlaten', 'Leave group'), danger: true, fn: ()=>{
+      openInAppConfirm(T(`De speelgroep ${g.name || ''} verlaten? Je ziet de decks van de groep dan niet meer.`, `Leave the playgroup ${g.name || ''}? You will no longer see the group's decks.`), async ok=>{
+        if(!ok) return;
+        const r = await profCall({ action: 'gleave', gid: g.gid }, false);
+        if(!r || !r.ok){ toast(T('Dat lukte niet — ben je online?', 'That did not work — are you online?')); return; }
+        state.shNav.gid = null; await profRefreshGroups(); await profRefreshFriends(); render(); scrollToPageFoot();
+      }, { ok: T('Verlaten', 'Leave'), danger: true });
+    } });
+    openTileMenu(t, items);
+  });
+  // games: fill the boxes once the server answers
+  if(fr) profGamesFetch({ pid: fr.pid }).then(gs=>{ const b = document.getElementById('shStand'); if(gs && b && b.dataset.for === fr.pid) b.innerHTML = profStandHtml(fr, gs); });
+  if(g) profGamesFetch({ gid: g.gid }).then(gs=>{ const b = document.getElementById('gBoard'); if(gs && b && b.dataset.for === g.gid) b.innerHTML = profBoardHtml(g, gs); });
+  if(!fr && !g && profKey(false)) profGamesFetch({}).then(gs=>{ const b = document.getElementById('shVs'); if(gs && b){ b.innerHTML = profVsHtml(gs); b.querySelectorAll('[data-vsp]').forEach(t=>t.addEventListener('click', ()=>{ if(profFriends().some(x=>x.pid === t.dataset.vsp)) sharedGo({ pid: t.dataset.vsp, f: null, fromG: null }); })); } });
+  if(!fr && !g) profMarkSeen();
 }
 /* ---------- 3.40: playgroups ---------- */
 const PROF_GROUPS_LS = 'profGroups', GROUP_INV_LS = 'groupInvite';
@@ -20712,7 +20867,7 @@ async function profRefreshGroups(){
   let was = null; try{ was = localStorage.getItem(LS_PREFIX + PROF_GROUPS_LS); }catch(e){}
   if(txt !== was){
     try{ localStorage.setItem(LS_PREFIX + PROF_GROUPS_LS, txt); }catch(e){}
-    try{ if(state.screen === 'decks' && !state.folderNav && !(state.deckFilter || '').trim() && !document.getElementById('sharedSheet')) render(); }catch(e){}
+    try{ if(state.screen === 'decks' && (!state.folderNav || state.folderNav === SHARED_NAV) && !(state.deckFilter || '').trim()) render(); }catch(e){}
   }
   return j.groups;
 }
@@ -20724,7 +20879,7 @@ async function groupCreate(name){
   await profRefreshGroups();
   if(!_profPollT) profStartPolling();
   try{ await profPublish(); }catch(e){}
-  if(!(state.decksIndex || []).some(d=>d.pub)) setTimeout(()=>toast(nl ? 'Tip: houd een deck vast \u2192 Op mijn profiel, dan ziet de groep het.' : 'Tip: hold a deck \u2192 On my profile, and the group sees it.', 5000), 2200);
+  if(!(state.decksIndex || []).some(deckIsPublic)) setTimeout(()=>toast(nl ? 'Tip: houd een deck vast \u2192 Op mijn profiel, dan ziet de groep het.' : 'Tip: hold a deck \u2192 On my profile, and the group sees it.', 5000), 2200);
   return j.group;
 }
 async function groupInviteShare(g, renew){
@@ -20776,7 +20931,7 @@ async function groupInviteShow(code){
     if(!_profPollT) profStartPolling();
     toast(T(`Welkom in ${peek.name}!`, `Welcome to ${peek.name}!`));
     openSharedSheet(null, j.group.gid);
-    if(!(state.decksIndex || []).some(d=>d.pub)) setTimeout(()=>toast(T('Tip: houd een deck vast \u2192 Op mijn profiel, dan ziet de groep het.', 'Tip: hold a deck \u2192 On my profile, and the group sees it.'), 5000), 2600);
+    if(!(state.decksIndex || []).some(deckIsPublic)) setTimeout(()=>toast(T('Tip: houd een deck vast \u2192 Op mijn profiel, dan ziet de groep het.', 'Tip: hold a deck \u2192 On my profile, and the group sees it.'), 5000), 2600);
   }, { ok: T('Doe mee', 'Join'), cancel: T('Niet nu', 'Not now'), icon: 'people' });
 }
 /* ---------- 3.41: games played together ----------
@@ -20968,7 +21123,7 @@ async function profPollInbox(){
     if(since){   // the very first look only fills the list
       toast(fresh.length === 1 ? profEventText(fresh[0]) : (nl ? `${fresh.length} nieuwe meldingen van vrienden \u2014 Decks \u2192 Gedeeld met mij` : `${fresh.length} new notes from friends \u2014 Decks \u2192 Shared with me`));
     }
-    try{ if(state.screen === 'decks' && !state.folderNav) render(); }catch(e){}
+    try{ if(state.screen === 'decks' && (!state.folderNav || state.folderNav === SHARED_NAV)) render(); }catch(e){}
   }finally{ _profPollBusy = false; }
 }
 function profStartPolling(){
@@ -47907,7 +48062,7 @@ function renderModal(){
 ${FMT_ORDER.map(f=>`<button type="button" data-ndfmt="${f}">${FMT_LABELS[f]}${f === 'admiral' ? newAdmiralPill('newAdmiralDecks') : ''}</button>`).join('')}
 </div></div>
 <div class="otag-wrap" id="ndCmdWrap" style="margin-bottom:10px;"><input id="ndCmd" class="col-filter-input" placeholder="Who is your commander? (optional)" autocomplete="off" style="width:100%;"><div id="ndCmdPop" class="otag-pop" hidden></div></div>
-<div class="otag-wrap" id="ndP2Wrap" hidden style="margin-bottom:10px;"><input id="ndCmd2" class="col-filter-input" placeholder="Partner…" autocomplete="off" style="width:100%;"><div id="ndCmd2Pop" class="otag-pop" hidden></div></div><div class="modal-actions"><button class="cancel" id="cancelBtn">Cancel</button><button class="confirm" id="createBtn">Create</button></div></div></div>`;
+<div class="otag-wrap" id="ndP2Wrap" hidden style="margin-bottom:10px;"><input id="ndCmd2" class="col-filter-input" placeholder="Partner…" autocomplete="off" style="width:100%;"><div id="ndCmd2Pop" class="otag-pop" hidden></div></div><label class="nd-pub" id="ndPubRow"><span>${mIco('people')}<span>${appLang() === 'nl' ? 'Op mijn profiel' : 'On my profile'}<small>${appLang() === 'nl' ? 'Vrienden zien het bij Gedeeld met mij' : 'Friends see it under Shared with me'}</small></span></span><span class="toggle-switch"><input type="checkbox" id="ndPub"${state.screen === 'decks' && state.folderNav && state.folderNav !== SHARED_NAV && folderPubOn(state.folderNav) ? ' checked disabled' : ''}><span class="track"></span><span class="knob"></span></span></label><div class="modal-actions"><button class="cancel" id="cancelBtn">Cancel</button><button class="confirm" id="createBtn">Create</button></div></div></div>`;
     window._ndFmt = 'commander';
     // De aanvoerder-balk hoort bij het format: Admiral vraagt om een
     // Admiral, Commander om een commander, en een format zonder aanvoerder
@@ -48016,7 +48171,9 @@ ${FMT_ORDER.map(f=>`<button type="button" data-ndfmt="${f}">${FMT_LABELS[f]}${f 
       const name = document.getElementById('newDeckName').value.trim() || 'Untitled deck';
       const fmt = window._ndFmt || 'commander';
       const cmd = window._ndPick, p2 = window._ndPick2;
-      closeModal(); createNewDeck(name, fmt, cmd, p2);
+      const pub = !!(document.getElementById('ndPub') || {}).checked;
+      closeModal(); const nd = createNewDeck(name, fmt, cmd, p2);
+      if(pub && nd && !deckIsPublic(nd)) profSetPublic(nd, true);   // 3.42
     });
   } else if(m.type==='delete'){
     const d = getDeck(state.activeDeckId);
@@ -49951,6 +50108,11 @@ function appBackStep(viaHistory){
   }
   // Inside a My Decks folder, back climbs ONE level: a user folder returns to
   // its parent (a format folder counts), a format folder returns to the root.
+  if(state.screen === 'decks' && state.folderNav === SHARED_NAV){   // 3.42: the shared page climbs like folders
+    sharedUp();
+    rearm({screen:'decks'}, '#decks');
+    return true;
+  }
   if(state.screen === 'decks' && state.folderNav){
     const _cur = state.folderNav;
     const _f = isFmtFolder(_cur) ? null : (state.folders||[]).find(x=>x.id===_cur);
