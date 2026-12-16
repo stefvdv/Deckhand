@@ -6971,6 +6971,7 @@ let _fmtPollT = 0;
 async function formatLivePoll(force){
   if(!force && (Date.now() - _fmtPollT < 120000 || document.visibilityState === 'hidden' || !navigator.onLine)) return;
   _fmtPollT = Date.now();
+  try{ bkLiveFetch(); }catch(e){}   // 3.38: the bracket limits come along
   const live = await formatLiveFetch();
   if(live === undefined) return;
   let changed = false;
@@ -9225,7 +9226,27 @@ function gcLiveSet(){
 /* 3.21: the "Permanent Fast Mana" Game Changers (Brackets update of
    14 Dec 2026): none in bracket 3, at most three in bracket 4. */
 const GC_FAST_MANA = new Set(['Ancient Tomb','Chrome Mox','Gaea\'s Cradle','Gemstone Caverns','Grim Monolith','Lion\'s Eye Diamond','Mana Vault','Mishra\'s Workshop','Mox Amber','Mox Diamond','Mox Opal','Serra\'s Sanctum']);
-function isGcFastMana(c){ return !!c && isGameChanger(c) && GC_FAST_MANA.has(frontFace(c).name || c.name); }
+/* 3.38: the bracket limits can be set live by the maker (/api/brackets);
+   until then the 14 Dec 2026 limits below apply. The last live set seen is
+   kept for offline starts. */
+const BRACKET_DEFAULT = { gc3: 3, gc4: 6, fm4: 3, xt2: 1 };
+const BK_LIVE_LS = 'bracketLive';
+let _bkLive = (()=>{ try{ const v = JSON.parse(localStorage.getItem(LS_PREFIX + BK_LIVE_LS) || 'null'); return v && v.rules ? v : null; }catch(e){ return null; } })();
+let _bkFast = null;
+function bkRules(){ return Object.assign({}, BRACKET_DEFAULT, (_bkLive && _bkLive.rules) || {}); }
+function bkFastSet(){ const r = _bkLive && _bkLive.rules; if(r && Array.isArray(r.fast)) return _bkFast || (_bkFast = new Set(r.fast)); return GC_FAST_MANA; }
+async function bkLiveFetch(){
+  try{
+    const r = await fetch(deckShareBase() + '/api/brackets?ts=' + Date.now(), { cache: 'no-store' });
+    const j = await r.json();
+    if(!j || !j.ok) return;
+    const was = JSON.stringify(_bkLive);
+    _bkLive = j.rules ? { rules: j.rules, t: j.t } : null; _bkFast = null;
+    try{ if(_bkLive) localStorage.setItem(LS_PREFIX + BK_LIVE_LS, JSON.stringify(_bkLive)); else localStorage.removeItem(LS_PREFIX + BK_LIVE_LS); }catch(e){}
+    if(JSON.stringify(_bkLive) !== was){ try{ _bkC2 && _bkC2.clear && _bkC2.clear(); }catch(e){} try{ if(state.screen === 'decklist') render(); }catch(e){} }
+  }catch(e){}
+}
+function isGcFastMana(c){ return !!c && isGameChanger(c) && bkFastSet().has(frontFace(c).name || c.name); }
 function isGameChanger(c){
   if(!c) return false;
   const live = gcLiveSet();
@@ -10751,19 +10772,21 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '3.37';
+const APP_VERSION = '3.38';
 const CHANGELOG_NOTES = {
   en: [
-    "Advanced: + adds commander damage",
-    "Game report never lost on full storage",
-    "Guide: none, short or extended",
-    "Extended guide with examples"
+    "Games and collection in big storage",
+    "Diagnostics show storage use",
+    "Maker: bracket limits live",
+    "Share your profile with friends",
+    "Folder: Shared with me"
   ],
   nl: [
-    "Uitgebreid: + geeft commander-schade",
-    "Spelverslag nooit kwijt bij volle opslag",
-    "Rondleiding: geen, kort of uitgebreid",
-    "Uitgebreide uitleg met voorbeelden"
+    "Potjes en collectie in grote opslag",
+    "Diagnose toont opslaggebruik",
+    "Maker: bracketgrenzen live",
+    "Deel je profiel met vrienden",
+    "Map: Gedeeld met mij"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -10771,8 +10794,11 @@ const CHANGELOG_NOTES = {
    above and set APP_DATE. The start-up note shows every release since the
    player's last visit; Extras -> What's new shows the past month (the
    button appears once there is a history: 1.0 is the starting point). */
-const APP_DATE = '2026-12-15';
+const APP_DATE = '2026-12-16';
 const CHANGELOG_HISTORY = [
+  { v: '3.37', d: '2026-12-15',
+    en: ["Advanced: + adds commander damage", "Game report never lost on full storage", "Guide: none, short or extended", "Extended guide with examples"],
+    nl: ["Uitgebreid: + geeft commander-schade", "Spelverslag nooit kwijt bij volle opslag", "Rondleiding: geen, kort of uitgebreid", "Uitgebreide uitleg met voorbeelden"] },
   { v: '3.36', d: '2026-12-15',
     en: ["Admiral: pool decided on your phone", "Admiral: works offline and when blocked", "New sets checked once a day"],
     nl: ["Admiral: pool beslist op je telefoon", "Admiral: werkt offline en bij blokkade", "Nieuwe sets één keer per dag gecheckt"] },
@@ -12620,6 +12646,7 @@ async function openDeckVersions(id){
 }
 async function persistDeck(d){
   try{ syncTouchDeck(d && d.id, false); }catch(e){}
+  try{ if(d && d.pub) profPublishSoon(); }catch(e){}   // 3.38: friends see the new version
   const clean = {}; Object.keys(d).forEach(k=>{ if(k!=='_saveStatus') clean[k]=d[k]; });
   const payload = JSON.stringify(slimDeckForSave(clean));
   try{ undoTrack(d, payload); }catch(e){}   // 2.63
@@ -12657,6 +12684,7 @@ async function persistDeck(d){
 }
 async function deleteDeckStorage(id){
   try{ syncTouchDeck(id, true); }catch(e){}
+  try{ profPublishSoon(3000); }catch(e){}   // 3.38: a public deck that is gone leaves the profile
   // 1.27: the deck's last state stays as a version (60 days)
   try{
     const key = LS_PREFIX + 'deck:' + id;
@@ -12673,6 +12701,7 @@ async function deleteDeckStorage(id){
 async function loadSettings(){
   state.priceCache = loadPriceCache();
   state.collection = loadCollection();
+  try{ await colStoreReady(); }catch(e){}   // 3.38
   try{
     const raw = localStorage.getItem(LS_PREFIX+'settings:app');
     if(raw){
@@ -15805,7 +15834,7 @@ function homeHtml(){
                    : nav ? decksInFolder(nav).filter(d=>!d.fav && !d.collected)
                          : [];                 // root: unfiled decks live in their format folders
   const fmtFolders = (searching || nav) ? [] : FMT_ORDER.concat(['vintage']).filter(f=>fmtFolderDecks(f).length || childFolders(fmtFolderId(f)).length);   // an old Vintage deck keeps its folder
-  const fmtTiles = fmtFolders.map(fmtFolderTileHtml).join('');
+  const fmtTiles = fmtFolders.map(fmtFolderTileHtml).join('') + ((searching || nav) ? '' : sharedFolderTileHtml());   // 3.38
   // ♥ Collected: decks saved from other players' shared pages — shown on the
   // top level as their own shelf (they can be organised into folders too).
   const collected = (searching || nav) ? [] : state.decksIndex.filter(d=>d.collected && (d.folderId||null)===null);
@@ -16039,6 +16068,7 @@ function openDeckTileMenu(id, anchorEl){
     {label:mIco('image') + (appLang() === 'nl' ? 'Deckplaatje…' : 'Cover art…'), fn:()=>openCoverPicker(d)},
     {label:mIco('copy') + trS('Duplicate deck'), fn:()=>{ duplicateDeck(d); }},
     {label:mIco('share') + trS('Share deck'), fn:()=>shareDeck(d)},
+    {label:mIco('share') + (appLang() === 'nl' ? (d.pub ? 'Verbergen voor vrienden' : 'Zichtbaar voor vrienden') : (d.pub ? 'Hide from friends' : 'Visible to friends')), fn:()=>profSetPublic(d, !d.pub)},
     {label:mIco('trash') + trS('Delete deck'), danger:true, fn:()=>{ state.activeDeckId=d.id; openModal('delete'); }}
   ]);
 }
@@ -19232,16 +19262,56 @@ function legalityHtml(d){
    60-card deck costs one request per card. */
 const PRICE_TTL = 24*60*60*1000;
 /* ---------- Collection: binders + owned cards, stored locally ---------- */
+function colNorm(v){
+  if(v && Array.isArray(v.items) && Array.isArray(v.binders)){
+    if(!Array.isArray(v.wantsExclude)) v.wantsExclude = [];
+    if(!Array.isArray(v.wantsManual)) v.wantsManual = [];
+    return v;
+  }
+  return null;
+}
+/* 3.38: the collection lives in the big store too (~1 kB per card filled the
+   small store at a few thousand cards). A copy in the small store -- older
+   versions, a restore, sync, or a save while the big store was out -- is the
+   newest truth: it is read, moved over, and only then removed. */
+let _colIdb = false, _colReadyP = null, _colReadyDone = false, _colEarly = false;
 function loadCollection(){
-  try{
-    const v = JSON.parse(localStorage.getItem(LS_PREFIX+'collection')||'null');
-    if(v && Array.isArray(v.items) && Array.isArray(v.binders)){
-      if(!Array.isArray(v.wantsExclude)) v.wantsExclude = [];
-      if(!Array.isArray(v.wantsManual)) v.wantsManual = [];
-      return v;
-    }
-  }catch(e){}
+  let txt = null;
+  try{ txt = localStorage.getItem(LS_PREFIX+'collection'); }catch(e){}
+  if(txt){
+    try{ const v = colNorm(JSON.parse(txt)); if(v){ if(_colIdb) colMoveToBig(txt); return v; } }catch(e){}
+  }
+  if(_colIdb && state.collection && Array.isArray(state.collection.items)) return state.collection;
   return {binders:[], items:[], wantsExclude:[], wantsManual:[]};
+}
+function colMoveToBig(txt){
+  bigPut('collection', txt).then(ok=>{ if(ok){ try{ if(localStorage.getItem(LS_PREFIX+'collection') === txt) _lsDelRaw.call(localStorage, LS_PREFIX+'collection'); }catch(e){} } else storeErrNote('collectie (groot)', 'move failed'); });
+}
+function colStoreReady(){
+  if(_colReadyP) return _colReadyP;
+  _colReadyP = (async ()=>{
+    let big; try{ big = await bigGet('collection'); }catch(e){ big = undefined; }
+    if(big === undefined){ _colReadyDone = true; return; }   // no big store: the small one as before
+    _colIdb = true;
+    let txt = null; try{ txt = localStorage.getItem(LS_PREFIX+'collection'); }catch(e){}
+    if(txt){ colMoveToBig(txt); _colReadyDone = true; return; }   // state.collection already holds it
+    let v = null; try{ v = big ? colNorm(JSON.parse(big)) : null; }catch(e){}
+    if(v){
+      const early = state.collection;
+      state.collection = v;
+      // cards added in the first instant, before the big store answered
+      if(_colEarly && early && Array.isArray(early.items)){
+        const key = (it)=>[it.name, it.set, it.cn, it.foil ? 1 : 0, it.binder || '', it.cond || ''].join('|');
+        const have = new Set(v.items.map(key));
+        early.items.forEach(it=>{ if(!have.has(key(it))) v.items.push(it); });
+      }
+      state._ownedSet = null;
+    }
+    _colReadyDone = true;
+    if(_colEarly) saveCollection();
+    try{ if(v && (state.screen === 'collection' || state.screen === 'decklist')) render(); }catch(e){}
+  })();
+  return _colReadyP;
 }
 /* Collection items froze their price (it.eur) on the day they were added —
    which made the total-value graph a flat recording of a number that could
@@ -19297,8 +19367,19 @@ async function repriceCollectionDaily(){
 function saveCollection(){
   state._ownedSet = null;
   state._colArtVer = (state._colArtVer || 0) + 1;   // 1.96: owned art follows
+  if(!_colReadyDone){ _colEarly = true; return; }   // 3.38: saved once the big store has answered
+  if(_colIdb){
+    const txt = JSON.stringify(state.collection);
+    syncNoteChange('collection', false);
+    bigPut('collection', txt).then(ok=>{
+      if(ok){ try{ if(localStorage.getItem(LS_PREFIX+'collection') != null) _lsDelRaw.call(localStorage, LS_PREFIX+'collection'); }catch(e){} return; }
+      storeErrNote('collectie (groot)', 'write failed'); _colIdb = false; saveCollection();
+    });
+    return;
+  }
   try{ localStorage.setItem(LS_PREFIX+'collection', JSON.stringify(state.collection)); }
   catch(e){
+    storeErrNote('collectie', e);
     // Make room: move any decks still in localStorage to the deck store, then retry.
     (async ()=>{
       try{
@@ -20096,6 +20177,12 @@ async function openShareQr(d, url, text){
     ${short ? `<div class="px-quick"><a class="ghost-btn" id="sqOpen" href="${escapeHtml(url)}" target="_blank" rel="noopener" style="flex:1;margin:0;text-align:center;">${T('Bekijk de pagina', 'View the page')}</a><button type="button" class="ghost-btn" id="sqStop" style="flex:1;margin:0;">${T('Stop met delen', 'Stop sharing')}</button></div>` : ''}
   </div>`;
   m.addEventListener('click', (e)=>{ if(e.target === m) brSheetClose('shareQrSheet'); });
+  // 3.38: also show it to friends, in their folder Shared with me -- second from the foot
+  { const row = document.createElement('label'); row.className = 'sq-pub';
+    row.style.cssText = 'display:flex;align-items:center;gap:10px;font-size:13.5px;color:var(--ink-text);padding:4px 2px;cursor:pointer;';
+    row.innerHTML = `<input type="checkbox" id="sqPub"${d.pub ? ' checked' : ''} style="width:20px;height:20px;accent-color:var(--brass);"><span>${T('Zichtbaar voor vrienden (Gedeeld met mij)', 'Visible to friends (Shared with me)')}</span>`;
+    const sh = m.querySelector('.bc-sheet'); sh.insertBefore(row, sh.firstElementChild ? sh.firstElementChild.nextSibling : null);
+    row.querySelector('#sqPub').addEventListener('change', (ev)=>profSetPublic(d, ev.target.checked)); }
   brSheetOpen(m, 'shareQrSheet', ()=>{});
   m.querySelector('#sqShare').addEventListener('click', async ()=>{
     if(appShareText(`${text}\n${url}`, d.name)) return;   // 2.39
@@ -20213,6 +20300,198 @@ async function publishDeckShare(d){
     return deckShareBase() + '/d/' + j.id;
   }catch(e){ return null; }
   finally{ clearTimeout(tm); }
+}
+/* ================= 3.38 PROFILES SHARED BETWEEN FRIENDS =================
+   No accounts: a secret profile key (it travels with sync to your own
+   devices) proves who you are to the server (/api/profile). A deck you mark
+   "visible to friends" (d.pub) is sent there -- its list, stats and deck log,
+   the same as a deck link. Sharing your profile gives an invite code; the
+   friend who opens it and you see each other's public decks, under Decks ->
+   Shared with me. Only friends can read them. */
+const PROF_LS = 'profile', PROF_SENT_LS = 'profSent', PROF_FRIENDS_LS = 'profFriends';
+const PEOPLE_SVG = '<svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19.5c.6-3.3 2.8-5.2 5.5-5.2s4.9 1.9 5.5 5.2"/><circle cx="16.8" cy="9" r="2.6"/><path d="M15.6 14.3c2.6-.2 4.5 1.5 5 4.6"/></svg>';
+function profGet(){ try{ return JSON.parse(localStorage.getItem(LS_PREFIX + PROF_LS) || 'null'); }catch(e){ return null; } }
+function profKey(create){
+  const p = profGet();
+  if(p && /^[0-9a-f]{32}$/.test(p.key || '')) return p.key;
+  if(!create) return null;
+  const b = new Uint8Array(16); crypto.getRandomValues(b);
+  const key = Array.from(b).map(x=>x.toString(16).padStart(2, '0')).join('');
+  try{ localStorage.setItem(LS_PREFIX + PROF_LS, JSON.stringify({ key, t: Date.now() })); }catch(e){}
+  return key;
+}
+async function profCall(body, create){
+  const key = profKey(create !== false); if(!key) return null;
+  const ctl = ('AbortController' in window) ? new AbortController() : null;
+  const tm = setTimeout(()=>{ try{ ctl && ctl.abort(); }catch(e){} }, 12000);
+  try{
+    const r = await fetch(deckShareBase() + '/api/profile', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ key }, body)), signal: ctl ? ctl.signal : undefined });
+    return await r.json().catch(()=>({ ok: false, error: 'http ' + r.status }));
+  }catch(e){ return null; }
+  finally{ clearTimeout(tm); }
+}
+async function profEnsureName(){
+  const n = proMyName(); if(n) return n;
+  const nl = appLang() === 'nl';
+  const v = await new Promise(res=>openInAppPrompt(nl ? 'Jouw naam' : 'Your name', nl ? 'Zo zien je vrienden je' : 'This is how your friends see you', '', x=>res(x)));
+  const name = String(v || '').trim().slice(0, 40);
+  if(name){ try{ localStorage.setItem(LS_PREFIX + 'authorName', name); }catch(e){} }
+  return name;
+}
+function profFriends(){ try{ const a = JSON.parse(localStorage.getItem(LS_PREFIX + PROF_FRIENDS_LS) || '[]'); return Array.isArray(a) ? a : []; }catch(e){ return []; } }
+async function profRefreshFriends(){
+  if(!profKey(false)) return null;
+  const j = await profCall({ action: 'friends' }, false);
+  if(!j || !j.ok || !Array.isArray(j.friends)) return null;
+  const txt = JSON.stringify(j.friends);
+  let was = null; try{ was = localStorage.getItem(LS_PREFIX + PROF_FRIENDS_LS); }catch(e){}
+  if(txt !== was){
+    try{ localStorage.setItem(LS_PREFIX + PROF_FRIENDS_LS, txt); }catch(e){}
+    try{ if(state.screen === 'decks' && !state.folderNav && !(state.deckFilter || '').trim()) render(); }catch(e){}
+  }
+  return j.friends;
+}
+function profHash(t){ let h = 2166136261; for(let i = 0; i < t.length; i++){ h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(16) + t.length.toString(16); }
+let _profPubT = null, _profPubBusy = false;
+function profPublishSoon(ms){ if(!profKey(false)) return; clearTimeout(_profPubT); _profPubT = setTimeout(profPublish, ms == null ? 15000 : ms); }
+async function profPublish(){
+  if(!profKey(false)) return;
+  if(_profPubBusy){ profPublishSoon(5000); return; }
+  _profPubBusy = true;
+  try{
+    let sent = {}; try{ sent = JSON.parse(localStorage.getItem(LS_PREFIX + PROF_SENT_LS) || '{}') || {}; }catch(e){}
+    const decks = []; let snaps = 0, more = false;
+    for(const d of (state.decksIndex || []).filter(x=>x.pub)){
+      let snap; try{ snap = await deckSharePayload(d); }catch(e){ continue; }
+      const h = profHash(JSON.stringify(snap));
+      const L = deckLeaders(d)[0], cv = deckCoverCard(d);
+      const e = { id: d.id, n: d.name || '', cmdr: L ? L.name : '', img: cv ? (cardImageMed(cv) || '') : '', fmt: deckFormat(d), ci: deckColorIdentity(d).join(''), h };
+      if(sent[d.id] !== h){ if(snaps < 6){ e.snap = snap; snaps++; } else more = true; }
+      decks.push(e);
+    }
+    const j = await profCall({ action: 'publish', name: proMyName(), decks }, false);
+    if(j && j.ok){ const ns = {}; (j.decks || []).forEach(x=>{ ns[x.id] = x.h; }); try{ localStorage.setItem(LS_PREFIX + PROF_SENT_LS, JSON.stringify(ns)); }catch(e){} if(more) profPublishSoon(3000); }
+    else profPublishSoon(120000);
+  }finally{ _profPubBusy = false; }
+}
+async function profSetPublic(d, on){
+  const nl = appLang() === 'nl';
+  if(on){ await profEnsureName(); profKey(true); d.pub = true; }
+  else delete d.pub;
+  persistDeck(d);
+  await profPublish();
+  toast(on ? (nl ? 'Je vrienden zien dit deck bij Gedeeld met mij.' : 'Your friends see this deck under Shared with me.') : (nl ? 'Dit deck is weer alleen voor jou.' : 'This deck is just yours again.'));
+  if(on && !profFriends().length) setTimeout(()=>toast(nl ? 'Tip: deel je profiel via Decks → + → Profiel delen.' : 'Tip: share your profile via Decks → + → Share profile.', 4500), 2600);
+}
+async function profInvite(){
+  const nl = appLang() === 'nl';
+  const name = await profEnsureName();
+  const j = await profCall({ action: 'invite' });
+  if(!j || !j.ok || !j.code){ toast(nl ? 'Delen lukte niet — ben je online?' : 'Sharing failed — are you online?'); return; }
+  try{ await profPublish(); }catch(e){}
+  const url = deckShareBase() + '/d/P' + j.code, nice = j.code.slice(0, 4) + '-' + j.code.slice(4);
+  const text = nl ? `${name || 'Iemand'} deelt decks met je in Deckhand. Open de link, of vul in Deckhand bij Decks → Gedeeld met mij de code ${nice} in. Daarna zien jullie elkaars openbare decks.`
+                  : `${name || 'Someone'} shares decks with you in Deckhand. Open the link, or enter the code ${nice} in Deckhand under Decks → Shared with me. Then you see each other's public decks.`;
+  if(appShareText(text + '\n' + url, 'Deckhand')) return;
+  if(navigator.share){ try{ await navigator.share({ title: 'Deckhand', text, url }); return; }catch(e){ if(e && e.name === 'AbortError') return; } }
+  try{ await navigator.clipboard.writeText(text + '\n' + url); toast(nl ? 'Uitnodiging gekopieerd.' : 'Invite copied.'); }catch(e){ toast(nl ? 'Code: ' + nice : 'Code: ' + nice, 8000); }
+}
+async function profAccept(code){
+  const nl = appLang() === 'nl';
+  code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^P(?=[A-Z0-9]{8}$)/, '');
+  if(code.length !== 8){ toast(nl ? 'Die code klopt niet.' : 'That code is not right.'); return false; }
+  const name = await profEnsureName();
+  const j = await profCall({ action: 'accept', code, name });
+  if(!j || !j.ok){
+    toast(!j ? (nl ? 'Geen verbinding — probeer het zo opnieuw.' : 'No connection — try again in a moment.')
+      : j.error === 'self' ? (nl ? 'Dat is je eigen uitnodiging.' : 'That is your own invite.')
+      : (nl ? 'Deze uitnodiging bestaat niet (meer).' : 'This invite does not exist (any more).'), 4500);
+    return false;
+  }
+  try{ await profPublish(); }catch(e){}
+  await profRefreshFriends();
+  toast(nl ? `Jij en ${j.friend.name || 'je vriend'} delen nu decks met elkaar.` : `You and ${j.friend.name || 'your friend'} now share decks.`, 4500);
+  openSharedSheet(j.friend.pid);
+  return true;
+}
+function profCheckLink(){
+  try{
+    const q = new URLSearchParams(location.search), ds = q.get('ds') || '';
+    if(!/^P[A-Z0-9]{8}$/.test(ds)) return;
+    history.replaceState(history.state, '', location.pathname);
+    setTimeout(()=>profAccept(ds), 600);
+  }catch(e){}
+}
+function sharedFolderTileHtml(){
+  const fr = profFriends(), nl = appLang() === 'nl';
+  if(!fr.length) return '';
+  const n = fr.reduce((a, f)=>a + ((f.decks || []).length), 0);
+  return `<div class="folder-tile" id="sharedFolderTile">
+      <div class="folder-face">${PEOPLE_SVG}</div>
+      <div class="folder-name">${nl ? 'Gedeeld met mij' : 'Shared with me'}</div>
+      <div class="folder-sub">${fr.length} ${nl ? (fr.length === 1 ? 'persoon' : 'personen') : (fr.length === 1 ? 'person' : 'people')} · ${n} deck${n === 1 ? '' : 's'}</div>
+    </div>`;
+}
+document.addEventListener('click', (e)=>{ if(e.target.closest && e.target.closest('#sharedFolderTile')){ e.stopPropagation(); openSharedSheet(); } });
+/* The shared folder: people first, then one person's public decks. The sheet
+   is anchored at the foot (bottom-up): the buttons in the DOM first. */
+async function openSharedSheet(pid){
+  const nl = appLang() === 'nl', T = (a, b)=>nl ? a : b;
+  let el = document.getElementById('sharedSheet');
+  if(!el){ el = document.createElement('div'); el.className = 'deckpick-scrim'; el.id = 'sharedSheet'; }
+  el.style.alignItems = 'flex-end';
+  // Opened by an invite link at start-up (no touch yet): stay out of history,
+  // or the first back press would sail past home onto the exit guard.
+  const noHist = !!(navigator.userActivation && !navigator.userActivation.hasBeenActive);
+  if(!el.isConnected){ brSheetOpen(el, 'sharedSheet', null, noHist); el.addEventListener('click', ev=>{ if(ev.target === el) brSheetClose('sharedSheet'); }); }
+  const paint = (friends)=>{
+    const f = pid ? friends.find(x=>x.pid === pid) : null;
+    if(pid && !f){ pid = null; }
+    const grid = f
+      ? ((f.decks || []).length ? `<div class="deck-grid">${f.decks.slice().sort((a, b)=>(b.t || 0) - (a.t || 0)).map(d=>`<div class="deck-tile" data-fdeck="${escapeHtml(d.id)}">
+          <div class="art" style="${d.img ? `background-image:url('${escapeHtml(d.img)}')` : ''}">${d.img ? '' : `<div class="ph">${fmtFolderGlyph(d.fmt || 'commander', 34)}</div>`}</div>
+          <div class="id-strip" style="background:${identityStripCss((d.ci || '').split('').filter(Boolean))}"></div>
+          <div class="body"><div class="nm">${escapeHtml(d.n || '')}</div><div class="meta"><span>${escapeHtml(fmtLabelOf(d.fmt || 'commander'))}</span></div></div>
+        </div>`).join('')}</div>` : `<div class="empty-note">${T(`${escapeHtml(f.name || 'Deze persoon')} heeft nog geen openbare decks.`, `${escapeHtml(f.name || 'This person')} has no public decks yet.`)}</div>`)
+      : (friends.length ? `<div class="deck-grid">${friends.map(x=>`<div class="folder-tile" data-fperson="${x.pid}"><div class="folder-face">${PEOPLE_SVG}</div><div class="folder-name">${escapeHtml(x.name || T('Naamloos', 'No name'))}</div><div class="folder-sub">${(x.decks || []).length} deck${(x.decks || []).length === 1 ? '' : 's'}</div></div>`).join('')}</div>`
+        : `<div class="empty-note">${T('Nog niemand deelt decks met je. Deel je profiel, of vul de code in die je kreeg.', 'Nobody shares decks with you yet. Share your profile, or enter the code you got.')}</div>`);
+    const acts = f
+      ? `<div class="px-quick"><button type="button" class="ghost-btn" id="shBack" style="flex:1;margin:0;">‹ ${T('Personen', 'People')}</button><button type="button" class="ghost-btn" id="shStop" style="flex:1;margin:0;">${T('Stop met delen', 'Stop sharing')}</button></div>`
+      : `<div class="px-quick"><button type="button" class="primary-btn" id="shInvite" style="flex:1;margin:0;">${T('Deel je profiel', 'Share your profile')}</button><button type="button" class="ghost-btn" id="shCode" style="flex:1;margin:0;">${T('Code invullen', 'Enter a code')}</button></div>`;
+    el.innerHTML = `<div class="deckpick bc-sheet" style="max-height:86vh;">
+      ${acts}
+      ${f ? `<p class="hint" style="margin:0;">${T('Tik een deck: lijst, stats en decklog. Kopiëren kan, aanpassen niet.', 'Tap a deck: list, stats and deck log. You can copy it, not change it.')}</p>` : ''}
+      ${grid}
+      <div class="bc-head"><div><b>${f ? escapeHtml(f.name || '') : T('Gedeeld met mij', 'Shared with me')}</b><span>${f ? T('Openbare decks', 'Public decks') : T('Vrienden die hun decks met je delen. Jij ziet hun openbare decks, zij de jouwe.', 'Friends who share their decks with you. You see their public decks, they see yours.')}</span></div></div>
+    </div>`;
+    el.querySelector('#shBack')?.addEventListener('click', ()=>{ pid = null; paint(friends); });
+    el.querySelector('#shInvite')?.addEventListener('click', ()=>profInvite());
+    el.querySelector('#shCode')?.addEventListener('click', async ()=>{ const v = await new Promise(res=>openInAppPrompt(T('Code invullen', 'Enter a code'), 'ABCD-1234', '', x=>res(x))); if(v) profAccept(v); });
+    el.querySelector('#shStop')?.addEventListener('click', ()=>{
+      openInAppConfirm(T(`Stoppen met delen met ${f.name || 'deze persoon'}? Jullie zien elkaars decks dan niet meer.`, `Stop sharing with ${f.name || 'this person'}? You will no longer see each other's decks.`), async ok=>{
+        if(!ok) return;
+        const j = await profCall({ action: 'unfriend', pid: f.pid }, false);
+        if(!j || !j.ok){ toast(T('Dat lukte niet — probeer het zo opnieuw.', 'That did not work — try again in a moment.')); return; }
+        pid = null; const fr = (await profRefreshFriends()) || profFriends().filter(x=>x.pid !== f.pid); paint(fr);
+      }, { ok: T('Stoppen', 'Stop'), danger: true });
+      const c = document.getElementById('inAppConfirm'); if(c) c.style.zIndex = 230;
+    });
+    el.querySelectorAll('[data-fperson]').forEach(t=>t.addEventListener('click', ()=>{ pid = t.dataset.fperson; paint(friends); }));
+    el.querySelectorAll('[data-fdeck]').forEach(t=>t.addEventListener('click', async ()=>{
+      t.style.opacity = '0.6';
+      const j = await profCall({ action: 'deck', pid: f.pid, id: t.dataset.fdeck }, false);
+      t.style.opacity = '';
+      if(!j || !j.ok || !j.deck || !j.deck.x){ toast(T('Dit deck kon niet geladen worden.', 'This deck could not be loaded.')); return; }
+      brSheetClose('sharedSheet');
+      await brAfterPop();
+      openShowcase(j.deck.x, { share: j.deck });   // inside the app: back closes it like any page
+    }));
+    // bottom-up: the sheet opens at its foot
+    const sh = el.querySelector('.bc-sheet'); if(sh) sh.scrollTop = sh.scrollHeight;
+  };
+  paint(profFriends());
+  const fresh = await profRefreshFriends();
+  if(fresh && el.isConnected) paint(fresh);
 }
 async function revokeDeckShare(d){
   try{
@@ -31088,10 +31367,11 @@ function bracketEstimate(d, combos2){
     try{ const n = c.name; if(!seenXt.has(n) && /\btakes? an extra turn\b|\bextra turns? after this one\b/i.test(oracleAllText(c) || '')){ seenXt.add(n); xt++; } }catch(e){}
   });
   const c2 = combos2 == null ? 0 : combos2;
+  const R = bkRules();   // 3.38: live limits when the maker has set them
   let b = 2;
   if(gc > 0) b = 3;
-  if(fm > 0 || c2 > 0 || gc > 3 || xt > 1) b = 4;
-  if(gc > 6 || fm > 3) b = 5;
+  if(fm > 0 || c2 > 0 || gc > R.gc3 || xt > R.xt2) b = 4;
+  if(gc > R.gc4 || fm > R.fm4) b = 5;
   return { b, gc, c2, fm, xt };
 }
 /* ── Price history ─ the daily breadcrumbs the recorder has been leaving
@@ -32128,7 +32408,7 @@ async function fillBanList(fmt, box){
       + (fmt === 'commander' && gcLiveSet() ? (()=>{
           // 3.21: the Game Changers ride along with Commander's list
           const NLb = appLang() === 'nl', all = _gcLive.names;
-          const fm = all.filter(n=>GC_FAST_MANA.has(n)), rest = all.filter(n=>!GC_FAST_MANA.has(n));
+          const FS = bkFastSet(), fm = all.filter(n=>FS.has(n)), rest = all.filter(n=>!FS.has(n));
           return `<div><div class="ban-sub">Game Changers · ${all.length}</div>`
             + (fm.length ? `<div class="l2">${NLb ? 'Snelle mana (permanent)' : 'Permanent fast mana'} · ${fm.length}</div>${grid(fm)}` : '')
             + `<div class="l2">${NLb ? 'Overige' : 'Others'} · ${rest.length}</div>${grid(rest)}</div>`;
@@ -35219,7 +35499,19 @@ async function diagnosticsText(){
     }catch(e){}
     let dev = '';
     try{ dev = 'toestel: ' + (navigator.hardwareConcurrency || '?') + ' kernen' + (navigator.deviceMemory ? ', ' + navigator.deviceMemory + ' GB' : '') + ', scherm ' + window.innerWidth + '\u00D7' + window.innerHeight; }catch(e){}
-    const text = ['Deckhand v' + APP_VERSION, bulk, lane, boot, boot2, dev, '--- stopwatch (newest last) ---']
+    // 3.38: how full the small store is, what fills it, and the big store
+    let store = 'opslag: onbekend';
+    try{
+      let tot = 0; const per = [];
+      for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); const v = localStorage.getItem(k) || ''; const n = (k.length + v.length) * 2; tot += n; if(k.indexOf(LS_PREFIX) === 0) per.push([k.slice(LS_PREFIX.length), n]); }
+      per.sort((a, b)=>b[1] - a[1]);
+      const kb = (n)=>Math.round(n / 1024) + 'kB';
+      store = 'opslag klein: ' + kb(tot) + ' van ~5120kB (' + per.slice(0, 4).map(x=>x[0] + ' ' + kb(x[1])).join(', ') + ')';
+      try{ const est = await capped(navigator.storage.estimate()); if(est) store += ' · groot: ' + Math.round((est.usage || 0) / 1048576) + ' van ' + Math.round((est.quota || 0) / 1048576) + ' MB'; }catch(e){}
+      store += ' · potjes: ' + proGamesAll().length + (_proGamesIdb ? ' (groot)' : ' (klein)') + ' · collectie: ' + ((state.collection && state.collection.items.length) || 0) + (_colIdb ? ' (groot)' : ' (klein)');
+      if(_storeErr.length) store += '\nopslagfouten: ' + _storeErr.join(' | ');
+    }catch(e){}
+    const text = ['Deckhand v' + APP_VERSION, bulk, lane, boot, boot2, dev, store, '--- stopwatch (newest last) ---']
       .concat(_swLog.length ? _swLog : ['(nog niets gemeten)'])
       .concat(['--- network journal (newest last) ---'])
       .concat((_sfLog && _sfLog.length) ? _sfLog : ['(empty)']).join('\n');
@@ -40473,7 +40765,7 @@ function banPillarsHtml(){
    device last changed it; the newest change wins, piece by piece.
    A probe every few minutes costs a few bytes; data only moves when
    something changed. Caches, prices and device-only switches never sync. */
-const SYNC_KEYS = new Set(['packages', 'collection', 'folders', 'globalTags', 'printPrefs', 'printPrefsPlaced', 'trade', 'priceWatch', 'draftNames', 'authorName', 'lang', 'settings:app', 'budgetFloor', 'lifeFmt', 'logEndings', 'lifeGames', 'lifeNames']);
+const SYNC_KEYS = new Set(['packages', 'collection', 'folders', 'globalTags', 'printPrefs', 'printPrefsPlaced', 'trade', 'priceWatch', 'draftNames', 'authorName', 'lang', 'settings:app', 'budgetFloor', 'lifeFmt', 'logEndings', 'lifeGames', 'lifeNames', 'profile']);
 const SYNC_URL = '/.netlify/functions/sync';
 let _syncQuiet = 0, _syncTimer = null, _syncBusy = false, _syncMetaT = null;
 const _lsSetRaw = Storage.prototype.setItem, _lsDelRaw = Storage.prototype.removeItem;
@@ -40540,6 +40832,8 @@ function syncValueOf(k){
     const c = {}; Object.keys(d).forEach(x=>{ if(x !== '_saveStatus') c[x] = d[x]; });
     return JSON.stringify(slimDeckForSave(c));
   }
+  if(k === LIFE_GAMES_KEY && _proGamesMem) return proGamesSyncText();   // 3.38: the games live in the big store
+  if(k === 'collection' && _colIdb){ try{ const t = localStorage.getItem(LS_PREFIX + k); if(t != null) return t; }catch(e){} return state.collection ? JSON.stringify(state.collection) : null; }
   try{ return localStorage.getItem(LS_PREFIX + k); }catch(e){ return null; }
 }
 function syncPending(){
@@ -40560,7 +40854,7 @@ function syncPending(){
 function syncSeed(t){
   const m = syncMeta();
   (state.decksIndex || []).forEach(d=>{ const k = 'deck:' + d.id; if(!m[k]) m[k] = { t }; });
-  SYNC_KEYS.forEach(k=>{ try{ if(!m[k] && localStorage.getItem(LS_PREFIX + k) != null) m[k] = { t }; }catch(e){} });
+  SYNC_KEYS.forEach(k=>{ try{ if(!m[k] && (localStorage.getItem(LS_PREFIX + k) != null || (k === LIFE_GAMES_KEY && proGamesRaw().length) || (k === 'collection' && _colIdb && state.collection && state.collection.items.length))) m[k] = { t }; }catch(e){} });
   syncSaveMeta();
 }
 async function syncApply(changes){
@@ -40572,8 +40866,9 @@ async function syncApply(changes){
       const c = changes[k];
       if(k === 'lifeGames' && !c.del){                     // 2.90: games merge, they never overwrite
         let inc = []; try{ inc = JSON.parse(c.v) || []; }catch(e){}
-        const mine = proGamesRaw(), merged = JSON.stringify(proGamesMerge(mine, inc));
-        if(merged !== JSON.stringify(mine)){ try{ localStorage.setItem(LS_PREFIX + k, merged); }catch(e){} other.add(k); }
+        try{ await proGamesReady(); }catch(e){}
+        const mine = proGamesRaw(), mergedA = proGamesMerge(mine, inc), merged = JSON.stringify(mergedA);
+        if(merged !== JSON.stringify(mine)){ proGamesWrite(mergedA); other.add(k); }
         const st = syncState(); if(st){ st.sent = st.sent || {}; st.sent[k] = Math.max(c.t, (st.sent[k] || 0)); }
         if(merged !== c.v){ m[k] = { t: Math.max(Date.now(), c.t + 1) }; resend = true; }
         else m[k] = { t: c.t };
@@ -40787,6 +41082,8 @@ function backupPayload(){
   (state.decksIndex||[]).forEach(d=>{
     try{ const c = {}; Object.keys(d).forEach(k=>{ if(k!=='_saveStatus') c[k] = d[k]; }); ls[LS_PREFIX+'deck:'+d.id] = JSON.stringify(slimDeckForSave(c)); }catch(e){}
   });
+  try{ const g = proGamesRaw(); if(g.length) ls[LS_PREFIX + LIFE_GAMES_KEY] = JSON.stringify(g); }catch(e){}   // 3.38: games from the big store
+  try{ if(!ls[LS_PREFIX + 'collection'] && state.collection) ls[LS_PREFIX + 'collection'] = JSON.stringify(state.collection); }catch(e){}   // 3.38: and the collection
   ls[LS_PREFIX + 'lastBackup'] = String(Date.now());
   return {
     app: 'admiral-deck-builder', v: 2, appVersion: APP_VERSION, exportedAt: new Date().toISOString(),
@@ -40918,6 +41215,7 @@ async function restoreFromFile(file){
       const deckKeys = keys.filter(k=>k.indexOf(LS_PREFIX+'deck:') === 0);
       const otherKeys = keys.filter(k=>k.indexOf(LS_PREFIX+'deck:') !== 0);
       const inDb = (await deckDbClear()) && (await deckDbPutMany(deckKeys.map(k=>[k, payload.ls[k]])));
+      try{ await proGamesDbPut([]); await bigPut('collection', null); }catch(e){}   // 3.38: the backup's games and collection come back in through the small store, then move over
       (inDb ? otherKeys : keys).forEach(k=>localStorage.setItem(k, payload.ls[k]));
     }catch(e){
       toast(nl ? 'Terugzetten liep vast op de opslag — maak ruimte vrij en probeer opnieuw.' : 'Restore hit a storage error — free some space and try again.');
@@ -41242,6 +41540,7 @@ async function openMakerPanel(){
     + row(T('Gedeelde decks', 'Shared decks'), j.shared)
     + (()=>{ const dead = deadOtags(); return row(T('Functietags', 'Function tags'), `${BUDGET_OTAGS.length - dead.length} / ${BUDGET_OTAGS.length}`,
         `<div class="hint" style="margin-top:4px;">${dead.length ? T('Niet meer bij Scryfall (verborgen): ', 'Gone from Scryfall (hidden): ') + escapeHtml(dead.join(', ')) : T('Alle tags werken bij Scryfall.', 'Every tag works on Scryfall.')}</div>`); })()
+    + `<div id="mkBkRow"></div>`
     + `<div style="padding:12px 0 4px;border-top:1px solid var(--line);"><div style="color:var(--ink-text);margin-bottom:8px;">${T('Verborgen functies', 'Hidden features')}</div>
         <div class="mk-feat">
           <button type="button" class="ghost-btn" id="mkDiag">${T('Diagnose kopi\u00ebren', 'Copy diagnostics')}</button>
@@ -41250,6 +41549,7 @@ async function openMakerPanel(){
           <button type="button" class="ghost-btn" id="mkDev">${T('Toestelnummer', 'Device number')}</button>
           <button type="button" class="ghost-btn" id="mkGuide">${T('Uitleg testen als nieuweling', 'Test the guide as a newcomer')}</button>
           <button type="button" class="ghost-btn mk-wide" id="mkFormat">${T('Admiral-format bewerken (live)', 'Edit the Admiral format (live)')}</button>
+          <button type="button" class="ghost-btn mk-wide" id="mkBrackets">${T('Bracketgrenzen bewerken (live)', 'Edit the bracket limits (live)')}</button>
         </div>
         <p class="hint" style="margin:8px 0 0;line-height:1.45;">${T('Ook zonder dit paneel: lang drukken op \u201cDeel de app\u201d = makerscode invullen (zo krijgt een nieuw toestel dit paneel); lang drukken op de regel met de versie onderaan Extras = diagnose kopi\u00ebren.', 'Without this panel too: long-press \u201cShare the app\u201d = enter the maker code (that is how a new device gets this panel); long-press the version line at the bottom of Extras = copy diagnostics.')}</p>
         <p class="hint" style="margin:8px 0 0;line-height:1.6;">${T('Beheer', 'Admin')}: <a class="mk-a" href="https://dash.cloudflare.com/" target="_blank" rel="noopener">Cloudflare</a> \u00b7 <a class="mk-a" href="https://resend.com/emails" target="_blank" rel="noopener">Resend</a> \u00b7 <a class="mk-a" href="https://platform.claude.com/" target="_blank" rel="noopener">Claude Console</a> \u00b7 <a class="mk-a" href="https://github.com/stefvdv/Deckhand/actions" target="_blank" rel="noopener">GitHub Actions</a></p></div>`
@@ -41259,7 +41559,76 @@ async function openMakerPanel(){
   body.querySelector('#mkInvite')?.addEventListener('click', ()=>{ brSheetClose('makerSheet'); shareAppGuarded(); });
   body.querySelector('#mkGuide')?.addEventListener('click', ()=>{ brSheetClose('makerSheet'); setTimeout(makerGuideTest, 300); });
   body.querySelector('#mkFormat')?.addEventListener('click', ()=>{ brSheetClose('makerSheet'); setTimeout(openFormatEditor, 300); });
+  body.querySelector('#mkBrackets')?.addEventListener('click', ()=>{ brSheetClose('makerSheet'); setTimeout(openBracketEditor, 300); });
+  makerBracketRow(body.querySelector('#mkBkRow'), row, T);
   body.querySelector('#mkDev')?.addEventListener('click', ()=>{ const d = judgeDevice(); try{ navigator.clipboard.writeText(d); }catch(e){} toast(T('Toestelnummer: ', 'Device number: ') + d); });
+}
+/* 3.38: the weekly robot's look at WotC's bracket pages (brackets-watch.json)
+   -- "changed" stays until the maker taps Seen. */
+const BK_SEEN_LS = 'bracketWatchSeen';
+async function makerBracketRow(box, row, T){
+  if(!box) return;
+  let w = null;
+  try{ const r = await fetch('brackets-watch.json?ts=' + Date.now(), { cache: 'no-store' }); if(r.ok) w = await r.json(); }catch(e){}
+  if(!box.isConnected) return;
+  const dmy = (iso)=>{ try{ const d = new Date(iso); return d.getDate() + '-' + (d.getMonth() + 1) + '-' + d.getFullYear(); }catch(e){ return '?'; } };
+  let seen = null; try{ seen = localStorage.getItem(LS_PREFIX + BK_SEEN_LS); }catch(e){}
+  const live = _bkLive ? T('live sinds ', 'live since ') + dmy(_bkLive.t) : T('ingebouwd (14-12-2026)', 'built in (14-12-2026)');
+  if(!w){ box.innerHTML = row(T('Bracketregels', 'Bracket rules'), T('nog niet gecontroleerd', 'not checked yet'), `<div class="hint" style="margin-top:4px;">${T('Grenzen: ', 'Limits: ')}${live}. ${T('De wekelijkse controle van de WotC-pagina’s heeft nog niet gedraaid.', 'The weekly check of the WotC pages has not run yet.')}</div>`); return; }
+  const fresh = w.changedAt && w.changedAt !== seen;
+  const links = (w.changes || []).flatMap(c=>(c.fresh || []).map(u=>u.startsWith('http') ? u : 'https://magic.wizards.com' + u));
+  box.innerHTML = row(T('Bracketregels', 'Bracket rules'), fresh ? `<span style="color:var(--danger-text, #e0806d);">⚠ ${T('gewijzigd', 'changed')}</span>` : T('geen wijziging', 'no change'),
+    `<div class="hint" style="margin-top:4px;line-height:1.5;">${T('Gecontroleerd ', 'Checked ')}${dmy(w.checkedAt)}${w.changedAt ? ' · ' + T('laatste wijziging ', 'last change ') + dmy(w.changedAt) : ''} · ${T('grenzen: ', 'limits: ')}${live}</div>`
+    + (fresh ? `<div class="hint" style="margin-top:6px;line-height:1.5;">${T('De WotC-pagina over brackets is veranderd. Lees hem en pas zo nodig de grenzen aan.', 'The WotC bracket page changed. Read it and adjust the limits if needed.')}${links.length ? '<br>' + links.slice(0, 4).map(u=>`<a class="mk-a" href="${escapeHtml(u)}" target="_blank" rel="noopener">${escapeHtml(u.replace(/^https:\/\/magic\.wizards\.com/, ''))}</a>`).join('<br>') : `<br><a class="mk-a" href="https://magic.wizards.com/en/formats/commander" target="_blank" rel="noopener">magic.wizards.com/en/formats/commander</a>`}</div>
+       <button type="button" class="ghost-btn" id="mkBkSeen" style="margin:8px 0 0;width:100%;">${T('Gezien', 'Seen')}</button>` : ''));
+  box.querySelector('#mkBkSeen')?.addEventListener('click', ()=>{ try{ localStorage.setItem(LS_PREFIX + BK_SEEN_LS, w.changedAt); }catch(e){} makerBracketRow(box, row, T); });
+}
+/* 3.38: the maker sets the bracket limits live -- how many Game Changers in
+   bracket 3 and 4, how many of them fast mana, how many extra-turn cards in
+   1-2, and which Game Changers count as fast mana. */
+function openBracketEditor(){
+  const NL = appLang() === 'nl', T = (a, b)=>NL ? a : b;
+  let el = document.getElementById('bkEditSheet');
+  if(!el){ el = document.createElement('div'); el.className = 'deckpick-scrim'; el.id = 'bkEditSheet'; }
+  brSheetOpen(el, 'bkEditSheet');
+  el.style.alignItems = 'center';
+  const R = bkRules(), fast = [...bkFastSet()];
+  const num = (id, v, label)=>`<label style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin:8px 0;">${label}<input id="${id}" type="number" min="0" max="60" value="${v}" style="width:72px;"></label>`;
+  el.innerHTML = `<div class="deckpick fmed" style="border-radius:16px;margin:auto;max-width:520px;width:calc(100% - 24px);max-height:calc(100dvh - 32px);overflow-y:auto;box-sizing:border-box;">
+    <h4>${T('Bracketgrenzen bewerken', 'Edit the bracket limits')}</h4>
+    <p class="fmed-st">${_bkLive ? T('Nu actief: jouw live versie.', 'Active now: your live version.') : T('Nu actief: de ingebouwde grenzen (14-12-2026).', 'Active now: the built-in limits (14-12-2026).')} ${T('Publiceren geldt meteen voor iedereen.', 'Publishing applies to everyone at once.')}</p>
+    ${num('bkGc3', R.gc3, T('Bracket 3: max. Game Changers', 'Bracket 3: max Game Changers'))}
+    ${num('bkGc4', R.gc4, T('Bracket 4: max. Game Changers', 'Bracket 4: max Game Changers'))}
+    ${num('bkFm4', R.fm4, T('Bracket 4: max. snelle mana', 'Bracket 4: max fast mana'))}
+    ${num('bkXt2', R.xt2, T('Bracket 1–2: max. extra-beurtkaarten', 'Bracket 1–2: max extra-turn cards'))}
+    <label>${T('Snelle mana', 'Fast mana')}<small>${T('Game Changers die als snelle mana tellen; één kaart per regel', 'Game Changers that count as fast mana; one card per line')}</small></label>
+    <textarea id="bkFast" rows="8" spellcheck="false" autocapitalize="off" autocomplete="off">${escapeHtml(fast.join('\n'))}</textarea>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;">
+      ${_bkLive ? `<button type="button" class="ghost-btn" id="bkReset" style="flex:1 1 100%;margin:0;">${T('Terug naar de ingebouwde grenzen', 'Back to the built-in limits')}</button>` : ''}
+      <button type="button" class="dp-cancel" id="bkClose" style="flex:1;margin:0;">${T('Sluiten', 'Close')}</button>
+      <button type="button" class="primary-btn" id="bkPub" style="flex:1;margin:0;">${T('Publiceren', 'Publish')}</button>
+    </div></div>`;
+  const close = ()=>brSheetClose('bkEditSheet');
+  el.addEventListener('click', ev=>{ if(ev.target === el) close(); });
+  el.querySelector('#bkClose').addEventListener('click', close);
+  const send = async (payload)=>{
+    try{ const r = await fetch(deckShareBase() + '/api/brackets', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ device: judgeDevice() }, payload)) }); return await r.json(); }
+    catch(e){ return null; }
+  };
+  const after = async (j)=>{
+    if(!j || !j.ok){ toast(j && j.error === 'owner' ? T('Dit toestel is niet als maker bekend. Vul je makerscode opnieuw in.', 'This device is not known as the maker. Enter your maker code again.') : T('Publiceren lukte niet. Controleer de getallen.', 'Publishing failed. Check the numbers.')); return; }
+    close(); toast(T('Live voor iedereen.', 'Live for everyone.'));
+    await bkLiveFetch();
+  };
+  el.querySelector('#bkPub').addEventListener('click', ()=>{
+    const v = (id)=>+el.querySelector('#' + id).value;
+    const rules = { gc3: v('bkGc3'), gc4: v('bkGc4'), fm4: v('bkFm4'), xt2: v('bkXt2'), fast: el.querySelector('#bkFast').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean) };
+    if(![rules.gc3, rules.gc4, rules.fm4, rules.xt2].every(n=>Number.isInteger(n) && n >= 0) || rules.gc4 < rules.gc3){ toast(T('Vul hele getallen in; bracket 4 minstens zoveel als 3.', 'Use whole numbers; bracket 4 at least as many as 3.')); return; }
+    openInAppConfirm(T('Meteen live voor iedereen? Alle bracketschattingen rekenen dan met deze grenzen.', 'Live for everyone now? Every bracket estimate then uses these limits.'), async (ok)=>{ if(ok) after(await send({ rules })); }, { ok: T('Publiceren', 'Publish') });
+  });
+  el.querySelector('#bkReset')?.addEventListener('click', ()=>{
+    openInAppConfirm(T('Je live grenzen weghalen? Dan gelden de ingebouwde weer, voor iedereen.', 'Remove your live limits? Then the built-in ones apply again, for everyone.'), async (ok)=>{ if(ok) after(await send({ reset: true })); }, { danger: true, ok: T('Weghalen', 'Remove') });
+  });
 }
 /* 3.28: the maker edits Admiral's format -- banlist, Universes Beyond sets,
    rules -- and publishes it live: every app picks it up (at start, on
@@ -46074,15 +46443,74 @@ async function proImportDeck(u){
   }catch(e){ return fail(); }
 }
 /* ---- the end of the game ---- */
-function proGamesAll(){ try{ const a = JSON.parse(localStorage.getItem(LS_PREFIX + LIFE_GAMES_KEY) || '[]'); return Array.isArray(a) ? a.filter(g=>g && g.id && Array.isArray(g.players)) : []; }catch(e){ return []; } }
-function proGamesRaw(){ try{ const a = JSON.parse(localStorage.getItem(LS_PREFIX + LIFE_GAMES_KEY) || '[]'); return Array.isArray(a) ? a.filter(g=>g && g.id) : []; }catch(e){ return []; } }
+/* 3.38: the games live in the big store (IndexedDB, hundreds of MB), like
+   the decks. The app works on a copy in memory; every change is written
+   through. Games still in the small store (localStorage, ~5 MB for the whole
+   site) move over on the first start, and only leave it once IndexedDB has
+   them. Without IndexedDB the small store is used as before. */
+let _proGamesMem = null, _proGamesIdb = false, _proGamesReadyP = null, _proGamesDbP = null;
+function proGamesLsRead(){ try{ const a = JSON.parse(localStorage.getItem(LS_PREFIX + LIFE_GAMES_KEY) || '[]'); return Array.isArray(a) ? a : []; }catch(e){ return []; } }
+function proGamesDbOpen(){
+  if(_proGamesDbP) return _proGamesDbP;
+  _proGamesDbP = new Promise((res)=>{
+    try{
+      const req = indexedDB.open('admiral-store', 1);
+      req.onupgradeneeded = ()=>{ try{ req.result.createObjectStore('kv'); }catch(e){} };
+      req.onsuccess = ()=>res(req.result);
+      req.onerror = ()=>res(null);
+      req.onblocked = ()=>res(null);
+    }catch(e){ res(null); }
+  });
+  _proGamesDbP.then(db=>{ if(!db) _proGamesDbP = null; });
+  return _proGamesDbP;
+}
+/* The big store's shelves: 'games' and 'collection', each one JSON text. */
+async function bigGet(key){
+  const db = await proGamesDbOpen(); if(!db) return undefined;
+  return await new Promise((res)=>{
+    try{ const rq = db.transaction('kv').objectStore('kv').get(key); rq.onsuccess = ()=>res(rq.result == null ? null : rq.result); rq.onerror = ()=>res(undefined); }
+    catch(e){ res(undefined); }
+  });
+}
+async function bigPut(key, text){
+  const db = await proGamesDbOpen(); if(!db) return false;
+  return await new Promise((res)=>{
+    try{ const tx = db.transaction('kv', 'readwrite'); const st = tx.objectStore('kv'); if(text == null) st.delete(key); else st.put(text, key); tx.oncomplete = ()=>res(true); tx.onerror = ()=>res(false); tx.onabort = ()=>res(false); }
+    catch(e){ res(false); }
+  });
+}
+function proGamesDbGet(){ return bigGet('games'); }
+function proGamesDbPut(arr){ return bigPut('games', JSON.stringify(arr)); }
+function proGamesReady(){
+  if(_proGamesReadyP) return _proGamesReadyP;
+  _proGamesReadyP = (async ()=>{
+    let idb; try{ idb = await proGamesDbGet(); }catch(e){ idb = undefined; }
+    if(idb === undefined){ _proGamesIdb = false; return; }            // no big store here: stay in localStorage
+    let fromDb = []; try{ fromDb = idb ? JSON.parse(idb) : []; }catch(e){ fromDb = []; }
+    const lsTxt = (()=>{ try{ return localStorage.getItem(LS_PREFIX + LIFE_GAMES_KEY); }catch(e){ return null; } })();
+    const fromLs = proGamesLsRead();
+    const merged = (_proGamesMem && _proGamesMem.length) ? proGamesMerge(proGamesMerge(fromDb, fromLs), _proGamesMem) : proGamesMerge(fromDb, fromLs);
+    _proGamesMem = merged; _proGamesIdb = true;
+    if(lsTxt != null || merged.length !== fromDb.length){
+      const ok = await proGamesDbPut(merged);
+      // moved: free the small store, quietly (no "deleted" for sync)
+      if(ok && lsTxt != null){ try{ if(localStorage.getItem(LS_PREFIX + LIFE_GAMES_KEY) === lsTxt) _lsDelRaw.call(localStorage, LS_PREFIX + LIFE_GAMES_KEY); }catch(e){} }
+      if(!ok) _proGamesIdb = false;
+    }
+  })();
+  return _proGamesReadyP;
+}
+function proGamesRaw(){ return (_proGamesMem || proGamesLsRead()).filter(g=>g && g.id); }
+function proGamesAll(){ return proGamesRaw().filter(g=>Array.isArray(g.players)); }
+let _storeErr = [];   // 3.38: failed saves, for the diagnostics
+function storeErrNote(what, e){ try{ _storeErr.push(new Date().toISOString().slice(11, 19) + ' ' + what + ': ' + ((e && (e.name || e.message)) || e || '?')); if(_storeErr.length > 8) _storeErr.shift(); sfJournal('opslag-fout ' + what + ': ' + ((e && (e.name || e.message)) || e || '?')); }catch(x){} }
 /* 2.90: the games travel with sync. A deleted game leaves a small marker
    (id + time) so another device does not bring it back; per game the newest
    version wins. */
 function proGamesPack(live, tombs){
   const ids = new Set(live.map(g=>g.id));
   const t = tombs.filter(x=>!ids.has(x.id)).sort((a, b)=>(b.t || 0) - (a.t || 0)).slice(0, 200);
-  return live.slice().sort((x, y)=>(y.t || 0) - (x.t || 0)).slice(0, 100).concat(t);
+  return live.slice().sort((x, y)=>(y.t || 0) - (x.t || 0)).slice(0, 300).concat(t);   // 3.38: 300 now the big store holds them
 }
 /* 3.37: a full phone storage made the save fail without a word -- and the
    game report then said "no longer saved". Now: the newest games are kept
@@ -46098,10 +46526,29 @@ function proGamesWrite(packed){
     (a)=>{ const live = a.filter(g=>!g.del), tomb = a.filter(g=>g.del).slice(0, 50); return live.map((g, i)=>lite(g, i < 20)).concat(tomb); },
     (a)=>{ const live = a.filter(g=>!g.del).slice(0, 60), tomb = a.filter(g=>g.del).slice(0, 20); return live.map((g, i)=>lite(g, i < 3)).concat(tomb); }
   ];
-  for(const f of steps){
-    try{ localStorage.setItem(key, JSON.stringify(f(packed))); return true; }catch(e){}
+  if(_proGamesIdb){
+    _proGamesMem = packed;
+    if(!_syncQuiet) syncNoteChange(LIFE_GAMES_KEY, false);
+    proGamesDbPut(packed).then(ok=>{ if(!ok){ storeErrNote('potjes (groot)', 'write failed'); _proGamesIdb = false; proGamesWrite(packed); } });
+    return true;
   }
+  let err = null;
+  for(const f of steps){
+    try{ const v = f(packed); localStorage.setItem(key, JSON.stringify(v)); if(_proGamesMem) _proGamesMem = v; return true; }catch(e){ err = e; }
+  }
+  storeErrNote('potjes', err);
   return false;
+}
+/* What sync sends: one piece may hold at most ~1.9 MB, so older games travel
+   without their graph and deck lists when the whole set is bigger. */
+function proGamesSyncText(){
+  const all = proGamesRaw();
+  const lite = (g)=>{ if(g.del) return g; const o = Object.assign({}, g); delete o.snaps; delete o.lines; o.players = (g.players || []).map(p=>{ const q = Object.assign({}, p); delete q.cards; return q; }); return o; };
+  for(const keep of [Infinity, 40, 10, 0]){
+    let i = 0;
+    const txt = JSON.stringify(all.map(g=>g.del ? g : (i++ < keep ? g : lite(g))));
+    if(txt.length < 1700000 || keep === 0) return txt;
+  }
 }
 function proGamesSave(a){
   const ok = proGamesWrite(proGamesPack(a, proGamesRaw().filter(x=>x.del)));
@@ -49637,6 +50084,7 @@ async function moveIn(){
     drop.forEach(k=>{ try{ _lsDelRaw.call(localStorage, k); }catch(e){} });
     const deckKeys = keys.filter(k=>k.indexOf(LS_PREFIX + 'deck:') === 0), otherKeys = keys.filter(k=>k.indexOf(LS_PREFIX + 'deck:') !== 0);
     const inDb = (await deckDbClear()) && (await deckDbPutMany(deckKeys.map(k=>[k, p.ls[k]])));
+    try{ await proGamesDbPut([]); await bigPut('collection', null); }catch(e){}
     (inDb ? otherKeys : keys).forEach(k=>{
       let v = p.ls[k];
       // a linked device starts afresh against the new server: everything goes up once
@@ -50265,10 +50713,13 @@ qdbPrune();
 setTimeout(()=>{ try{ hydrateTileArtReady(); }catch(e){} }, 1500);
 setTimeout(()=>{ try{ preloadBrowseTileArt(); }catch(e){} }, 6000);
 loadFormatFile().then(()=>resolveLegalSets()).then(()=>checkForNewSets()).then(()=>{ maybeShowFormatChanges(); classifyUBBans(); });
+try{ proGamesReady(); }catch(e){}   // 3.38: games from the big store, in parallel with the decks
 loadDecksIndex().then(async ()=>{
   try{ if(await moveOut()) return; if(await moveIn()) return; }catch(e){}   // 2.67: the move
   if(!accessOk()){ accessGate(); return; }   // 2.69: by invitation
   accessCleanUrl(); setTimeout(sharePeek, 2500);
+  try{ profCheckLink(); }catch(e){}   // 3.38: a profile invite
+  setTimeout(()=>{ try{ profRefreshFriends(); profPublishSoon(30000); }catch(e){} }, 4000);
   if(state.screen==='decks') render();
   // A share link keeps the splash up until the deck page itself is drawn —
   // flashing the home screen first made receivers doubt the link worked.

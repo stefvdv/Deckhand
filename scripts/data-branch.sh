@@ -23,7 +23,7 @@
 # =============================================================================
 set -euo pipefail
 
-FILES="oracle-slim.jsonl.gz rulings-slim.jsonl.gz bulk-meta.json tags-slim.jsonl.gz tags-index.json combos-slim.jsonl.gz prices-slim.tsv.gz prices-meta.json arthash.tsv.gz arthash-meta.json meta.json"
+FILES="oracle-slim.jsonl.gz rulings-slim.jsonl.gz bulk-meta.json tags-slim.jsonl.gz tags-index.json combos-slim.jsonl.gz prices-slim.tsv.gz prices-meta.json arthash.tsv.gz arthash-meta.json meta.json brackets-watch.json"
 DATA_DIR="${DATA_DIR:-data}"
 STAMP=".data-before.sha"
 
