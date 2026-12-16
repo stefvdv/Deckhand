@@ -187,10 +187,11 @@ export async function onProfileApi(req, env, json, underLimit){
     if(typeof body.name === 'string' && !me.name) me.name = str(body.name.trim(), 40);
     me.friends = me.friends || []; other.friends = other.friends || [];
     if(me.friends.length >= MAX_FRIENDS || other.friends.length >= MAX_FRIENDS) return json({ ok: false, error: 'full' }, 400);
+    const already = me.friends.includes(inv.pid) && other.friends.includes(pid);
     if(!me.friends.includes(inv.pid)) me.friends.push(inv.pid);
     if(!other.friends.includes(pid)) other.friends.push(pid);
     await putP(pid, me); await putP(inv.pid, other);
-    await pushEvent(inv.pid, other, { k: 'friend' });   // 3.39
+    if(!already) await pushEvent(inv.pid, other, { k: 'friend' });   // 3.39 (3.43: once, not on every repeat of the link)
     return json({ ok: true, friend: { pid: inv.pid, name: other.name || '' } });
   }
   if(a === 'friends'){
@@ -231,6 +232,20 @@ export async function onProfileApi(req, env, json, underLimit){
     return json({ ok: true });
   }
   /* ---------- 3.39: likes, comments, notifications ---------- */
+  // 3.43: how many likes and comments each public deck of a person has
+  if(a === 'counts'){
+    const fp = String(body.pid || pid);
+    if(!/^[0-9a-f]{16}$/.test(fp)) return json({ ok: false, error: 'id' }, 400);
+    const p = fp === pid ? me : await getP(fp);
+    if(!p || !canSee(fp, p)) return json({ ok: false, error: 'friend' }, 403);
+    const counts = {};
+    for(const d of (p.decks || []).slice(0, 120)){
+      const so = await st.get('ps:' + fp + ':' + d.id, { type: 'json' });
+      const l = so ? (so.likes || []).length : 0, c = so ? (so.cm || []).length : 0;
+      if(l || c) counts[d.id] = [l, c, so && (so.likes || []).includes(pid) ? 1 : 0];
+    }
+    return json({ ok: true, pid, counts });
+  }
   if(a === 'social'){
     const fp = String(body.pid || ''), id = String(body.id || '');
     const acc = await deckAccess(fp, id); if(acc.err) return acc.err;
