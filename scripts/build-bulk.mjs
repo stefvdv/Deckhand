@@ -220,6 +220,38 @@ export async function* tapPrintSets(prints, into){
   }
   into.done = true;
 }
+/* 4.0: every English paper printing per card name, for Change printing
+   without asking Scryfall. One line per name:
+     name<TAB>id,set,cn,yyyymmdd,eur,eurfoil,r,flags;id,set,...
+   flags: n nonfoil, f foil, e etched, b a back face with its own picture.
+   Set names come first, as "@set<TAB>Set Name" lines. */
+export async function* tapPrintings(prints, into){
+  for await (const c of prints){
+    if(c && c.id && c.name && c.set && isPaperPrint(c) && !c.oversized && (!c.lang || c.lang === 'en') && c.image_status !== 'missing'
+      && (c.image_uris || (c.card_faces && c.card_faces[0] && c.card_faces[0].image_uris))){
+      const key = String(c.name).toLowerCase();
+      let a = into.by.get(key); if(!a){ a = []; into.by.set(key, a); }
+      const p = c.prices || {}, fin = Array.isArray(c.finishes) ? c.finishes : [];
+      const fl = (fin.includes('nonfoil') ? 'n' : '') + (fin.includes('foil') ? 'f' : '') + (fin.includes('etched') ? 'e' : '')
+        + (!c.image_uris && c.card_faces && c.card_faces[1] && c.card_faces[1].image_uris ? 'b' : '');
+      a.push([c.id, String(c.set).toLowerCase(), String(c.collector_number || '').replace(/[,;\t\n]/g, ''), String(c.released_at || '').replace(/-/g, ''),
+        p.eur || '', p.eur_foil || '', c.rarity ? String(c.rarity)[0] : '', fl].join(','));
+      const sk = String(c.set).toLowerCase();
+      if(!into.sets.has(sk)) into.sets.set(sk, String(c.set_name || '').replace(/[\t\n]/g, ' '));
+    }
+    yield c;
+  }
+  into.done = true;
+}
+export function printingLines(into){
+  const out = [];
+  for(const k of Array.from(into.sets.keys()).sort()) out.push('@' + k + '\t' + into.sets.get(k) + '\n');
+  for(const n of Array.from(into.by.keys()).sort()){
+    const a = into.by.get(n).slice().sort();
+    out.push(n + '\t' + a.join(';') + '\n');
+  }
+  return out;
+}
 export async function pickIconicArt(prints, wanted){
   // wanted: optional Set of oracle_ids; prints: iterable of printing objects
   const by = new Map();   // oracle_id -> Map(art -> { n, first, best })
@@ -578,10 +610,11 @@ async function main(){
   // The most recognisable art, from Default Cards (every printing). A failure
   // here only means this week's file shows Scryfall's own pick, as before.
   const printSets = { sets: new Map(), done: false };
+  const printings = { by: new Map(), sets: new Map(), done: false };   // 4.0
   try{
     const dEntry = idx.default_cards || idx['default-cards'];
     if(!dEntry) throw new Error('no default_cards entry');
-    const iconic = await pickIconicArt(tapPrintSets(bulkLines(requireDownloadUrl(dEntry, 'Default Cards')), printSets));
+    const iconic = await pickIconicArt(tapPrintings(tapPrintSets(bulkLines(requireDownloadUrl(dEntry, 'Default Cards')), printSets), printings));
     let set = 0;
     for(const t of oracleOut){
       const ia = t.o && iconic.get(t.o);
@@ -604,6 +637,15 @@ async function main(){
   }else{
     console.log('Print sets: left out this week (Default Cards pass incomplete: ' + printSets.sets.size + ' cards).');
   }
+  // 4.0: every printing per name -- only from a complete pass, else last
+  // week's file stays and the phone asks Scryfall as before
+  let printsSection = prev && prev.prints || null;
+  if(printings.done && printings.by.size > 25000){
+    const sha = await writeJsonlGz(`${OUT_DIR}/prints-slim.tsv.gz`, printingLines(printings));
+    let n = 0; for(const a of printings.by.values()) n += a.length;
+    printsSection = stampOf(prev && prev.prints, sha, { count: n, names: printings.by.size });
+    console.log(`prints-slim.tsv.gz: ${n} printings of ${printings.by.size} cards`);
+  }else console.log('prints-slim.tsv.gz: kept (Default Cards pass incomplete: ' + printings.by.size + ' names).');
   const oracleSha = await writeJsonlGz(`${OUT_DIR}/oracle-slim.jsonl.gz`, oracleOut.map(t=>JSON.stringify(t) + '\n'));
   console.log(`oracle-slim.jsonl.gz: ${oracleCount} cards (${skipped} skipped)`);
 
@@ -759,6 +801,7 @@ async function main(){
     built: NOW_ISO,
     oracle:  stampOf(prev && prev.oracle, oracleSha, { count: oracleCount, sourceUpdatedAt: idx.oracle_cards.updated_at }),
     rulings: rulingsSection || null,
+    prints:  printsSection,
     tags:    tagsSection || (tagIndexCount ? { index: tagIndexCount, cards: tagCards, built: NOW_ISO } : null),
     combos:  comboSha ? stampOf(prev && prev.combos, comboSha, { count: comboCount })
                       : ((prev && prev.combos) || { count: comboCount, built: NOW_ISO })
