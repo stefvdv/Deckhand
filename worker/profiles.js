@@ -63,7 +63,8 @@ const MAX_EVENTS = 60, MAX_COMMENTS = 200, UPD_GAP = 20 * 3600 * 1000;
 const PREF_KEYS = ['new', 'upd', 'like', 'cmt'];
 const MAX_GAMES = 400, MAX_GROUP_GAMES = 600, GAMES_OUT = 150;
 const X_KINDS = ['lend', 'trade', 'sug', 'chal'], MAX_X = 120;
-const wants = (p, k)=>!(p && p.prefs && p.prefs[k === 're' ? 'cmt' : (k === 'friend' || k === 'gjoin' || k === 'game' || X_KINDS.includes(k) || k === 'xans') ? 'new' : k] === false);
+const MAX_SG = 150;   // 4.1: suggested cuts and adds per deck
+const wants = (p, k)=>!(p && p.prefs && p.prefs[k === 're' || k === 'sgn' ? 'cmt' : (k === 'friend' || k === 'gjoin' || k === 'game' || X_KINDS.includes(k) || k === 'xans') ? 'new' : k] === false);
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 const sha = async (s)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))).map(b=>b.toString(16).padStart(2, '0')).join('');
 export const pidOf = async (key)=>(await sha('prof|' + key)).slice(0, 16);
@@ -250,8 +251,8 @@ export async function onProfileApi(req, env, json, underLimit){
     const counts = {};
     for(const d of (p.decks || []).slice(0, 120)){
       const so = await st.get('ps:' + fp + ':' + d.id, { type: 'json' });
-      const l = so ? (so.likes || []).length : 0, c = so ? (so.cm || []).length : 0;
-      if(l || c) counts[d.id] = [l, c, so && (so.likes || []).includes(pid) ? 1 : 0];
+      const l = so ? (so.likes || []).length : 0, c = so ? (so.cm || []).length : 0, sg = so ? (so.sg || []).length : 0;
+      if(l || c || sg) counts[d.id] = [l, c, so && (so.likes || []).includes(pid) ? 1 : 0, sg];
     }
     return json({ ok: true, pid, counts });
   }
@@ -264,7 +265,9 @@ export async function onProfileApi(req, env, json, underLimit){
     const likers = []; for(const x of so.likes || []) likers.push(await nameOf(x));
     const comments = [];
     for(const c of so.cm || []) comments.push({ id: c.id, name: c.name || await nameOf(c.by), x: c.x, t: c.t, card: c.card || '', mine: c.by === pid, del: c.by === pid || fp === pid });
-    return json({ ok: true, likes: (so.likes || []).length, liked: (so.likes || []).includes(pid), likers, comments, owner: fp === pid });
+    const sg = [];   // 4.1: the shared list of suggested cuts and adds
+    for(const x of so.sg || []) sg.push({ id: x.id, k: x.k, card: x.card, n: x.n || 1, x: x.x || '', name: x.name || await nameOf(x.by), t: x.t, upd: x.upd || 0, ename: x.ename || '', mine: x.by === pid, edit: x.by === pid || fp === pid });
+    return json({ ok: true, likes: (so.likes || []).length, liked: (so.likes || []).includes(pid), likers, comments, sg, owner: fp === pid });
   }
   if(a === 'like'){
     const fp = String(body.pid || ''), id = String(body.id || '');
@@ -312,6 +315,40 @@ export async function onProfileApi(req, env, json, underLimit){
     so.cm = so.cm.filter(o=>o.id !== cid);
     await st.setJSON('ps:' + fp + ':' + id, so);
     return json({ ok: true });
+  }
+  /* ---------- 4.1: suggested cuts and adds on a deck -- one list per deck,
+     seen by the owner and everyone who sees the deck; the writer and the
+     owner may change or remove an entry ---------- */
+  if(a === 'sgadd' || a === 'sgedit' || a === 'sgdel'){
+    const fp = String(body.pid || ''), id = String(body.id || '');
+    const acc = await deckAccess(fp, id); if(acc.err) return acc.err;
+    if(!(await underLimit(db, 'sg|' + pid, 200))) return json({ ok: false, error: 'limit' }, 429);
+    const so = await socialOf(fp, id);
+    so.sg = so.sg || [];
+    const k = body.k === 'cut' ? 'cut' : 'add';
+    const card = str(String(body.card || '').trim(), 120), x = str(String(body.x || '').trim(), 400);
+    const n = Math.max(1, Math.min(99, +body.n || 1));
+    const out = (e)=>({ id: e.id, k: e.k, card: e.card, n: e.n || 1, x: e.x || '', name: e.name || '', t: e.t, upd: e.upd || 0, ename: e.ename || '', mine: e.by === pid, edit: true });
+    if(a === 'sgadd'){
+      if(!card) return json({ ok: false, error: 'empty' }, 400);
+      const e = { id: newCode(), by: pid, name: (me && me.name) || '', k, card, n, x, t: Date.now() };
+      so.sg = so.sg.concat([e]).slice(-MAX_SG);
+      await st.setJSON('ps:' + fp + ':' + id, so);
+      const snip = (k === 'cut' ? '\u2212 ' : '+ ') + card;
+      if(fp !== pid) await pushEvent(fp, acc.p, { k: 'sgn', owner: fp, deck: id, dn: acc.entry.n, x: snip });
+      return json({ ok: true, item: out(e) });
+    }
+    const e = so.sg.find(o=>o.id === String(body.sid || ''));
+    if(!e) return json({ ok: false, error: 'gone' }, 404);
+    if(e.by !== pid && fp !== pid) return json({ ok: false, error: 'mine' }, 403);
+    if(a === 'sgdel'){ so.sg = so.sg.filter(o=>o !== e); await st.setJSON('ps:' + fp + ':' + id, so); return json({ ok: true }); }
+    if(card) e.card = card;
+    e.k = k; e.n = n; e.x = x; e.upd = Date.now(); e.ename = (me && me.name) || '';
+    await st.setJSON('ps:' + fp + ':' + id, so);
+    // the other side hears of a change to their entry, or to a suggestion on their deck
+    const to = e.by !== pid ? e.by : (fp !== pid ? fp : '');
+    if(to){ const p = to === fp ? acc.p : await getP(to); if(p) await pushEvent(to, p, { k: 'sgn', owner: fp, deck: id, dn: acc.entry.n, x: (e.k === 'cut' ? '\u2212 ' : '+ ') + e.card, ed: 1 }); }
+    return json({ ok: true, item: out(e) });
   }
   if(a === 'inbox'){
     const since = +body.since || 0;
