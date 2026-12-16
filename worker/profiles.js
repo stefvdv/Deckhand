@@ -34,14 +34,22 @@
      gleave { gid }             -> {}
      grename { gid, name }      -> {}                (the one who made it)
      groups                     -> { groups:[{ gid, name, mine, members:[{ pid, name, n, t, me }] }] }
-   "friends" also lists the people you only know through a group (via:'g'). */
+   "friends" also lists the people you only know through a group (via:'g').
+   3.41: games played together. The phone that ran the life counter posts
+   the game once; every player linked to a profile sees it.
+     gpost { game:{ id, t, fmt, dur, rounds, players:[{ pid, name, cmdr, art, place, win, first }] }, quiet? }
+                                -> { key }           (you must be one of the players)
+     gdel { id }                -> {}                (the one who posted it)
+     games { pid? | gid? }      -> { games:[...] }   (yours, yours with one friend, or a group's)
+   Event: game (someone logged a game you played in). */
 import { kvStore } from './store.js';
 
 const MAX_SNAP = 400_000, MAX_DECKS = 80, MAX_FRIENDS = 100, INVITE_DAYS = 14;
 const MAX_GROUPS = 20, MAX_MEMBERS = 40, GROUP_INVITE_DAYS = 60;
 const MAX_EVENTS = 60, MAX_COMMENTS = 200, UPD_GAP = 20 * 3600 * 1000;
 const PREF_KEYS = ['new', 'upd', 'like', 'cmt'];
-const wants = (p, k)=>!(p && p.prefs && p.prefs[k === 're' ? 'cmt' : (k === 'friend' || k === 'gjoin') ? 'new' : k] === false);
+const MAX_GAMES = 400, MAX_GROUP_GAMES = 600, GAMES_OUT = 150;
+const wants = (p, k)=>!(p && p.prefs && p.prefs[k === 're' ? 'cmt' : (k === 'friend' || k === 'gjoin' || k === 'game') ? 'new' : k] === false);
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 const sha = async (s)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))).map(b=>b.toString(16).padStart(2, '0')).join('');
 export const pidOf = async (key)=>(await sha('prof|' + key)).slice(0, 16);
@@ -366,6 +374,90 @@ export async function onProfileApi(req, env, json, underLimit){
     if(!name) return json({ ok: false, error: 'name' }, 400);
     g.name = name; await st.setJSON('g:' + gid, g);
     return json({ ok: true });
+  }
+  /* ---------- 3.41: games played together ---------- */
+  const PID_RE = /^[0-9a-f]{16}$/;
+  const cleanGame = (g)=>{
+    if(!g || !ID_RE.test(String(g.id || ''))) return null;
+    const players = (Array.isArray(g.players) ? g.players : []).slice(0, 10).map(p=>({
+      pid: PID_RE.test((p && p.pid) || '') ? p.pid : '', name: str(p && p.name, 40), cmdr: str(p && p.cmdr, 160),
+      art: /^https:\/\/cards\.scryfall\.io\//.test((p && p.art) || '') ? str(p.art, 300) : '',
+      place: Math.max(0, Math.min(10, Math.round(+(p && p.place) || 0))), win: !!(p && p.win), first: !!(p && p.first) }));
+    if(players.length < 2) return null;
+    return { id: str(g.id, 40), t: +g.t || Date.now(), fmt: str(g.fmt, 20), dur: Math.max(0, Math.min(864e5, +g.dur || 0)), rounds: Math.max(0, Math.min(99, Math.round(+g.rounds || 0))), players };
+  };
+  const linkedOf = (g)=>[...new Set(((g && g.players) || []).map(p=>p.pid).filter(Boolean))];
+  const listAdd = async (k, v, max)=>{ const a = (await st.get(k, { type: 'json' })) || []; if(!a.includes(v)){ a.push(v); await st.setJSON(k, a.slice(-max)); } };
+  const listDel = async (k, v)=>{ const a = (await st.get(k, { type: 'json' })) || []; if(a.includes(v)){ const b = a.filter(x=>x !== v); if(b.length) await st.setJSON(k, b); else await st.delete(k); } };
+  // the groups in which at least two of these players sit
+  const sharedGroups = async (pids, profs)=>{
+    const out = [], seen = new Set();
+    for(const lp of pids){
+      for(const gid of (profs[lp] && profs[lp].groups) || []){
+        if(seen.has(gid)) continue; seen.add(gid);
+        const g = await getG(gid); if(!g) continue;
+        if(pids.filter(x=>(g.members || []).includes(x) && ((profs[x] && profs[x].groups) || []).includes(gid)).length >= 2) out.push(gid);
+      }
+    }
+    return out;
+  };
+  const unlist = async (key, old)=>{
+    for(const lp of old.pids || []) await listDel('pgl:' + lp, key);
+    for(const gid of old.gids || []) await listDel('pgg:' + gid, key);
+  };
+  if(a === 'gpost'){
+    if(!(await underLimit(db, 'pgm|' + pid, 200))) return json({ ok: false, error: 'limit' }, 429);
+    const g = cleanGame(body.game);
+    if(!g) return json({ ok: false, error: 'game' }, 400);
+    const pids = linkedOf(g);
+    if(!pids.includes(pid)) return json({ ok: false, error: 'me' }, 400);
+    if(pids.length < 2) return json({ ok: false, error: 'alone' }, 400);
+    const profs = { [pid]: me || fresh() };
+    for(const lp of pids){
+      if(lp === pid) continue;
+      const p = await getP(lp);
+      if(!p || !canSee(lp, p)) return json({ ok: false, error: 'friend' }, 403);
+      profs[lp] = p;
+    }
+    const key = pid + ':' + g.id;
+    const old = await st.get('pgm:' + key, { type: 'json' });
+    if(old) await unlist(key, old);
+    const gids = await sharedGroups(pids, profs);
+    await st.setJSON('pgm:' + key, Object.assign({}, g, { by: pid, pids, gids, pt: Date.now() }));
+    for(const lp of pids) await listAdd('pgl:' + lp, key, MAX_GAMES);
+    for(const gid of gids) await listAdd('pgg:' + gid, key, MAX_GROUP_GAMES);
+    if(!old && !body.quiet){
+      const w = g.players.find(p=>p.win);
+      for(const lp of pids){ if(lp !== pid) await pushEvent(lp, profs[lp], { k: 'game', gm: key, x: (w && (profs[w.pid] ? profs[w.pid].name : w.name)) || '' }); }
+    }
+    return json({ ok: true, key, gids });
+  }
+  if(a === 'gdel'){
+    const key = pid + ':' + str(body.id, 40);
+    const old = await st.get('pgm:' + key, { type: 'json' });
+    if(old){ await unlist(key, old); await st.delete('pgm:' + key); }
+    return json({ ok: true });
+  }
+  if(a === 'games'){
+    const fp = String(body.pid || ''), gid = String(body.gid || '');
+    let keys;
+    if(gid){
+      const g = await getG(gid);
+      if(!g || !(g.members || []).includes(pid)) return json({ ok: false, error: 'group' }, 403);
+      keys = (await st.get('pgg:' + gid, { type: 'json' })) || [];
+    } else keys = (await st.get('pgl:' + pid, { type: 'json' })) || [];
+    const names = { [pid]: (me && me.name) || '' };
+    const nameOf = async (x)=>{ if(names[x] == null){ const p = await getP(x); names[x] = (p && p.name) || ''; } return names[x]; };
+    const games = [];
+    for(const k of keys.slice(-GAMES_OUT).reverse()){
+      const g = await st.get('pgm:' + k, { type: 'json' });
+      if(!g) continue;
+      if(fp && !(g.pids || []).includes(fp)) continue;
+      const players = [];
+      for(const p of g.players || []) players.push(Object.assign({}, p, { name: (p.pid && await nameOf(p.pid)) || p.name, me: p.pid === pid }));
+      games.push({ key: k, id: g.id, t: g.t, fmt: g.fmt, dur: g.dur, rounds: g.rounds, players, mine: g.by === pid });
+    }
+    return json({ ok: true, pid, games });
   }
   if(a === 'groups'){
     const out = [];
