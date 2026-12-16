@@ -889,6 +889,9 @@ html .tag-drop .tag-drop-list > .tag-drop-h b{opacity:0.75;}
 .tile-fav{position:absolute;top:6px;z-index:5;width:30px;height:30px;border-radius:50%;border:none;background:rgba(6,16,26,0.6);color:#fff;font-size:17px;cursor:pointer;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(3px);}
 .tile-fav{left:6px;color:var(--brass);}
 .tile-fav.on{color:#ffd34d;}
+.tile-soc{position:absolute;top:40px;left:6px;z-index:5;display:flex;flex-direction:column;align-items:flex-start;gap:4px;pointer-events:none;}
+.tile-soc .tile-likes{position:static;}
+.as-list .tile-soc{position:static;order:-2;flex-direction:row;gap:8px;}
 .tile-likes{position:absolute;top:40px;left:6px;z-index:5;height:22px;padding:0 7px 0 5px;border-radius:11px;background:rgba(6,16,26,0.6);color:#fff;font-size:12.5px;font-weight:700;display:flex;align-items:center;gap:4px;backdrop-filter:blur(3px);pointer-events:none;}
 .tile-likes .ib{margin:0;width:14px;height:14px;color:var(--brass);}
 .tile-likes .ib svg{width:14px;height:14px;}
@@ -10907,17 +10910,17 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.2';
+const APP_VERSION = '4.3';
 const CHANGELOG_NOTES = {
   en: [
-    "Every notice, also with the app closed",
-    "Tap a notice: opens the right spot",
-    "Asks once to skip battery saving"
+    "Deck tiles show likes and comments",
+    "Hold a deck: see likes and comments",
+    "Deck ⋯ menu: likes and comments"
   ],
   nl: [
-    "Alle meldingen, ook als de app dicht is",
-    "Tik op melding: opent de juiste plek",
-    "Vraagt één keer: geen batterijbesparing"
+    "Decktegels tonen likes en reacties",
+    "Deck vasthouden: likes en reacties",
+    "Deckmenu ⋯: likes en reacties"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -10927,6 +10930,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-16';
 const CHANGELOG_HISTORY = [
+  { v: '4.2', d: '2026-12-16',
+    en: ["Every notice, also with the app closed", "Tap a notice: opens the right spot", "Asks once to skip battery saving"],
+    nl: ["Alle meldingen, ook als de app dicht is", "Tik op melding: opent de juiste plek", "Vraagt één keer: geen batterijbesparing"] },
   { v: '4.1', d: '2026-12-16',
     en: ["Suggest adds and cuts on friends' decks", "One shared list of suggestions", "Friend deck art in the life counter", "Basic: pick from remembered names", "On my profile is now Public", "Short texts with an i for more"],
     nl: ["Stel kaarten voor in decks van vrienden", "Eén gedeelde lijst met voorstellen", "Plaatje gedeeld deck in life counter", "Basis: kies uit bewaarde namen", "Op mijn profiel heet nu Openbaar", "Korte teksten met een i voor uitleg"] },
@@ -16270,6 +16276,19 @@ function openInAppConfirm(msg, onResult, o){
   document.getElementById('iacOk').addEventListener('click', ()=>finish(true));
   if(!o.must) el.addEventListener('click', ev=>{ if(ev.target===el) finish(false); });
 }
+/* 4.3: who liked it and what was written -- in the long-press menu of a
+   deck tile and in the deck's ⋯ menu */
+function profSocMenuItems(d){
+  if(!d || !deckIsPublic(d) || !profPid()) return [];
+  const c = profCountOf(d) || { l: 0, c: 0, s: 0 }, nl = appLang() === 'nl';
+  const t = { pid: profPid(), id: d.id, name: d.name, own: true, onChange: ()=>profCountsRefresh(true) };
+  const out = [
+    { ico: 'thumb', id: 'mLikes', t: (nl ? 'Likes' : 'Likes') + ` (${c.l || 0})`, fn: ()=>openDeckLikers(Object.assign({}, t)) },
+    { ico: 'chat', id: 'mCmts', t: (nl ? 'Reacties' : 'Comments') + ` (${c.c || 0})`, fn: ()=>openDeckSocial(Object.assign({}, t)) }
+  ];
+  if(c.s) out.push({ ico: 'list', id: 'mSgs', t: (nl ? 'Voorstellen' : 'Suggestions') + ` (${c.s})`, fn: ()=>openSgList(d) });
+  return out;
+}
 function openDeckTileMenu(id, anchorEl){
   const d = getDeck(id); if(!d) return;
   openTileMenu(anchorEl, [
@@ -16279,7 +16298,7 @@ function openDeckTileMenu(id, anchorEl){
     {label:mIco('copy') + trS('Duplicate deck'), fn:()=>{ duplicateDeck(d); }},
     {label:mIco('share') + trS('Share deck'), fn:()=>shareDeck(d)},
     {label:mIco('people') + (appLang() === 'nl' ? 'Openbaar' : 'Public'), sw:true, on:deckIsPublic(d), fn:(on)=>profSetPublic(d, on)},
-    ...(deckIsPublic(d) && profPid() ? [{label:mIco('chat') + (appLang() === 'nl' ? 'Likes en reacties' : 'Likes and comments'), fn:()=>openDeckSocial({ pid: profPid(), id: d.id, name: d.name, own: true })}] : []),
+    ...profSocMenuItems(d).map(o=>({ label: mIco(o.ico) + o.t, fn: o.fn })),   // 4.3
     {label:mIco('trash') + trS('Delete deck'), danger:true, fn:()=>{ state.activeDeckId=d.id; openModal('delete'); }}
   ]);
 }
@@ -19202,6 +19221,7 @@ function menuPopHtml(){
   // Sort by sits nearest the button there too.
   const items = [`<label class="m-switch" id="mScryRow"><span>${NL ? 'Scryfall-tags' : 'Scryfall tags'}</span><span class="toggle-switch"><input type="checkbox" id="mScryTags" ${(()=>{ const dd = getDeck(state.activeDeckId); return (!dd || dd.scryTags === true) ? 'checked' : ''; })()}><span class="track"></span><span class="knob"></span></span></label>`
     , `<label class="m-switch" id="mPubRow"><span>${NL ? 'Openbaar' : 'Public'}</span><span class="toggle-switch"><input type="checkbox" id="mPub" ${deckIsPublic(getDeck(state.activeDeckId)) ? 'checked' : ''}><span class="track"></span><span class="knob"></span></span></label>`
+    , ...profSocMenuItems(getDeck(state.activeDeckId)).map(o=>`<button id="${o.id}"><span class="ib">${ICONS[o.ico] || ''}</span>${escapeHtml(o.t)}</button>`)   // 4.3
     , `<button id="mDelete" class="danger">Delete deck</button>`
     , `<button id="mFormat">Format ⌄</button>`
     , `<button id="mDuplicate">Duplicate deck</button>`
@@ -20729,7 +20749,13 @@ async function profCountsRefresh(force){
 }
 function profTileLikes(d){
   const c = profCountOf(d); if(!c) return '';
-  return `<span class="tile-likes${c.l ? ' on' : ''}" title="${appLang() === 'nl' ? 'Likes van vrienden' : 'Likes from friends'}"><span class="ib">${ICONS.thumb}</span>${c.l}</span>`;
+  if(!d._view) setTimeout(()=>profCountsRefresh(false), 0);   // 4.3: fresh numbers when the tiles are drawn (at most once a minute)
+  const nl = appLang() === 'nl';
+  // 4.3: likes, comments and suggestions on the tile, each with its count
+  return `<span class="tile-soc"><span class="tile-likes${c.l ? ' on' : ''}" title="${nl ? 'Likes van vrienden' : 'Likes from friends'}"><span class="ib">${ICONS.thumb}</span>${c.l}</span>`
+    + `<span class="tile-likes${c.c ? ' on' : ''}" title="${nl ? 'Reacties' : 'Comments'}"><span class="ib">${ICONS.chat}</span>${c.c}</span>`
+    + (c.s ? `<span class="tile-likes on" title="${nl ? 'Voorstellen' : 'Suggestions'}"><span class="ib">${ICONS.list}</span>${c.s}</span>` : '')
+    + `</span>`;
 }
 /* under the deck log line: thumb and speech bubble, each with its count */
 function dlSocHtml(d){
@@ -23026,6 +23052,7 @@ function wireMenu(d){
     toast(appLang() === 'nl' ? (d.scryTags ? 'Scryfall-tags aan; je eigen tags staan even opzij.' : 'Scryfall-tags uit; je eigen tags zijn terug.') : (d.scryTags ? 'Scryfall tags on; your own tags step aside.' : 'Scryfall tags off; your own tags are back.'));
   });
   document.getElementById('mShare')?.addEventListener('click', ()=>{ popDeckMenu(); updateDeckMeter(d); shareDeck(d); });
+  profSocMenuItems(d).forEach(o=>document.getElementById(o.id)?.addEventListener('click', ()=>{ popDeckMenu(); updateDeckMeter(d); o.fn(); }));   // 4.3
   document.getElementById('mCompare')?.addEventListener('click', ()=>{ popDeckMenu(); updateDeckMeter(d); openDeckVsDeck(d); });   // 4.0
   document.getElementById('mDelete')?.addEventListener('click', ()=>{ popDeckMenu(); openModal('delete'); });
   document.getElementById('mUndo')?.addEventListener('click', (e)=>{ e.stopPropagation(); deckUndo(false); });   // 2.63
