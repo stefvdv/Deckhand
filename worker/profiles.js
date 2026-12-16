@@ -41,7 +41,12 @@
                                 -> { key }           (you must be one of the players)
      gdel { id }                -> {}                (the one who posted it)
      games { pid? | gid? }      -> { games:[...] }   (yours, yours with one friend, or a group's)
-   Event: game (someone logged a game you played in). */
+   Event: game (someone logged a game you played in).
+   3.42: a friend's decks show in their own folders. publish also takes
+     folders:[{ id, n, icon, p }]   (p = parent: a folder id, a format folder
+                                     id "__fmt__:<fmt>", or "" for the top)
+     fmts:{ <fmt>:{ n, icon } }      (own names and icons of format folders)
+   and each deck its folder f; "friends" hands them on. */
 import { kvStore } from './store.js';
 
 const MAX_SNAP = 400_000, MAX_DECKS = 80, MAX_FRIENDS = 100, INVITE_DAYS = 14;
@@ -55,7 +60,11 @@ const sha = async (s)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA
 export const pidOf = async (key)=>(await sha('prof|' + key)).slice(0, 16);
 const newCode = ()=>{ const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', b = new Uint8Array(8); crypto.getRandomValues(b); return Array.from(b).map(x=>A[x % A.length]).join(''); };
 const str = (v, n)=>String(v == null ? '' : v).slice(0, n);
-const cleanEntry = (d)=>({ id: str(d.id, 40), n: str(d.n, 120), cmdr: str(d.cmdr, 160), img: /^https:\/\//.test(d.img || '') ? str(d.img, 400) : '', fmt: str(d.fmt, 40), ci: str(d.ci, 5).replace(/[^WUBRGC]/g, ''), h: str(d.h, 40), t: +d.t || Date.now() });
+const FOLDER_RE = /^[A-Za-z0-9_:-]{1,60}$/;
+const cleanIcon = (v)=>{ v = String(v || ''); return v.length <= 40000 && /^(img:(data:image\/(png|jpeg|webp);base64,|https:\/\/)|g:|[a-z0-9_-]{0,30}$)/i.test(v) ? v : ''; };
+const cleanFolders = (a)=>(Array.isArray(a) ? a : []).slice(0, 80).filter(x=>x && FOLDER_RE.test(String(x.id || ''))).map(x=>({ id: str(x.id, 60), n: str(x.n, 60), icon: cleanIcon(x.icon), p: FOLDER_RE.test(String(x.p || '')) ? str(x.p, 60) : '' }));
+const cleanFmts = (o)=>{ const out = {}; if(o && typeof o === 'object') Object.keys(o).slice(0, 20).forEach(k=>{ if(/^[a-z0-9]{1,20}$/.test(k) && o[k]) out[k] = { n: str(o[k].n, 60), icon: cleanIcon(o[k].icon) }; }); return out; };
+const cleanEntry = (d)=>({ f: FOLDER_RE.test(String(d.f || '')) ? str(d.f, 60) : '', id: str(d.id, 40), n: str(d.n, 120), cmdr: str(d.cmdr, 160), img: /^https:\/\//.test(d.img || '') ? str(d.img, 400) : '', fmt: str(d.fmt, 40), ci: str(d.ci, 5).replace(/[^WUBRGC]/g, ''), h: str(d.h, 40), t: +d.t || Date.now() });
 
 export async function onProfileApi(req, env, json, underLimit){
   const db = env.DB;
@@ -140,6 +149,11 @@ export async function onProfileApi(req, env, json, underLimit){
       }
       for(const d of me.decks || []) if(!keep.has(d.id)){ await st.delete('pd:' + pid + ':' + d.id); await st.delete('ps:' + pid + ':' + d.id); delete me.nt[d.id]; }
       me.decks = index;
+      if(Array.isArray(body.folders)){                    // 3.42
+        me.folders = cleanFolders(body.folders);
+        if(JSON.stringify(me.folders).length > 150000) me.folders = me.folders.map(x=>Object.assign({}, x, { icon: /^img:/.test(x.icon) ? '' : x.icon }));
+      }
+      if(body.fmts) me.fmts = cleanFmts(body.fmts);
       if(told.length){
         if(typeof body.name === 'string') me.name = me.name || '';
         const fr = await mutualFriends();
@@ -185,7 +199,7 @@ export async function onProfileApi(req, env, json, underLimit){
     for(const f of me.friends || []){
       const p = await getP(f);
       if(!p || !(p.friends || []).includes(pid)) continue;      // only both ways
-      out.push({ pid: f, name: p.name || '', t: p.t || 0, decks: p.decks || [] });
+      out.push({ pid: f, name: p.name || '', t: p.t || 0, decks: p.decks || [], folders: p.folders || [], fmts: p.fmts || {} });
     }
     // 3.40: the members of my groups get a folder of their own as well
     const have = new Set(out.map(x=>x.pid).concat([pid]));
@@ -194,7 +208,7 @@ export async function onProfileApi(req, env, json, underLimit){
       for(const m of g.members || []){
         if(have.has(m)){ const o = out.find(x=>x.pid === m); if(o){ o.groups = (o.groups || []).concat([gid]); } continue; }
         const p = await getP(m); if(!p || !(p.groups || []).includes(gid)) continue;
-        have.add(m); out.push({ pid: m, name: p.name || '', t: p.t || 0, decks: p.decks || [], via: 'g', groups: [gid] });
+        have.add(m); out.push({ pid: m, name: p.name || '', t: p.t || 0, decks: p.decks || [], folders: p.folders || [], fmts: p.fmts || {}, via: 'g', groups: [gid] });
       }
     }
     return json({ ok: true, pid, friends: out });
