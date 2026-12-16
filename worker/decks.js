@@ -285,6 +285,8 @@ export async function onDeckPage(req, env, path, site){
   const id = path.split('/')[2] || '';
   // 3.38: /d/P<code> is a profile invite -- the Android app opens /d/ links itself
   if(/^P[A-Z0-9]{8}$/.test(id)) return Response.redirect(site.replace(/\/$/, '') + '/?ds=' + id, 302);
+  // 3.40: /d/G<code> is a playgroup invite
+  if(/^G[A-Z0-9]{8}$/.test(id)) return Response.redirect(site.replace(/\/$/, '') + '/?dg=' + id, 302);
   const notFound = (msg)=>new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Deckhand</title><body style="background:#0f1b26;color:#e6edf3;font:16px system-ui;text-align:center;padding:60px 20px">${msg}<p><a style="color:#e8be58" href="${site}/">Deckhand</a></p></body>`, { status: 404, headers: { 'content-type': 'text/html; charset=utf-8' } });
   if(!ID_RE.test(id) || !env.DB) return notFound('Deze deck-link bestaat niet (meer). · This deck link does not exist (any more).');
   const rec = await kvStore(env.DB, 'deck').get(id, { type: 'json' });

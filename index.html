@@ -2553,6 +2553,14 @@ html:not(.desk) #tourScrim > .tour-bubble{width:min(330px, calc(100vw - 20px)) !
 @keyframes lctIn{from{opacity:0;transform:scale(.94);}to{opacity:1;transform:none;}}
 #lcTour .lct-c{transition:opacity .16s ease;}
 #lcTour.act{pointer-events:none;}
+.mk-err{padding:9px 0;border-top:1px solid var(--line);}
+.mk-err.cur .mk-err-h b{color:var(--danger-text, #e0806d);}
+.mk-err-h{display:flex;gap:8px;align-items:baseline;}
+.mk-err-h b{flex:1;color:var(--ink-text);font-size:13.5px;word-break:break-word;}
+.mk-err-h span{color:var(--brass);font-weight:700;font-family:'JetBrains Mono',monospace;font-size:12px;}
+.mk-err pre{margin:6px 0 0;padding:6px 8px;border-radius:8px;background:var(--ink-2);color:var(--sub-text);font-size:10.5px;white-space:pre-wrap;word-break:break-all;max-height:120px;overflow:auto;}
+.mk-err-a{display:flex;gap:8px;margin-top:6px;}
+.mk-err-a .ghost-btn{flex:1;margin:0;padding:6px 8px;font-size:12.5px;}
 #lcTour.act .lct-b{pointer-events:auto;}
 #lcTour.act .lct-dot{fill:rgba(255,255,255,0.28);}
 #lcTour .lct-do{margin-top:8px;padding:6px 9px;border-radius:9px;border:1px dashed var(--gold);color:var(--gold);font-weight:700;font-size:12.5px;text-align:center;animation:lctRing 1.6s ease-in-out infinite;}
@@ -8857,11 +8865,13 @@ function _noteCrash(kind, msg, where){
 try{
   window.addEventListener('error', (e)=>{
     _noteCrash('JS ERROR', e && e.message, e && e.lineno ? ((e.filename || '').split('/').pop() + ':' + e.lineno) : '');
+    try{ errRemote('error', e && e.message, (e && e.error && e.error.stack) || (e && e.lineno ? (String(e.filename || '').split('/').pop() + ':' + e.lineno + ':' + (e.colno || 0)) : '')); }catch(_){}
   });
   window.addEventListener('unhandledrejection', (e)=>{
     const r = e && e.reason;
     _noteCrash('UNHANDLED', (r && (r.message || r)) || 'rejection',
       r && r.stack ? String(r.stack).split('\n')[1] : '');
+    try{ errRemote('promise', (r && (r.message || r)) || 'rejection', r && r.stack ? String(r.stack) : ''); }catch(_){}
   });
 }catch(e){}
 window.addEventListener('error', (e)=>{
@@ -10799,23 +10809,19 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '3.39';
+const APP_VERSION = '3.40';
 const CHANGELOG_NOTES = {
   en: [
-    "On my profile: a switch per deck",
-    "Like and comment on friends' decks",
-    "News from friends in Shared with me",
-    "Notifications, also with app closed",
-    "Extended guide: tap along",
-    "PC: + in Collection visible again"
+    "Playgroups: share decks with a group",
+    "Invite to a playgroup by link",
+    "Group players get their own folder",
+    "Errors reach the maker by themselves"
   ],
   nl: [
-    "Op mijn profiel: schuifknop per deck",
-    "Like en reageer op decks van vrienden",
-    "Nieuws van vrienden bij Gedeeld",
-    "Meldingen, ook met app dicht",
-    "Uitgebreide uitleg: tik zelf mee",
-    "Pc: + bij Collectie weer zichtbaar"
+    "Speelgroepen: decks delen met groep",
+    "Uitnodigen voor speelgroep via link",
+    "Groepsspelers krijgen eigen mapje",
+    "Fouten komen vanzelf bij de maker"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -10825,6 +10831,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-16';
 const CHANGELOG_HISTORY = [
+  { v: '3.39', d: '2026-12-16',
+    en: ["On my profile: a switch per deck", "Like and comment on friends' decks", "News from friends in Shared with me", "Notifications, also with app closed", "Extended guide: tap along", "PC: + in Collection visible again"],
+    nl: ["Op mijn profiel: schuifknop per deck", "Like en reageer op decks van vrienden", "Nieuws van vrienden bij Gedeeld", "Meldingen, ook met app dicht", "Uitgebreide uitleg: tik zelf mee", "Pc: + bij Collectie weer zichtbaar"] },
   { v: '3.38', d: '2026-12-16',
     en: ["Games and collection in big storage", "Diagnostics show storage use", "Maker: bracket limits live", "Share your profile with friends", "Folder: Shared with me"],
     nl: ["Potjes en collectie in grote opslag", "Diagnose toont opslaggebruik", "Maker: bracketgrenzen live", "Deel je profiel met vrienden", "Map: Gedeeld met mij"] },
@@ -20520,27 +20529,35 @@ function profCheckLink(){
       }, 900);
       return;
     }
+    const dg = q.get('dg') || '';
+    if(/^G[A-Z0-9]{8}$/.test(dg)){
+      history.replaceState(history.state, '', location.pathname);
+      try{ localStorage.setItem(LS_PREFIX + GROUP_INV_LS, dg.slice(1)); }catch(e){}
+      return;
+    }
     if(!/^P[A-Z0-9]{8}$/.test(ds)) return;
     history.replaceState(history.state, '', location.pathname);
     setTimeout(()=>profAccept(ds), 600);
   }catch(e){}
 }
 function sharedFolderTileHtml(){
-  const fr = profFriends(), nl = appLang() === 'nl';
-  if(!fr.length) return '';
+  const fr = profFriends(), gr = profGroups(), nl = appLang() === 'nl';
+  if(!fr.length && !gr.length) return '';
   const n = fr.reduce((a, f)=>a + ((f.decks || []).length), 0);
+  const gTxt = gr.length ? `${gr.length} ${nl ? (gr.length === 1 ? 'groep' : 'groepen') : (gr.length === 1 ? 'group' : 'groups')} · ` : '';
   return `<div class="folder-tile" id="sharedFolderTile">
       <div class="folder-face">${PEOPLE_SVG}</div>
       <div class="folder-name">${nl ? 'Gedeeld met mij' : 'Shared with me'}</div>
-      <div class="folder-sub">${fr.length} ${nl ? (fr.length === 1 ? 'persoon' : 'personen') : (fr.length === 1 ? 'person' : 'people')} · ${n} deck${n === 1 ? '' : 's'}</div>
+      <div class="folder-sub">${gTxt}${fr.length} ${nl ? (fr.length === 1 ? 'persoon' : 'personen') : (fr.length === 1 ? 'person' : 'people')} · ${n} deck${n === 1 ? '' : 's'}</div>
       ${profUnread() ? `<span class="pev-badge">${profUnread()}</span>` : ''}
     </div>`;
 }
 document.addEventListener('click', (e)=>{ if(e.target.closest && e.target.closest('#sharedFolderTile')){ e.stopPropagation(); openSharedSheet(); } });
 /* The shared folder: people first, then one person's public decks. The sheet
    is anchored at the foot (bottom-up): the buttons in the DOM first. */
-async function openSharedSheet(pid){
+async function openSharedSheet(pid, gid){
   const nl = appLang() === 'nl', T = (a, b)=>nl ? a : b;
+  let fromG = null;   // 3.40: the playgroup a person was opened from
   let el = document.getElementById('sharedSheet');
   if(!el){ el = document.createElement('div'); el.className = 'deckpick-scrim'; el.id = 'sharedSheet'; }
   el.style.alignItems = 'flex-end';
@@ -20551,16 +20568,23 @@ async function openSharedSheet(pid){
   const paint = (friends)=>{
     const f = pid ? friends.find(x=>x.pid === pid) : null;
     if(pid && !f){ pid = null; }
+    const groups = profGroups();
+    const g = !f && gid ? groups.find(x=>x.gid === gid) : null;
+    if(gid && !g && !f) gid = null;
+    if(g){ paintGroup(friends, g); return; }
+    const gTiles = f ? '' : groups.map(x=>`<div class="folder-tile pg-tile" data-fgroup="${x.gid}"><div class="folder-face">${GROUP_SVG}</div><div class="folder-name">${escapeHtml(x.name || '')}</div><div class="folder-sub">${T('Speelgroep', 'Playgroup')} · ${(x.members || []).length} ${T('spelers', 'players')}</div></div>`).join('')
+      + `<div class="folder-tile pg-tile pg-new" id="shNewGroup"><div class="folder-face" style="font-size:34px;">＋</div><div class="folder-name">${T('Nieuwe speelgroep', 'New playgroup')}</div><div class="folder-sub">${T('Iedereen ziet elkaars decks', 'Everyone sees each other\u2019s decks')}</div></div>`;
     const grid = f
       ? ((f.decks || []).length ? `<div class="deck-grid">${f.decks.slice().sort((a, b)=>(b.t || 0) - (a.t || 0)).map(d=>`<div class="deck-tile" data-fdeck="${escapeHtml(d.id)}">
           <div class="art" style="${d.img ? `background-image:url('${escapeHtml(d.img)}')` : ''}">${d.img ? '' : `<div class="ph">${fmtFolderGlyph(d.fmt || 'commander', 34)}</div>`}</div>
           <div class="id-strip" style="background:${identityStripCss((d.ci || '').split('').filter(Boolean))}"></div>
           <div class="body"><div class="nm">${escapeHtml(d.n || '')}</div><div class="meta"><span>${escapeHtml(fmtLabelOf(d.fmt || 'commander'))}</span></div></div>
         </div>`).join('')}</div>` : `<div class="empty-note">${T(`${escapeHtml(f.name || 'Deze persoon')} heeft nog geen openbare decks.`, `${escapeHtml(f.name || 'This person')} has no public decks yet.`)}</div>`)
-      : (friends.length ? `<div class="deck-grid">${friends.map(x=>`<div class="folder-tile" data-fperson="${x.pid}"><div class="folder-face">${PEOPLE_SVG}</div><div class="folder-name">${escapeHtml(x.name || T('Naamloos', 'No name'))}</div><div class="folder-sub">${(x.decks || []).length} deck${(x.decks || []).length === 1 ? '' : 's'}</div></div>`).join('')}</div>`
-        : `<div class="empty-note">${T('Nog niemand deelt decks met je. Deel je profiel, of vul de code in die je kreeg.', 'Nobody shares decks with you yet. Share your profile, or enter the code you got.')}</div>`);
+      : (friends.length ? `<div class="deck-grid">${gTiles}${friends.map(x=>`<div class="folder-tile" data-fperson="${x.pid}"><div class="folder-face">${PEOPLE_SVG}</div><div class="folder-name">${escapeHtml(x.name || T('Naamloos', 'No name'))}</div><div class="folder-sub">${(x.decks || []).length} deck${(x.decks || []).length === 1 ? '' : 's'}</div></div>`).join('')}</div>`
+        : `<div class="deck-grid">${gTiles}</div><div class="empty-note">${T('Nog niemand deelt decks met je. Deel je profiel, maak een speelgroep, of vul de code in die je kreeg.', 'Nobody shares decks with you yet. Share your profile, start a playgroup, or enter the code you got.')}</div>`);
+    const friendOnly = f && f.via !== 'g';
     const acts = f
-      ? `<div class="px-quick"><button type="button" class="ghost-btn" id="shBack" style="flex:1;margin:0;">‹ ${T('Personen', 'People')}</button><button type="button" class="ghost-btn" id="shStop" style="flex:1;margin:0;">${T('Stop met delen', 'Stop sharing')}</button></div>`
+      ? `<div class="px-quick"><button type="button" class="ghost-btn" id="shBack" style="flex:1;margin:0;">‹ ${fromG ? escapeHtml(fromG.name || T('Speelgroep', 'Playgroup')) : T('Personen', 'People')}</button>${friendOnly ? `<button type="button" class="ghost-btn" id="shStop" style="flex:1;margin:0;">${T('Stop met delen', 'Stop sharing')}</button>` : ''}</div>`
       : `<div class="px-quick"><button type="button" class="primary-btn" id="shInvite" style="flex:1;margin:0;">${T('Deel je profiel', 'Share your profile')}</button><button type="button" class="ghost-btn" id="shCode" style="flex:1;margin:0;">${T('Code invullen', 'Enter a code')}</button><button type="button" class="ghost-btn" id="shPrefs" style="flex:0 0 auto;margin:0;" aria-label="${T('Meldingen', 'Notifications')}">${ICONS.bell ? `<span class="ib" style="margin:0;">${ICONS.bell}</span>` : '\u2699'}</button></div>`;
     // 3.39: what happened lately (newest at the foot, next to the buttons)
     const evs = f ? [] : profEvents().slice(-8);
@@ -20570,11 +20594,23 @@ async function openSharedSheet(pid){
       ${f ? `<p class="hint" style="margin:0;">${T('Tik een deck: lijst, stats en decklog. Kopiëren kan, aanpassen niet.', 'Tap a deck: list, stats and deck log. You can copy it, not change it.')}</p>` : ''}
       ${evHtml}${f ? '' : (evs.length ? `<div class="pev-h">${T('Nieuws van vrienden', 'News from friends')}</div>` : '')}
       ${grid}
-      <div class="bc-head"><div><b>${f ? escapeHtml(f.name || '') : T('Gedeeld met mij', 'Shared with me')}</b><span>${f ? T('Openbare decks', 'Public decks') : T('Vrienden die hun decks met je delen. Jij ziet hun openbare decks, zij de jouwe.', 'Friends who share their decks with you. You see their public decks, they see yours.')}</span></div></div>
+      <div class="bc-head"><div><b>${f ? escapeHtml(f.name || '') : T('Gedeeld met mij', 'Shared with me')}</b><span>${f ? T('Openbare decks', 'Public decks') : T('Vrienden en speelgroepen die decks met je delen. Jij ziet hun openbare decks, zij de jouwe.', 'Friends and playgroups who share decks with you. You see their public decks, they see yours.')}</span></div></div>
     </div>`;
-    el.querySelector('#shBack')?.addEventListener('click', ()=>{ pid = null; paint(friends); });
+    el.querySelector('#shBack')?.addEventListener('click', ()=>{ pid = null; if(fromG){ gid = fromG.gid; fromG = null; } paint(friends); });
+    el.querySelectorAll('[data-fgroup]').forEach(t=>t.addEventListener('click', ()=>{ gid = t.dataset.fgroup; paint(friends); }));
+    el.querySelector('#shNewGroup')?.addEventListener('click', async ()=>{
+      const name = await new Promise(res=>openInAppPrompt(T('Nieuwe speelgroep', 'New playgroup'), T('Bijv. Vrijdagavond', 'E.g. Friday night'), '', x=>res(x)));
+      if(!name || !String(name).trim()) return;
+      const r = await groupCreate(String(name).trim());
+      if(r){ gid = r.gid; paint((await profRefreshFriends()) || friends); }
+    });
     el.querySelector('#shInvite')?.addEventListener('click', ()=>profInvite());
-    el.querySelector('#shCode')?.addEventListener('click', async ()=>{ const v = await new Promise(res=>openInAppPrompt(T('Code invullen', 'Enter a code'), 'ABCD-1234', '', x=>res(x))); if(v) profAccept(v); });
+    el.querySelector('#shCode')?.addEventListener('click', async ()=>{
+      const v = await new Promise(res=>openInAppPrompt(T('Code invullen', 'Enter a code'), 'ABCD-1234', '', x=>res(x)));
+      if(!v) return;
+      const c = String(v).toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if(/^G[A-Z0-9]{8}$/.test(c)) groupInviteShow(c.slice(1)); else profAccept(v);   // 3.40: a playgroup code starts with G
+    });
     el.querySelector('#shStop')?.addEventListener('click', ()=>{
       openInAppConfirm(T(`Stoppen met delen met ${f.name || 'deze persoon'}? Jullie zien elkaars decks dan niet meer.`, `Stop sharing with ${f.name || 'this person'}? You will no longer see each other's decks.`), async ok=>{
         if(!ok) return;
@@ -20585,6 +20621,7 @@ async function openSharedSheet(pid){
       const c = document.getElementById('inAppConfirm'); if(c) c.style.zIndex = 230;
     });
     el.querySelectorAll('[data-fperson]').forEach(t=>t.addEventListener('click', ()=>{ pid = t.dataset.fperson; paint(friends); }));
+    if(f && f.via === 'g'){ const gn = (f.groups || []).map(x=>(groups.find(y=>y.gid === x) || {}).name).filter(Boolean); const p = el.querySelector('.bc-head span'); if(p && gn.length) p.textContent = T('Via speelgroep ', 'Through playgroup ') + gn.join(', '); }
     el.querySelectorAll('[data-fdeck]').forEach(t=>t.addEventListener('click', async ()=>{
       t.style.opacity = '0.6';
       await profOpenFriendDeck(f.pid, t.dataset.fdeck, false, t);
@@ -20596,9 +20633,126 @@ async function openSharedSheet(pid){
     const sh = el.querySelector('.bc-sheet'); if(sh) sh.scrollTop = sh.scrollHeight;
     if(!f) profMarkSeen();
   };
+  // 3.40: one playgroup -- its players, each with a folder of their own
+  const paintGroup = (friends, g)=>{
+    const others = (g.members || []).filter(m=>!m.me);
+    const grid = others.length ? `<div class="deck-grid">${others.map(m=>{ const fr = friends.find(x=>x.pid === m.pid); const n = fr ? (fr.decks || []).length : (m.n || 0);
+        return `<div class="folder-tile" data-gperson="${m.pid}"><div class="folder-face">${PEOPLE_SVG}</div><div class="folder-name">${escapeHtml(m.name || T('Naamloos', 'No name'))}</div><div class="folder-sub">${n} deck${n === 1 ? '' : 's'}</div></div>`; }).join('')}</div>`
+      : `<div class="empty-note">${T('Nog niemand anders in deze groep. Tik Nodig uit en stuur de link, bijv. via WhatsApp of Signal.', 'Nobody else in this group yet. Tap Invite and send the link, e.g. via WhatsApp or Signal.')}</div>`;
+    el.innerHTML = `<div class="deckpick bc-sheet" style="max-height:86vh;">
+      <div class="px-quick"><button type="button" class="primary-btn" id="gInvite" style="flex:1;margin:0;">${T('Nodig uit', 'Invite')}</button><button type="button" class="ghost-btn" id="gMore" style="flex:0 0 auto;margin:0;" aria-label="${T('Meer', 'More')}">⋯</button></div>
+      <div class="px-quick"><button type="button" class="ghost-btn" id="gBack" style="flex:1;margin:0;">‹ ${T('Gedeeld met mij', 'Shared with me')}</button></div>
+      ${grid}
+      <div class="bc-head"><div><b>${escapeHtml(g.name || '')}</b><span>${T('Speelgroep', 'Playgroup')} · ${(g.members || []).length} ${T('spelers', 'players')} · ${T('jullie zien elkaars openbare decks', 'you see each other\u2019s public decks')}</span></div></div>
+    </div>`;
+    el.querySelector('#gBack').addEventListener('click', ()=>{ gid = null; paint(friends); });
+    el.querySelector('#gInvite').addEventListener('click', ()=>groupInviteShare(g));
+    el.querySelector('#gMore').addEventListener('click', (ev)=>{
+      ev.stopPropagation();
+      const items = [];
+      if(g.mine) items.push({ label: T('Naam aanpassen', 'Rename'), fn: async ()=>{
+        const v = await new Promise(res=>openInAppPrompt(T('Naam van de groep', 'Group name'), '', g.name || '', x=>res(x)));
+        if(!v || !String(v).trim()) return;
+        const r = await profCall({ action: 'grename', gid: g.gid, name: String(v).trim() }, false);
+        if(r && r.ok){ await profRefreshGroups(); paint(friends); } else toast(T('Dat lukte niet \u2014 ben je online?', 'That did not work \u2014 are you online?'));
+      } });
+      items.push({ label: T('Nieuwe uitnodigingslink', 'New invite link'), fn: ()=>groupInviteShare(g, true) });
+      items.push({ label: T('Groep verlaten', 'Leave group'), danger: true, fn: ()=>{
+        openInAppConfirm(T(`De speelgroep ${g.name || ''} verlaten? Je ziet de decks van de groep dan niet meer.`, `Leave the playgroup ${g.name || ''}? You will no longer see the group's decks.`), async ok=>{
+          if(!ok) return;
+          const r = await profCall({ action: 'gleave', gid: g.gid }, false);
+          if(!r || !r.ok){ toast(T('Dat lukte niet \u2014 ben je online?', 'That did not work \u2014 are you online?')); return; }
+          gid = null; await profRefreshGroups(); paint((await profRefreshFriends()) || friends);
+        }, { ok: T('Verlaten', 'Leave'), danger: true });
+        const c = document.getElementById('inAppConfirm'); if(c) c.style.zIndex = 230;
+      } });
+      openTileMenu(ev.currentTarget, items);
+    });
+    el.querySelectorAll('[data-gperson]').forEach(t=>t.addEventListener('click', ()=>{ fromG = g; gid = null; pid = t.dataset.gperson; paint(friends); }));
+    const sh = el.querySelector('.bc-sheet'); if(sh) sh.scrollTop = sh.scrollHeight;
+  };
   paint(profFriends());
-  const fresh = await profRefreshFriends();
-  if(fresh && el.isConnected) paint(fresh);
+  const [fresh] = await Promise.all([profRefreshFriends(), profRefreshGroups()]);
+  if(el.isConnected) paint(fresh || profFriends());
+}
+/* ---------- 3.40: playgroups ---------- */
+const PROF_GROUPS_LS = 'profGroups', GROUP_INV_LS = 'groupInvite';
+const GROUP_SVG = '<svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="7.2" r="2.9"/><path d="M6.8 18.6c.5-3.1 2.5-5 5.2-5s4.7 1.9 5.2 5"/><circle cx="5.2" cy="9.6" r="2.2"/><path d="M1.8 18c.3-2.3 1.6-3.7 3.5-3.9"/><circle cx="18.8" cy="9.6" r="2.2"/><path d="M22.2 18c-.3-2.3-1.6-3.7-3.5-3.9"/></svg>';
+function profGroups(){ try{ const a = JSON.parse(localStorage.getItem(LS_PREFIX + PROF_GROUPS_LS) || '[]'); return Array.isArray(a) ? a : []; }catch(e){ return []; } }
+async function profRefreshGroups(){
+  if(!profKey(false)) return null;
+  const j = await profCall({ action: 'groups' }, false);
+  if(!j || !j.ok || !Array.isArray(j.groups)) return null;
+  const txt = JSON.stringify(j.groups);
+  let was = null; try{ was = localStorage.getItem(LS_PREFIX + PROF_GROUPS_LS); }catch(e){}
+  if(txt !== was){
+    try{ localStorage.setItem(LS_PREFIX + PROF_GROUPS_LS, txt); }catch(e){}
+    try{ if(state.screen === 'decks' && !state.folderNav && !(state.deckFilter || '').trim() && !document.getElementById('sharedSheet')) render(); }catch(e){}
+  }
+  return j.groups;
+}
+async function groupCreate(name){
+  const nl = appLang() === 'nl';
+  await profEnsureName();
+  const j = await profCall({ action: 'gcreate', name });
+  if(!j || !j.ok || !j.group){ toast(j && j.error === 'full' ? (nl ? 'Je zit al in 20 speelgroepen.' : 'You are in 20 playgroups already.') : (nl ? 'Dat lukte niet \u2014 ben je online?' : 'That did not work \u2014 are you online?')); return null; }
+  await profRefreshGroups();
+  if(!_profPollT) profStartPolling();
+  try{ await profPublish(); }catch(e){}
+  if(!(state.decksIndex || []).some(d=>d.pub)) setTimeout(()=>toast(nl ? 'Tip: houd een deck vast \u2192 Op mijn profiel, dan ziet de groep het.' : 'Tip: hold a deck \u2192 On my profile, and the group sees it.', 5000), 2200);
+  return j.group;
+}
+async function groupInviteShare(g, renew){
+  const nl = appLang() === 'nl';
+  const name = await profEnsureName();
+  const j = await profCall({ action: 'ginvite', gid: g.gid, renew: !!renew }, false);
+  if(!j || !j.ok || !j.code){ toast(nl ? 'Uitnodigen lukte niet \u2014 ben je online?' : 'Inviting failed \u2014 are you online?'); return; }
+  const url = deckShareBase() + '/d/G' + j.code, nice = 'G-' + j.code.slice(0, 4) + '-' + j.code.slice(4);
+  const text = nl ? `${name || 'Iemand'} nodigt je uit voor de speelgroep \u201c${g.name}\u201d in Deckhand. Open de link; daarna zien jullie elkaars openbare decks. Of vul in Deckhand bij Decks \u2192 Gedeeld met mij de code ${nice} in.`
+                  : `${name || 'Someone'} invites you to the playgroup \u201c${g.name}\u201d in Deckhand. Open the link; then you all see each other's public decks. Or enter the code ${nice} in Deckhand under Decks \u2192 Shared with me.`;
+  if(appShareText(text + '\n' + url, 'Deckhand')) return;
+  if(navigator.share){ try{ await navigator.share({ title: 'Deckhand', text, url }); return; }catch(e){ if(e && e.name === 'AbortError') return; } }
+  try{ await navigator.clipboard.writeText(text + '\n' + url); toast(nl ? 'Uitnodiging gekopieerd.' : 'Invite copied.'); }catch(e){ toast('Code: ' + nice, 8000); }
+}
+/* An invite link opened: first the guide (a new player), then the question */
+let _groupInvT = null;
+function groupInviteWait(){
+  let code = ''; try{ code = localStorage.getItem(LS_PREFIX + GROUP_INV_LS) || ''; }catch(e){}
+  if(!/^[A-Z0-9]{8}$/.test(code)) return;
+  clearInterval(_groupInvT);
+  let calm = 0;
+  _groupInvT = setInterval(()=>{
+    let welcomed = null; try{ welcomed = localStorage.getItem(LS_PREFIX + 'welcomed'); }catch(e){}
+    const busy = !welcomed || state._tourI != null || window._lcPractice || state.lifeOpen
+      || ['tourScrim', 'lcTour', 'inAppPrompt', 'inAppConfirm', 'showcaseOverlay'].some(id=>document.getElementById(id));
+    calm = busy ? 0 : calm + 1;
+    if(calm < 2) return;
+    clearInterval(_groupInvT); _groupInvT = null;
+    groupInviteShow(code);
+  }, 900);
+}
+async function groupInviteShow(code){
+  const nl = appLang() === 'nl', T = (a, b)=>nl ? a : b;
+  const forget = ()=>{ try{ localStorage.removeItem(LS_PREFIX + GROUP_INV_LS); }catch(e){} };
+  const peek = await profCall({ action: 'gpeek', code });
+  if(!peek){ toast(T('Geen verbinding \u2014 de uitnodiging komt straks terug.', 'No connection \u2014 the invite comes back later.')); return; }
+  if(!peek.ok){ forget(); toast(T('Deze uitnodiging bestaat niet (meer).', 'This invite does not exist (any more).'), 4500); return; }
+  if(peek.member){ forget(); await profRefreshGroups(); openSharedSheet(null, peek.gid); return; }
+  const who = peek.owner ? T(` van ${peek.owner}`, ` by ${peek.owner}`) : '';
+  openInAppConfirm(T(`Je bent uitgenodigd voor de speelgroep \u201c${peek.name}\u201d${who} (${peek.n} ${peek.n === 1 ? 'speler' : 'spelers'}). In een speelgroep zien jullie elkaars openbare decks, met lijst, stats en decklog, en kun je liken en reageren.`,
+                     `You are invited to the playgroup \u201c${peek.name}\u201d${who} (${peek.n} ${peek.n === 1 ? 'player' : 'players'}). In a playgroup you see each other's public decks, with list, stats and deck log, and you can like and comment.`), async ok=>{
+    forget();
+    if(!ok) return;
+    const name = await profEnsureName();
+    const j = await profCall({ action: 'gjoin', code, name });
+    if(!j || !j.ok){ toast(!j ? T('Geen verbinding \u2014 probeer het zo opnieuw.', 'No connection \u2014 try again in a moment.') : j.error === 'full' ? T('Deze speelgroep is vol.', 'This playgroup is full.') : T('Deze uitnodiging bestaat niet (meer).', 'This invite does not exist (any more).'), 4500); return; }
+    try{ await profPublish(); }catch(e){}
+    await profRefreshGroups(); await profRefreshFriends();
+    if(!_profPollT) profStartPolling();
+    toast(T(`Welkom in ${peek.name}!`, `Welcome to ${peek.name}!`));
+    openSharedSheet(null, j.group.gid);
+    if(!(state.decksIndex || []).some(d=>d.pub)) setTimeout(()=>toast(T('Tip: houd een deck vast \u2192 Op mijn profiel, dan ziet de groep het.', 'Tip: hold a deck \u2192 On my profile, and the group sees it.'), 5000), 2600);
+  }, { ok: T('Doe mee', 'Join'), cancel: T('Niet nu', 'Not now'), icon: 'people' });
 }
 /* ---------- 3.39: likes, comments and news from friends ---------- */
 const PROF_PID_LS = 'profPid', PROF_EV_LS = 'profEvents', PROF_SINCE_LS = 'profSince', PROF_SEEN_LS = 'profSeen';
@@ -20624,6 +20778,7 @@ function profEventText(e){
     case 'cmt': return nl ? `${w} reageerde op ${dn}: \u201c${e.x || ''}\u201d` : `${w} commented on ${dn}: \u201c${e.x || ''}\u201d`;
     case 're': return nl ? `${w} reageerde ook op ${dn}: \u201c${e.x || ''}\u201d` : `${w} also commented on ${dn}: \u201c${e.x || ''}\u201d`;
     case 'friend': return nl ? `${w} deelt nu decks met je` : `${w} now shares decks with you`;
+    case 'gjoin': return nl ? `${w} doet mee in ${e.gn || 'je speelgroep'}` : `${w} joined ${e.gn || 'your playgroup'}`;
   }
   return '';
 }
@@ -20632,6 +20787,7 @@ function profEventOpen(e){
   if(e.k === 'like' || e.k === 'cmt'){ brSheetClose('sharedSheet'); setTimeout(()=>openDeckSocial({ pid: profPid(), id: e.deck, name: e.dn, own: true }), 300); return; }
   if(e.k === 're'){ profOpenFriendDeck(e.owner === profPid() ? null : e.owner, e.deck, true); return; }
   if((e.k === 'new' || e.k === 'upd') && e.deck){ profOpenFriendDeck(e.from, e.deck, false); return; }
+  if(e.k === 'gjoin' && e.gid){ openSharedSheet(null, e.gid); return; }
   openSharedSheet(e.from);
 }
 async function profOpenFriendDeck(pid, id, openSocial){
@@ -20656,7 +20812,8 @@ async function profPollInbox(){
     if(!fresh.length) return;
     const all = profEvents().concat(fresh).slice(-40);
     try{ localStorage.setItem(LS_PREFIX + PROF_EV_LS, JSON.stringify(all)); }catch(e){}
-    if(fresh.some(e=>e.k === 'friend' || e.k === 'new')) profRefreshFriends();
+    if(fresh.some(e=>e.k === 'friend' || e.k === 'new' || e.k === 'gjoin')) profRefreshFriends();
+    if(fresh.some(e=>e.k === 'gjoin')) profRefreshGroups();
     const nl = appLang() === 'nl';
     if(since){   // the very first look only fills the list
       toast(fresh.length === 1 ? profEventText(fresh[0]) : (nl ? `${fresh.length} nieuwe meldingen van vrienden \u2014 Decks \u2192 Gedeeld met mij` : `${fresh.length} new notes from friends \u2014 Decks \u2192 Shared with me`));
@@ -41772,6 +41929,24 @@ function seenPing(){
   }catch(e){}
 }
 setTimeout(seenPing, 25000);
+/* 3.40: a JavaScript error on a player's device sends one short note to the
+   server (message, place, version, page -- nothing of the player's decks).
+   The maker reads them in the maker panel. Network trouble is not a bug and
+   stays home; the same error goes once per session, at most 6 per session. */
+const _errSent = new Set();
+const ERR_SKIP = /ResizeObserver loop|^Script error\.?$|Failed to fetch|NetworkError|Load failed|network error|AbortError|aborted|The operation was aborted|cancelled|canceled|Non-Error promise rejection|chrome-extension:|moz-extension:/i;
+function errRemote(kind, msg, stack){
+  try{
+    const m = String(msg || '').slice(0, 300).trim();
+    if(!m || ERR_SKIP.test(m) || _errSent.size >= 6 || _errSent.has(m)) return;
+    if(/localhost|127\.0\.0\.1/.test(location.hostname) && !window.__errTest) return;
+    _errSent.add(m);
+    const s = String(stack || '').split('\n').slice(0, 6).map(x=>x.trim().replace(/https?:\/\/[^\s)]*\//g, '')).join('\n').slice(0, 900);
+    const pf = (typeof isDesk === 'function' && isDesk()) ? 'pc' : (window.DeckhandNotify || /wv\)/.test(navigator.userAgent) ? 'android-app' : 'telefoon');
+    const body = JSON.stringify({ device: judgeDevice(), v: typeof APP_VERSION !== 'undefined' ? APP_VERSION : '', m, s, k: kind, w: (typeof state !== 'undefined' && state && state.screen) || '', pf });
+    fetch(deckShareBase() + '/api/err', { method: 'POST', headers: { 'content-type': 'application/json' }, body, keepalive: true }).catch(()=>{});
+  }catch(e){}
+}
 document.addEventListener('click', (e)=>{ if(e.target.closest && e.target.closest('#makerStatsRow')){ e.stopPropagation(); openMakerPanel(); } });
 async function openMakerPanel(){
   const NL = appLang() === 'nl', T = (a, b)=>NL ? a : b;
@@ -41801,7 +41976,7 @@ async function openMakerPanel(){
     + row(T('Gedeelde decks', 'Shared decks'), j.shared)
     + (()=>{ const dead = deadOtags(); return row(T('Functietags', 'Function tags'), `${BUDGET_OTAGS.length - dead.length} / ${BUDGET_OTAGS.length}`,
         `<div class="hint" style="margin-top:4px;">${dead.length ? T('Niet meer bij Scryfall (verborgen): ', 'Gone from Scryfall (hidden): ') + escapeHtml(dead.join(', ')) : T('Alle tags werken bij Scryfall.', 'Every tag works on Scryfall.')}</div>`); })()
-    + `<div id="mkBkRow"></div>`
+    + `<div id="mkBkRow"></div><div id="mkErrRow"></div>`
     + `<div style="padding:12px 0 4px;border-top:1px solid var(--line);"><div style="color:var(--ink-text);margin-bottom:8px;">${T('Verborgen functies', 'Hidden features')}</div>
         <div class="mk-feat">
           <button type="button" class="ghost-btn" id="mkDiag">${T('Diagnose kopi\u00ebren', 'Copy diagnostics')}</button>
@@ -41822,7 +41997,68 @@ async function openMakerPanel(){
   body.querySelector('#mkFormat')?.addEventListener('click', ()=>{ brSheetClose('makerSheet'); setTimeout(openFormatEditor, 300); });
   body.querySelector('#mkBrackets')?.addEventListener('click', ()=>{ brSheetClose('makerSheet'); setTimeout(openBracketEditor, 300); });
   makerBracketRow(body.querySelector('#mkBkRow'), row, T);
+  makerErrRow(body.querySelector('#mkErrRow'), row, T);   // 3.40
   body.querySelector('#mkDev')?.addEventListener('click', ()=>{ const d = judgeDevice(); try{ navigator.clipboard.writeText(d); }catch(e){} toast(T('Toestelnummer: ', 'Device number: ') + d); });
+}
+/* 3.40: errors from players' devices -- a row with the count, a list behind it */
+async function makerErrCall(extra){
+  try{
+    const r = await fetch(deckShareBase() + '/api/errs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ device: judgeDevice() }, extra || {})) });
+    return await r.json();
+  }catch(e){ return null; }
+}
+async function makerErrRow(box, row, T){
+  if(!box) return;
+  const j = await makerErrCall();
+  if(!box.isConnected) return;
+  if(!j || !j.ok){ box.innerHTML = row(T('Foutmeldingen', 'Error reports'), '?', `<div class="hint" style="margin-top:4px;">${T('Kon de meldingen niet ophalen.', 'Could not fetch the reports.')}</div>`); return; }
+  const es = j.errors || [], cur = es.filter(e=>e.v === APP_VERSION), wk = es.filter(e=>Date.now() - (e.l || 0) < 7 * 86400000);
+  box.innerHTML = row(T('Foutmeldingen', 'Error reports'), es.length ? `<span style="color:${cur.length ? 'var(--danger-text, #e0806d)' : 'var(--brass)'};">${cur.length} ${T('in', 'in')} ${APP_VERSION}</span>` : '0',
+    `<div class="hint" style="margin-top:4px;line-height:1.5;">${es.length ? T(`${wk.length} soorten fouten deze week, ${es.length} in totaal.`, `${wk.length} kinds of error this week, ${es.length} in all.`) : T('Nog geen fouten gemeld door de app.', 'No errors reported by the app yet.')}</div>`
+    + (es.length ? `<button type="button" class="ghost-btn" id="mkErrs" style="margin:8px 0 0;width:100%;">${T('Bekijk foutmeldingen', 'View error reports')}</button>` : ''));
+  box.querySelector('#mkErrs')?.addEventListener('click', ()=>openMakerErrors(es));
+}
+function openMakerErrors(es){
+  const NL = appLang() === 'nl', T = (a, b)=>NL ? a : b;
+  let el = document.getElementById('makerErrSheet');
+  if(!el){ el = document.createElement('div'); el.className = 'deckpick-scrim'; el.id = 'makerErrSheet'; }
+  brSheetOpen(el, 'makerErrSheet');
+  el.style.alignItems = 'center'; el.style.zIndex = 240;
+  const when = (t)=>{ try{ const d = new Date(t); return d.getDate() + '-' + (d.getMonth() + 1) + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }catch(e){ return ''; } };
+  const paint = ()=>{
+    el.innerHTML = `<div class="deckpick mk-panel" style="border-radius:16px;margin:auto;max-width:520px;max-height:calc(100dvh - 32px);overflow-y:auto;box-sizing:border-box;">
+      <h4>${T('Foutmeldingen', 'Error reports')}</h4>
+      <p class="hint" style="margin:0 0 8px;">${T('Nieuwste eerst. Kopieer een melding en plak hem in je gesprek met Claude.', 'Newest first. Copy a report and paste it into your chat with Claude.')}</p>
+      ${es.length ? es.map((e, i)=>`<div class="mk-err${e.v === APP_VERSION ? ' cur' : ''}">
+        <div class="mk-err-h"><b>${escapeHtml(e.m)}</b><span>${e.n}×</span></div>
+        <div class="hint">v${escapeHtml(e.v || '?')} · ${escapeHtml(e.w || '?')} · ${escapeHtml((e.pf || []).join(', '))} · ${e.dv} ${T(e.dv === 1 ? 'toestel' : 'toestellen', e.dv === 1 ? 'device' : 'devices')} · ${T('laatst', 'last')} ${when(e.l)}</div>
+        ${e.s ? `<pre>${escapeHtml(e.s)}</pre>` : ''}
+        <div class="mk-err-a"><button type="button" class="ghost-btn" data-ecopy="${i}">${T('Kopieer', 'Copy')}</button><button type="button" class="ghost-btn" data-edel="${i}">${T('Opgelost', 'Fixed')}</button></div>
+      </div>`).join('') : `<p class="hint">${T('Geen meldingen.', 'No reports.')}</p>`}
+      <div style="display:flex;gap:8px;margin-top:12px;"><button class="ghost-btn" id="mkErrClear" style="flex:1;margin:0;"${es.length ? '' : ' disabled'}>${T('Alles wissen', 'Clear all')}</button><button class="dp-cancel" id="mkErrClose" style="flex:1;margin:0;">${T('Sluiten', 'Close')}</button></div>
+    </div>`;
+    el.querySelector('#mkErrClose').addEventListener('click', ()=>brSheetClose('makerErrSheet'));
+    el.querySelectorAll('[data-ecopy]').forEach(b=>b.addEventListener('click', ()=>{
+      const e = es[+b.dataset.ecopy];
+      const txt = `Deckhand-fout (${e.n}×, ${e.dv} ${T('toestellen', 'devices')}, v${e.v}, ${T('pagina', 'page')} ${e.w}, ${(e.pf || []).join('/')})\n${e.m}\n${e.s || ''}`;
+      try{ navigator.clipboard.writeText(txt); toast(T('Gekopieerd.', 'Copied.')); }catch(err){ toast(e.m); }
+    }));
+    el.querySelectorAll('[data-edel]').forEach(b=>b.addEventListener('click', async ()=>{
+      const e = es[+b.dataset.edel];
+      const r = await makerErrCall({ clear: true, key: e.key });
+      if(r && r.ok){ es = es.filter(x=>x !== e); paint(); } else toast(T('Dat lukte niet.', 'That did not work.'));
+    }));
+    el.querySelector('#mkErrClear').addEventListener('click', ()=>{
+      openInAppConfirm(T('Alle foutmeldingen wissen?', 'Clear all error reports?'), async ok=>{
+        if(!ok) return;
+        const r = await makerErrCall({ clear: true });
+        if(r && r.ok){ es = []; paint(); }
+      }, { ok: T('Wissen', 'Clear'), danger: true });
+      const c = document.getElementById('inAppConfirm'); if(c) c.style.zIndex = 260;
+    });
+  };
+  el.addEventListener('click', ev=>{ if(ev.target === el) brSheetClose('makerErrSheet'); });
+  paint();
 }
 /* 3.38: the weekly robot's look at WotC's bracket pages (brackets-watch.json)
    -- "changed" stays until the maker taps Seen. */
@@ -51020,7 +51256,8 @@ loadDecksIndex().then(async ()=>{
   if(!accessOk()){ accessGate(); return; }   // 2.69: by invitation
   accessCleanUrl(); setTimeout(sharePeek, 2500);
   try{ profCheckLink(); }catch(e){}   // 3.38: a profile invite
-  setTimeout(()=>{ try{ profRefreshFriends(); profPublishSoon(30000); profStartPolling(); }catch(e){} }, 4000);
+  setTimeout(()=>{ try{ profRefreshFriends(); profRefreshGroups(); profPublishSoon(30000); profStartPolling(); }catch(e){} }, 4000);
+  try{ groupInviteWait(); }catch(e){}   // 3.40: a playgroup invite waits until the guide is done
   if(state.screen==='decks') render();
   // A share link keeps the splash up until the deck page itself is drawn —
   // flashing the home screen first made receivers doubt the link worked.
