@@ -18,6 +18,7 @@ import { onGameApi, onGamePage, onDeckImport } from './games.js';   // 2.89: sha
 import { onFormat } from './format.js';
 import { onBrackets } from './brackets.js';
 import { onProfileApi } from './profiles.js';   // 3.38: profiles shared between friends   // 3.38: the maker sets the bracket limits live   // 3.28: the maker edits Admiral's format live
+import { onErr, onErrs } from './errors.js';   // 3.40: errors on players' devices reach the maker
 import { onSeen, onStats } from './maker.js';      // 2.87: user count for the maker   // 2.83: short deck links
 
 const DATA_FILES = new Set(['oracle-slim.jsonl.gz', 'rulings-slim.jsonl.gz', 'bulk-meta.json', 'tags-slim.jsonl.gz', 'tags-index.json',
@@ -158,6 +159,8 @@ export default {
         return onSeen(req, env, json);
       }
       if(path === '/api/stats') return onStats(req, env, json);
+      if(path === '/api/err') return onErr(req, env, json, underLimit, sha);
+      if(path === '/api/errs') return onErrs(req, env, json);
       if(path === '/api/format') return onFormat(req, env, json);
       if(path === '/api/brackets') return onBrackets(req, env, json);
       if(path === '/api/profile') return onProfileApi(req, env, json, underLimit);

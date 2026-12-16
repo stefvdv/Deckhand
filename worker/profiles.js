@@ -24,13 +24,24 @@
    Events: new (a friend's new public deck), upd (a friend changed a deck --
    at most once a day per deck, and only when its cards changed), like, cmt
    (a comment on your deck), re (a comment after yours), friend (someone
-   accepted your invite). Each person picks which kinds they want. */
+   accepted your invite). Each person picks which kinds they want.
+   3.40: playgroups -- a group of people who all see each other's public
+   decks, joined through one invite link (/d/G<code>).
+     gcreate { name }           -> { group }
+     ginvite { gid }            -> { code }          (60 days, many uses)
+     gpeek { code }             -> { name, owner, n, member }
+     gjoin { code }             -> { group }
+     gleave { gid }             -> {}
+     grename { gid, name }      -> {}                (the one who made it)
+     groups                     -> { groups:[{ gid, name, mine, members:[{ pid, name, n, t, me }] }] }
+   "friends" also lists the people you only know through a group (via:'g'). */
 import { kvStore } from './store.js';
 
 const MAX_SNAP = 400_000, MAX_DECKS = 80, MAX_FRIENDS = 100, INVITE_DAYS = 14;
+const MAX_GROUPS = 20, MAX_MEMBERS = 40, GROUP_INVITE_DAYS = 60;
 const MAX_EVENTS = 60, MAX_COMMENTS = 200, UPD_GAP = 20 * 3600 * 1000;
 const PREF_KEYS = ['new', 'upd', 'like', 'cmt'];
-const wants = (p, k)=>!(p && p.prefs && p.prefs[k === 're' ? 'cmt' : k === 'friend' ? 'new' : k] === false);
+const wants = (p, k)=>!(p && p.prefs && p.prefs[k === 're' ? 'cmt' : (k === 'friend' || k === 'gjoin') ? 'new' : k] === false);
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 const sha = async (s)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))).map(b=>b.toString(16).padStart(2, '0')).join('');
 export const pidOf = async (key)=>(await sha('prof|' + key)).slice(0, 16);
@@ -63,15 +74,23 @@ export async function onProfileApi(req, env, json, underLimit){
     box.ev = (box.ev || []).concat([Object.assign({ n: box.seq, from: pid, name: (me && me.name) || '', t: Date.now() }, ev)]).slice(-MAX_EVENTS);
     await st.setJSON('pn:' + to, box);
   };
+  const getG = async (gid)=>/^[A-Z0-9]{10}$/.test(gid || '') ? (await st.get('g:' + gid, { type: 'json' })) : null;
+  const shareGroup = (p)=>!!(p && me && (p.groups || []).some(g=>(me.groups || []).includes(g)));
+  const canSee = (fp, p)=>fp === pid || !!(p && ((p.friends || []).includes(pid) || shareGroup(p)));
+  // everyone who sees my public decks: friends both ways, and my groups' members
   const mutualFriends = async ()=>{
-    const out = [];
-    for(const f of (me && me.friends) || []){ const p = await getP(f); if(p && (p.friends || []).includes(pid)) out.push([f, p]); }
+    const out = [], seen = new Set([pid]);
+    for(const f of (me && me.friends) || []){ if(seen.has(f)) continue; const p = await getP(f); if(p && (p.friends || []).includes(pid)){ seen.add(f); out.push([f, p]); } }
+    for(const gid of (me && me.groups) || []){
+      const g = await getG(gid); if(!g) continue;
+      for(const m of g.members || []){ if(seen.has(m)) continue; seen.add(m); const p = await getP(m); if(p && (p.groups || []).includes(gid)) out.push([m, p]); }
+    }
     return out;
   };
   const deckAccess = async (fp, id)=>{
     if(!/^[0-9a-f]{16}$/.test(fp) || !ID_RE.test(id)) return { err: json({ ok: false, error: 'id' }, 400) };
     const p = fp === pid ? me : await getP(fp);
-    if(!p || (fp !== pid && !(p.friends || []).includes(pid))) return { err: json({ ok: false, error: 'friend' }, 403) };
+    if(!p || !canSee(fp, p)) return { err: json({ ok: false, error: 'friend' }, 403) };
     const entry = (p.decks || []).find(d=>d.id === id);
     if(!entry) return { err: json({ ok: false, error: 'gone' }, 404) };
     return { p, entry };
@@ -160,13 +179,23 @@ export async function onProfileApi(req, env, json, underLimit){
       if(!p || !(p.friends || []).includes(pid)) continue;      // only both ways
       out.push({ pid: f, name: p.name || '', t: p.t || 0, decks: p.decks || [] });
     }
+    // 3.40: the members of my groups get a folder of their own as well
+    const have = new Set(out.map(x=>x.pid).concat([pid]));
+    for(const gid of me.groups || []){
+      const g = await getG(gid); if(!g) continue;
+      for(const m of g.members || []){
+        if(have.has(m)){ const o = out.find(x=>x.pid === m); if(o){ o.groups = (o.groups || []).concat([gid]); } continue; }
+        const p = await getP(m); if(!p || !(p.groups || []).includes(gid)) continue;
+        have.add(m); out.push({ pid: m, name: p.name || '', t: p.t || 0, decks: p.decks || [], via: 'g', groups: [gid] });
+      }
+    }
     return json({ ok: true, pid, friends: out });
   }
   if(a === 'deck'){
     const fp = String(body.pid || ''), id = String(body.id || '');
     if(!/^[0-9a-f]{16}$/.test(fp) || !ID_RE.test(id)) return json({ ok: false, error: 'id' }, 400);
-    const p = await getP(fp);
-    if(!p || (fp !== pid && !(p.friends || []).includes(pid))) return json({ ok: false, error: 'friend' }, 403);
+    const p = fp === pid ? me : await getP(fp);
+    if(!p || !canSee(fp, p)) return json({ ok: false, error: 'friend' }, 403);
     const rec = await st.get('pd:' + fp + ':' + id, { type: 'json' });
     if(!rec || !rec.d) return json({ ok: false, error: 'gone' }, 404);
     return json({ ok: true, deck: rec.d, t: rec.t || 0 });
@@ -247,6 +276,101 @@ export async function onProfileApi(req, env, json, underLimit){
     me.prefs = {}; PREF_KEYS.forEach(k=>{ me.prefs[k] = p[k] !== false; });
     await putP(pid, me);
     return json({ ok: true, prefs: me.prefs });
+  }
+  /* ---------- 3.40: playgroups ---------- */
+  const groupOut = async (gid, g)=>{
+    const members = [];
+    for(const m of g.members || []){ const p = m === pid ? me : await getP(m); if(p) members.push({ pid: m, name: p.name || '', n: (p.decks || []).length, t: p.t || 0, me: m === pid }); }
+    return { gid, name: g.name || '', mine: g.by === pid, members };
+  };
+  const newInvite = async (gid, g)=>{
+    let code = '';
+    for(let i = 0; i < 5; i++){ code = newCode(); if(!(await st.get('gi:' + code))) break; }
+    await st.setJSON('gi:' + code, { gid, t: Date.now() });
+    if(g.code && g.code !== code) await st.delete('gi:' + g.code);
+    g.code = code; g.ct = Date.now();
+    await st.setJSON('g:' + gid, g);
+    return code;
+  };
+  const inviteOf = async (body)=>{
+    const code = String(body.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^G(?=[A-Z0-9]{8}$)/, '');
+    const inv = code.length === 8 ? await st.get('gi:' + code, { type: 'json' }) : null;
+    if(!inv || Date.now() - (inv.t || 0) > GROUP_INVITE_DAYS * 86400000) return null;
+    const g = await getG(inv.gid);
+    return g && g.code === code ? { gid: inv.gid, g } : null;
+  };
+  if(a === 'gcreate'){
+    if(!(await underLimit(db, 'pg|' + pid, 20))) return json({ ok: false, error: 'limit' }, 429);
+    me = me || fresh();
+    me.groups = me.groups || [];
+    if(me.groups.length >= MAX_GROUPS) return json({ ok: false, error: 'full' }, 400);
+    const name = str(String(body.name || '').trim(), 40);
+    if(!name) return json({ ok: false, error: 'name' }, 400);
+    let gid = '';
+    for(let i = 0; i < 5; i++){ gid = newCode() + newCode().slice(0, 2); if(!(await st.get('g:' + gid))) break; }
+    const g = { name, by: pid, t: Date.now(), members: [pid] };
+    me.groups.push(gid);
+    await putP(pid, me);
+    await newInvite(gid, g);
+    return json({ ok: true, group: await groupOut(gid, g) });
+  }
+  if(a === 'ginvite'){
+    const gid = String(body.gid || ''), g = await getG(gid);
+    if(!g || !(g.members || []).includes(pid)) return json({ ok: false, error: 'group' }, 403);
+    if(!(await underLimit(db, 'pgi|' + pid, 40))) return json({ ok: false, error: 'limit' }, 429);
+    const old = g.code && Date.now() - (g.ct || 0) < (GROUP_INVITE_DAYS - 7) * 86400000;
+    const code = old && !body.renew ? g.code : await newInvite(gid, g);
+    return json({ ok: true, code });
+  }
+  if(a === 'gpeek'){
+    if(!(await underLimit(db, 'pgp|' + await sha(ip), 120))) return json({ ok: false, error: 'limit' }, 429);
+    const iv = await inviteOf(body);
+    if(!iv) return json({ ok: false, error: 'code' }, 404);
+    const owner = await getP(iv.g.by);
+    return json({ ok: true, gid: iv.gid, name: iv.g.name || '', owner: (owner && owner.name) || '', n: (iv.g.members || []).length, member: (iv.g.members || []).includes(pid) });
+  }
+  if(a === 'gjoin'){
+    if(!(await underLimit(db, 'pa|' + await sha(ip), 60))) return json({ ok: false, error: 'limit' }, 429);
+    const iv = await inviteOf(body);
+    if(!iv) return json({ ok: false, error: 'code' }, 404);
+    const { gid, g } = iv;
+    me = me || fresh();
+    if(typeof body.name === 'string' && !me.name) me.name = str(body.name.trim(), 40);
+    me.groups = me.groups || [];
+    g.members = g.members || [];
+    if(!g.members.includes(pid)){
+      if(g.members.length >= MAX_MEMBERS) return json({ ok: false, error: 'full' }, 400);
+      if(me.groups.length >= MAX_GROUPS) return json({ ok: false, error: 'many' }, 400);
+      g.members.push(pid);
+      await st.setJSON('g:' + gid, g);
+      for(const m of g.members){ if(m === pid) continue; const p = await getP(m); if(p) await pushEvent(m, p, { k: 'gjoin', gid, gn: g.name || '' }); }
+    }
+    if(!me.groups.includes(gid)) me.groups.push(gid);
+    await putP(pid, me);
+    return json({ ok: true, group: await groupOut(gid, g) });
+  }
+  if(a === 'gleave'){
+    const gid = String(body.gid || ''), g = await getG(gid);
+    if(me){ me.groups = (me.groups || []).filter(x=>x !== gid); await putP(pid, me); }
+    if(g){
+      g.members = (g.members || []).filter(x=>x !== pid);
+      if(!g.members.length){ await st.delete('g:' + gid); if(g.code) await st.delete('gi:' + g.code); }
+      else { if(g.by === pid) g.by = g.members[0]; await st.setJSON('g:' + gid, g); }
+    }
+    return json({ ok: true });
+  }
+  if(a === 'grename'){
+    const gid = String(body.gid || ''), g = await getG(gid);
+    if(!g || g.by !== pid) return json({ ok: false, error: 'group' }, 403);
+    const name = str(String(body.name || '').trim(), 40);
+    if(!name) return json({ ok: false, error: 'name' }, 400);
+    g.name = name; await st.setJSON('g:' + gid, g);
+    return json({ ok: true });
+  }
+  if(a === 'groups'){
+    const out = [];
+    for(const gid of (me && me.groups) || []){ const g = await getG(gid); if(g && (g.members || []).includes(pid)) out.push(await groupOut(gid, g)); }
+    return json({ ok: true, pid, groups: out });
   }
   return json({ ok: false, error: 'action' }, 400);
 }

@@ -1,0 +1,36 @@
+# Deckhand — automatic check on every push to main.
+#
+# Runs deckhand-check.js (syntax, versions in lockstep, changelog,
+# feedback address, and the browser tests on a phone-sized screen).
+# A red cross on the commit in GitHub means something broke.
+#
+# Start by hand: Actions -> Deckhand check -> Run workflow.
+name: Deckhand check
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deckhand-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Install the test browser
+        run: |
+          npm i --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Run deckhand-check
+        run: node deckhand-check.js
