@@ -985,6 +985,7 @@ html.desk .dv-dock .dv-by{flex:0 1 auto;margin-right:6px;}
 .as-list .binder-glyph-row{order:5;margin-left:auto;flex:none;}
 .as-list .folder-name{flex:1;min-width:0;text-align:left;justify-content:flex-start;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .as-list .folder-sub{margin:0;flex:none;text-align:right;font-size:12px;}
+.as-list .folder-tile .pev-badge{position:static;flex:none;margin-left:4px;}   /* 4.4: in a row it follows the text, not over it */
 .as-list .deck-tile .art{display:none;}
 .as-list .deck-tile .id-strip{order:-1;width:4px;height:34px;flex:none;border-radius:2px;}
 .as-list .tile-fav{position:static;flex:none;width:26px;height:26px;background:none;backdrop-filter:none;order:-2;}
@@ -10910,17 +10911,17 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.3';
+const APP_VERSION = '4.4';
 const CHANGELOG_NOTES = {
   en: [
-    "Deck tiles show likes and comments",
-    "Hold a deck: see likes and comments",
-    "Deck ⋯ menu: likes and comments"
+    "Tap a notice: opens the right deck",
+    "Shared with me: no more overlap",
+    "Maker: release versions together"
   ],
   nl: [
-    "Decktegels tonen likes en reacties",
-    "Deck vasthouden: likes en reacties",
-    "Deckmenu ⋯: likes en reacties"
+    "Tik op melding: opent het juiste deck",
+    "Gedeeld met mij: geen overlap meer",
+    "Maker: versies samen vrijgeven"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -10930,6 +10931,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-16';
 const CHANGELOG_HISTORY = [
+  { v: '4.3', d: '2026-12-16',
+    en: ["Deck tiles show likes and comments", "Hold a deck: see likes and comments", "Deck ⋯ menu: likes and comments"],
+    nl: ["Decktegels tonen likes en reacties", "Deck vasthouden: likes en reacties", "Deckmenu ⋯: likes en reacties"] },
   { v: '4.2', d: '2026-12-16',
     en: ["Every notice, also with the app closed", "Tap a notice: opens the right spot", "Asks once to skip battery saving"],
     nl: ["Alle meldingen, ook als de app dicht is", "Tik op melding: opent de juiste plek", "Vraagt één keer: geen batterijbesparing"] },
@@ -11790,6 +11794,8 @@ const CHANGELOG_HISTORY = [
    before installing, and again at the first start after the install (people
    tap Install without reading). */
 const APK_NOTES = {
+  '2.1': { en: ['Tap a notice: opens right away'],
+           nl: ['Tik op melding: opent meteen'] },
   '2.0': { en: ['Every notice, also with the app closed', 'Asks to skip battery saving'],
            nl: ['Alle meldingen, ook met app dicht', 'Vraagt om geen batterijbesparing'] },
   '1.4': { en: ['Notice when your share is decided'],
@@ -20870,6 +20876,36 @@ async function profAccept(code){
   openSharedSheet(j.friend.pid);
   return true;
 }
+/* 4.4: a tap on a notification. It waits until the app has started, then
+   checks that something really opened, and tries again if not (a start-up
+   popup or a slow phone could swallow it). Each step lands in the
+   diagnostics, so a tap that goes nowhere can be traced. */
+function profLinkRun(tag, go){
+  const J = (m)=>{ try{ sfJournal('link: ' + m); }catch(e){} };
+  J(tag);
+  const opened = ()=>!!document.querySelector('#socialSheet, #likersSheet, #sgSheet, #profNews, #xSheet, #sharedSheet') || state.screen === 'decklist' || state.folderNav === SHARED_NAV;
+  let tries = 0;
+  const run = ()=>{
+    tries++;
+    try{ go(); }catch(e){ J('error ' + (e && e.message || e)); }
+    setTimeout(()=>{
+      if(opened()){ J('opened'); return; }
+      if(tries < 3){ J('retry'); run(); } else J('not opened');
+    }, 1800);
+  };
+  setTimeout(run, 900);
+}
+/* 4.4: Android app 2.1 hands a notification tap to the page that is
+   already open, instead of loading the whole app again */
+window.deckhandOpenLink = function(search){
+  try{
+    const s = String(search || '');
+    if(!/^\?social=/.test(s)) return false;
+    history.replaceState(history.state, '', location.pathname + s);
+    profCheckLink();
+    return true;
+  }catch(e){ return false; }
+};
 function profCheckLink(){
   try{
     const q = new URLSearchParams(location.search), ds = q.get('ds') || '';
@@ -20879,17 +20915,26 @@ function profCheckLink(){
       history.replaceState(history.state, '', location.pathname);
       const sd = q.get('sd') || '', sp = q.get('sp') || '';
       // 4.2: Android app 2.0 sends the whole notice; it opens like a tap in the news list
-      if(so === 'news'){ setTimeout(()=>openProfNews(), 900); return; }
-      if(q.has('so') || q.has('sf') || q.has('sg') || q.has('sx')){
-        const ev = { k: so, deck: sd, owner: q.get('so') || '', from: q.get('sf') || '', gid: q.get('sg') || '', xid: q.get('sx') || '', kk: q.get('sk') || '', ed: q.get('se') === '1' ? 1 : 0 };
-        setTimeout(()=>{ try{ profEventOpen(ev); }catch(e){ openSharedSheet(); } }, 900);
+      if(so === 'news'){ profLinkRun(so, ()=>openProfNews()); return; }
+      // 4.4: a like or a comment on my own deck opens that deck, then who liked it or what was written
+      if(sd && (sp === 'me' || q.get('so') === profPid()) && (so === 'like' || so === 'cmt') && getDeck(sd)){
+        profLinkRun(so, ()=>{
+          const d = getDeck(sd); if(!d) return;
+          if(!(state.screen === 'decklist' && state.activeDeckId === sd)) openDeck(sd);
+          setTimeout(()=>{ const t = { pid: profPid(), id: sd, name: d.name, own: true, onChange: ()=>profCountsRefresh(true) }; if(so === 'like') openDeckLikers(t); else openDeckSocial(t); }, 600);
+        });
         return;
       }
-      setTimeout(()=>{
+      if(q.has('so') || q.has('sf') || q.has('sg') || q.has('sx')){
+        const ev = { k: so, deck: sd, owner: q.get('so') || '', from: q.get('sf') || '', gid: q.get('sg') || '', xid: q.get('sx') || '', kk: q.get('sk') || '', ed: q.get('se') === '1' ? 1 : 0 };
+        profLinkRun(so, ()=>{ try{ profEventOpen(ev); }catch(e){ openSharedSheet(); } });
+        return;
+      }
+      profLinkRun(so, ()=>{
         if(sd && sp === 'me') openDeckSocial({ pid: profPid(), id: sd, own: true });
         else if(sd && /^[0-9a-f]{16}$/.test(sp)) profOpenFriendDeck(sp, sd, so === 're' || so === 'cmt');
         else openSharedSheet();
-      }, 900);
+      });
       return;
     }
     const dg = q.get('dg') || '';
@@ -41818,7 +41863,7 @@ document.addEventListener('click', (e)=>{ if(e.target.closest && e.target.closes
    4.3 the app downloads it and opens Android's installer itself; an older
    app hands the download to the browser. Android always asks the person to
    confirm, and the same signature means every deck and card stays. */
-const APK_LATEST = '2.0';
+const APK_LATEST = '2.1';
 /* The APK line restarted at 1.0 too (it was 3.0 ... 5.0). An app from the old
    line is always older than any app from the new one. */
 function apkCmp(a, b){
@@ -43191,14 +43236,18 @@ async function makerRelRow(box, row, T, j){
   const behind = j.hold && st && cur.sha && st.sha !== cur.sha;
   const val = !j.hold ? T('meteen', 'at once') : behind ? `<span style="color:var(--danger-text, #e0806d);">${T('vast op', 'held at')} ${escapeHtml(st.v || '?')}</span>` : T('vast op', 'held at') + ' ' + escapeHtml(st && st.v || '?');
   const older = (j.hist || []).filter(h=>st && h.sha !== st.sha && h.sha !== cur.sha);
+  // 4.4: every version pushed since the last release waits, and they go out together
+  const waiting = behind && st.v ? changelogAll().filter(e=>apkVerCmp(e.v, st.v) > 0 && (!cur.v || apkVerCmp(e.v, cur.v) <= 0)).map(e=>e.v).reverse() : [];
+  const wTxt = waiting.length > 1 ? `${waiting[0]}\u2013${waiting[waiting.length - 1]}` : (waiting[0] || cur.v || '');
   const btn = (id, txt)=>`<button type="button" class="ghost-btn" id="${id}" style="margin:8px 0 0;width:100%;">${txt}</button>`;
   box.innerHTML = row(T('Uitrol', 'Rollout'), val,
     `<div class="hint" style="margin-top:4px;line-height:1.5;">${!j.hold
-        ? T('Elke nieuwe versie gaat meteen naar iedereen. Zet vasthouden aan om een nieuwe versie eerst zelf te proberen.', 'Every new version reaches everyone at once. Turn hold on to try a new version yourself first.')
+        ? T('Elke nieuwe versie gaat meteen naar iedereen. Zet vasthouden aan: dan komen nieuwe versies alleen bij jou en sparen ze zich op tot je ze samen vrijgeeft.', 'Every new version reaches everyone at once. Turn hold on: new versions then come only to you and pile up until you release them together.')
         : behind ? T(`Jij hebt ${vv(cur)}. Iedereen anders houdt ${vv(st)} tot je vrijgeeft.`, `You have ${vv(cur)}. Everyone else keeps ${vv(st)} until you release.`)
+          + (waiting.length ? `<br>${T('Klaar om samen vrij te geven', 'Ready to release together')}: <b>${escapeHtml(waiting.join(', '))}</b> (${waiting.length} ${T(waiting.length === 1 ? 'versie' : 'versies', waiting.length === 1 ? 'version' : 'versions')})` : '')
         : T(`Iedereen heeft ${vv(st)}. Een nieuwe versie komt eerst alleen bij jou.`, `Everyone has ${vv(st)}. A new version comes to you first.`)}</div>`
     + (!j.hold ? btn('mkRelHold', T('Nieuwe versies eerst alleen voor mij', 'New versions to me first')) : '')
-    + (behind ? btn('mkRelGo', T(`Geef ${escapeHtml(cur.v || 'deze versie')} vrij voor iedereen`, `Release ${escapeHtml(cur.v || 'this version')} to everyone`)) : '')
+    + (behind ? btn('mkRelGo', waiting.length > 1 ? T(`Geef ${waiting.length} versies vrij (${escapeHtml(wTxt)})`, `Release ${waiting.length} versions (${escapeHtml(wTxt)})`) : T(`Geef ${escapeHtml(cur.v || 'deze versie')} vrij voor iedereen`, `Release ${escapeHtml(cur.v || 'this version')} to everyone`)) : '')
     + (j.hold && older.length ? btn('mkRelBack', T(`Zet iedereen terug naar ${escapeHtml(older[0].v || '?')}`, `Send everyone back to ${escapeHtml(older[0].v || '?')}`)) : '')
     + (j.hold ? btn('mkRelOff', T('Vasthouden uit (alles meteen)', 'Hold off (everything at once)')) : ''));
   const go = async (b, action, extra, ask)=>{
