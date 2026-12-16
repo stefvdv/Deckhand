@@ -8,7 +8,7 @@
    - Fonts + Scryfall card images: cache-first (they never change for a given
      URL), keeping repeat browsing fast and cheap.
    - Scryfall API responses are NOT cached — searches and prices stay live. */
-const VERSION = 'admiral-v3.43';
+const VERSION = 'admiral-v4.0';
 // Card images and fonts survive app updates: this cache is deliberately
 // NOT version-named, so activating a new version never wipes it.
 const ASSETS = 'admiral-assets-v1';
@@ -22,7 +22,7 @@ const NEWS_MAX = 40;
 // Long enough that a quick connection still serves the newest deploy at once,
 // short enough that a slow one never holds the launcher's icon hostage.
 const SHELL_WAIT = 1200;
-const SHELL = ['./', './index.html', './manifest.json', './format.txt', './icon-192.png', './icon-512.png', './icon-512-maskable.png'];
+const SHELL = ['./', './index.html', './deckhand-playtest.js', './manifest.json', './format.txt', './icon-192.png', './icon-512.png', './icon-512-maskable.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

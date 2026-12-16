@@ -26,6 +26,35 @@ say(r.status === 0, 'index.html: node --check' + (r.status ? '  ' + (r.stderr ||
 r = spawnSync(process.execPath, ['--check', path.join(ROOT, 'sw.js')], { encoding: 'utf8' });
 say(r.status === 0, 'sw.js: node --check' + (r.status ? '  ' + (r.stderr || '').slice(0, 600) : ''));
 
+/* ---------- 1b. 4.0: the app in more than one file ----------
+   Every <script src="deckhand-*.js"> must exist, pass node --check, and be in
+   sw.js's SHELL (or it is missing offline). One function name may exist only
+   once across all the app's files: a second one silently replaces the first. */
+const parts = [...html.matchAll(/<script src="(deckhand-[a-z]+\.js)"><\/script>/g)].map(m=>m[1]);
+const partSrc = {};
+parts.forEach(f=>{
+  const p = path.join(ROOT, f), there = fs.existsSync(p);
+  say(there, `${f}: bestaat`);
+  if(!there) return;
+  partSrc[f] = fs.readFileSync(p, 'utf8');
+  const c = spawnSync(process.execPath, ['--check', p], { encoding: 'utf8' });
+  say(c.status === 0, `${f}: node --check` + (c.status ? '  ' + (c.stderr || '').slice(0, 600) : ''));
+  say(sw.includes(`'./${f}'`), `${f}: staat in sw.js SHELL (offline)`);
+});
+{
+  const seen = {}, dup = [];
+  [['index.html', big]].concat(Object.entries(partSrc)).forEach(([f, src])=>{
+    for(const m of src.matchAll(/^(?:async )?function ([A-Za-z_$][\w$]*)\s*\(/gm)){
+      if(seen[m[1]]) dup.push(`${m[1]} (${seen[m[1]]} + ${f})`); else seen[m[1]] = f;
+    }
+  });
+  say(!dup.length, 'geen dubbele functienamen' + (dup.length ? ': ' + dup.slice(0, 10).join(', ') : ''));
+}
+if(fs.existsSync(path.join(ROOT, 'worker'))){
+  const bad = fs.readdirSync(path.join(ROOT, 'worker')).filter(f=>/\.js$/.test(f)).filter(f=>spawnSync(process.execPath, ['--check', path.join(ROOT, 'worker', f)], { encoding: 'utf8' }).status !== 0);
+  say(!bad.length, 'worker/*.js: node --check' + (bad.length ? '  ' + bad.join(', ') : ''));
+}
+
 /* ---------- 2. versions in lockstep ---------- */
 const av = (html.match(/const APP_VERSION = '([^']+)'/) || [])[1];
 const sv = (sw.match(/const VERSION = 'admiral-v([^']+)'/) || [])[1];
@@ -87,8 +116,9 @@ function serve(port){
 }
 function runOne(name, env){
   return new Promise(res=>{
-    const file = path.join(tmp, name + '.js');
-    fs.writeFileSync(file, Buffer.from(EMBED[name], 'base64').toString('utf8'));
+    let file = path.join(tmp, name + '.js');
+    if(EMBED[name]) fs.writeFileSync(file, Buffer.from(EMBED[name], 'base64').toString('utf8'));
+    else file = path.join(ROOT, 'tests', 'core', name + '.js');   // 4.0: the core tests live in the repo
     const ch = spawn(process.execPath, [file], { cwd: ROOT, env: Object.assign({}, process.env, env) });
     let out = '';
     ch.stdout.on('data', d=>{ out += d; }); ch.stderr.on('data', d=>{ out += d; });
@@ -107,7 +137,9 @@ function runOne(name, env){
     try{ srv = await serve(+port); }catch(e){ console.log('FOUT kon testserver niet starten: ' + e.message); fails++; }
     if(srv){
       const env = { DH_PW: pw, DH_CHROME: findChrome(), DH_PORT: port, DH_OUT: tmp };
-      for(const name of Object.keys(EMBED)){
+      // 4.0: the core tests (tests/core): deck, adding, printings, import, life counter, playtester
+      const core = fs.existsSync(path.join(ROOT, 'tests', 'core')) ? fs.readdirSync(path.join(ROOT, 'tests', 'core')).filter(f=>/^core-.*\.js$/.test(f)).map(f=>f.replace(/\.js$/, '')).sort() : [];
+      for(const name of Object.keys(EMBED).concat(core)){
         const out = await runOne(name, env);
         const lines = out.trim().split('\n');
         const bad = lines.filter(l=>/^FOUT /.test(l));

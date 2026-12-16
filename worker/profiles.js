@@ -46,7 +46,15 @@
      folders:[{ id, n, icon, p }]   (p = parent: a folder id, a format folder
                                      id "__fmt__:<fmt>", or "" for the top)
      fmts:{ <fmt>:{ n, icon } }      (own names and icons of format folders)
-   and each deck its folder f; "friends" hands them on. */
+   and each deck its folder f; "friends" hands them on.
+   4.0: things between two people -- a loan, a trade proposal, a change
+   proposed for someone's deck (co-builder) and a deck challenge.
+     xnew { k: lend|trade|sug|chal, to, data } -> { item }
+     xans { xid, st }           -> { item }   (ok/no by the receiver; back/done by the lender; gone by the maker)
+     xlist                      -> { items:[...] }  (mine, newest first)
+   comment also takes card: a comment on one card of the deck.
+   A challenge counts the games the two play together (gpost): the first to
+   win the majority of "best of" wins it. */
 import { kvStore } from './store.js';
 
 const MAX_SNAP = 400_000, MAX_DECKS = 80, MAX_FRIENDS = 100, INVITE_DAYS = 14;
@@ -54,7 +62,8 @@ const MAX_GROUPS = 20, MAX_MEMBERS = 40, GROUP_INVITE_DAYS = 60;
 const MAX_EVENTS = 60, MAX_COMMENTS = 200, UPD_GAP = 20 * 3600 * 1000;
 const PREF_KEYS = ['new', 'upd', 'like', 'cmt'];
 const MAX_GAMES = 400, MAX_GROUP_GAMES = 600, GAMES_OUT = 150;
-const wants = (p, k)=>!(p && p.prefs && p.prefs[k === 're' ? 'cmt' : (k === 'friend' || k === 'gjoin' || k === 'game') ? 'new' : k] === false);
+const X_KINDS = ['lend', 'trade', 'sug', 'chal'], MAX_X = 120;
+const wants = (p, k)=>!(p && p.prefs && p.prefs[k === 're' ? 'cmt' : (k === 'friend' || k === 'gjoin' || k === 'game' || X_KINDS.includes(k) || k === 'xans') ? 'new' : k] === false);
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 const sha = async (s)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))).map(b=>b.toString(16).padStart(2, '0')).join('');
 export const pidOf = async (key)=>(await sha('prof|' + key)).slice(0, 16);
@@ -254,7 +263,7 @@ export async function onProfileApi(req, env, json, underLimit){
     const nameOf = async (x)=>{ if(names[x] == null){ const p = x === pid ? me : await getP(x); names[x] = (p && p.name) || ''; } return names[x]; };
     const likers = []; for(const x of so.likes || []) likers.push(await nameOf(x));
     const comments = [];
-    for(const c of so.cm || []) comments.push({ id: c.id, name: c.name || await nameOf(c.by), x: c.x, t: c.t, mine: c.by === pid, del: c.by === pid || fp === pid });
+    for(const c of so.cm || []) comments.push({ id: c.id, name: c.name || await nameOf(c.by), x: c.x, t: c.t, card: c.card || '', mine: c.by === pid, del: c.by === pid || fp === pid });
     return json({ ok: true, likes: (so.likes || []).length, liked: (so.likes || []).includes(pid), likers, comments, owner: fp === pid });
   }
   if(a === 'like'){
@@ -282,14 +291,16 @@ export async function onProfileApi(req, env, json, underLimit){
     if(!(await underLimit(db, 'pc|' + pid, 150))) return json({ ok: false, error: 'limit' }, 429);
     const so = await socialOf(fp, id);
     so.cm = so.cm || [];
+    const card = str(String(body.card || '').trim(), 120);
     const c = { id: newCode(), by: pid, name: (me && me.name) || '', x, t: Date.now() };
+    if(card) c.card = card;
     so.cm = so.cm.concat([c]).slice(-MAX_COMMENTS);
     await st.setJSON('ps:' + fp + ':' + id, so);
-    const snip = x.length > 90 ? x.slice(0, 88) + '\u2026' : x;
+    const snip0 = x.length > 90 ? x.slice(0, 88) + '\u2026' : x, snip = card ? card + ': ' + snip0 : snip0;
     if(fp !== pid) await pushEvent(fp, acc.p, { k: 'cmt', owner: fp, deck: id, dn: acc.entry.n, x: snip });
     const others = [...new Set(so.cm.map(o=>o.by))].filter(o=>o !== pid && o !== fp).slice(0, 20);
     for(const o of others){ const p = await getP(o); if(p) await pushEvent(o, p, { k: 're', owner: fp, deck: id, dn: acc.entry.n, x: snip }); }
-    return json({ ok: true, comment: { id: c.id, name: c.name, x: c.x, t: c.t, mine: true, del: true } });
+    return json({ ok: true, comment: { id: c.id, name: c.name, x: c.x, t: c.t, card: c.card || '', mine: true, del: true } });
   }
   if(a === 'uncomment'){
     const fp = String(body.pid || ''), id = String(body.id || ''), cid = String(body.cid || '');
@@ -434,6 +445,96 @@ export async function onProfileApi(req, env, json, underLimit){
     for(const lp of old.pids || []) await listDel('pgl:' + lp, key);
     for(const gid of old.gids || []) await listDel('pgg:' + gid, key);
   };
+  /* ---------- 4.0: loans, trades, proposals, challenges ---------- */
+  const names60 = (a)=>(Array.isArray(a) ? a : String(a || '').split(/\n/)).map(x=>str(String(x || '').trim(), 140)).filter(Boolean).slice(0, 60);
+  const xOut = async (x)=>{
+    const other = x.by === pid ? x.to : x.by;
+    const p = other === pid ? me : await getP(other);
+    return Object.assign({}, x, { mine: x.by === pid, other, oname: (p && p.name) || '' });
+  };
+  const xSummary = (x)=>{
+    const d = x.data || {};
+    const list = (a)=>(a || []).slice(0, 3).join(', ') + ((a || []).length > 3 ? ' +' + ((a || []).length - 3) : '');
+    if(x.k === 'lend') return list(d.cards);
+    if(x.k === 'trade') return list(d.give) + ' \u21c4 ' + list(d.want);
+    if(x.k === 'sug') return (d.dn || '') + ': ' + [(d.add || []).length ? '+' + list(d.add) : '', (d.rem || []).length ? '\u2212' + list(d.rem) : ''].filter(Boolean).join(' ');
+    if(x.k === 'chal') return (d.deck || '') + (d.tdeck ? ' vs ' + d.tdeck : '') + ' \u00b7 bo' + (d.bo || 3);
+    return '';
+  };
+  if(a === 'xnew'){
+    if(!(await underLimit(db, 'px|' + pid, 120))) return json({ ok: false, error: 'limit' }, 429);
+    const k = String(body.k || ''), to = String(body.to || '');
+    if(!X_KINDS.includes(k) || !/^[0-9a-f]{16}$/.test(to) || to === pid) return json({ ok: false, error: 'kind' }, 400);
+    const tp = await getP(to);
+    if(!tp || !canSee(to, tp)) return json({ ok: false, error: 'friend' }, 403);
+    const b = body.data || {}, data = { note: str(String(b.note || '').trim(), 300) };
+    if(k === 'lend'){ data.cards = names60(b.cards); if(!data.cards.length) return json({ ok: false, error: 'empty' }, 400); }
+    if(k === 'trade'){ data.give = names60(b.give); data.want = names60(b.want); if(!data.give.length && !data.want.length) return json({ ok: false, error: 'empty' }, 400); }
+    if(k === 'sug'){
+      const id = String(b.deck || ''), e = (tp.decks || []).find(d=>d.id === id);
+      if(!e) return json({ ok: false, error: 'gone' }, 404);
+      data.deck = id; data.dn = e.n; data.add = names60(b.add); data.rem = names60(b.rem);
+      if(!data.add.length && !data.rem.length) return json({ ok: false, error: 'empty' }, 400);
+    }
+    if(k === 'chal'){ data.deck = str(b.deck, 120); data.tdeck = str(b.tdeck, 120); data.bo = [1, 3, 5, 7].includes(+b.bo) ? +b.bo : 3; data.score = {}; }
+    me = me || fresh();
+    const xid = newCode() + newCode().slice(0, 4);
+    const x = { xid, k, by: pid, to, t: Date.now(), upd: Date.now(), st: 'open', data };
+    await st.setJSON('px:' + xid, x);
+    await listAdd('pxl:' + pid, xid, MAX_X); await listAdd('pxl:' + to, xid, MAX_X);
+    await pushEvent(to, tp, { k, xid, x: xSummary(x) });
+    return json({ ok: true, item: await xOut(x) });
+  }
+  if(a === 'xans'){
+    const xid = String(body.xid || ''), nst = String(body.st || '');
+    if(!/^[A-Z0-9]{12}$/.test(xid)) return json({ ok: false, error: 'id' }, 400);
+    const x = await st.get('px:' + xid, { type: 'json' });
+    if(!x || (x.by !== pid && x.to !== pid)) return json({ ok: false, error: 'gone' }, 404);
+    const recv = x.to === pid, maker = x.by === pid;
+    const okMove = (nst === 'ok' || nst === 'no') ? recv && x.st === 'open'
+      : nst === 'back' ? (x.k === 'lend' && maker)
+      : nst === 'gone' ? maker
+      : nst === 'done' ? (x.k === 'sug' ? recv : maker) : false;
+    if(!okMove) return json({ ok: false, error: 'move' }, 403);
+    if(nst === 'gone'){
+      await st.delete('px:' + xid); await listDel('pxl:' + x.by, xid); await listDel('pxl:' + x.to, xid);
+      return json({ ok: true, item: null });
+    }
+    x.st = nst; x.upd = Date.now();
+    await st.setJSON('px:' + xid, x);
+    const other = recv ? x.by : x.to, op = await getP(other);
+    if(op) await pushEvent(other, op, { k: 'xans', xid, kk: x.k, st: nst, x: xSummary(x) });
+    return json({ ok: true, item: await xOut(x) });
+  }
+  if(a === 'xlist'){
+    const ids = (await st.get('pxl:' + pid, { type: 'json' })) || [];
+    const items = [];
+    for(const xid of ids.slice().reverse()){ const x = await st.get('px:' + xid, { type: 'json' }); if(x) items.push(await xOut(x)); }
+    return json({ ok: true, pid, items });
+  }
+  // 4.0: a game both sides of an accepted challenge played counts for it
+  const chalScore = async (g, pids, profs)=>{
+    try{
+      const w = g.players.find(p=>p.win); if(!w || !w.pid) return;
+      const seen = new Set();
+      for(const lp of pids){
+        for(const xid of (await st.get('pxl:' + lp, { type: 'json' })) || []){
+          if(seen.has(xid)) continue; seen.add(xid);
+          const x = await st.get('px:' + xid, { type: 'json' });
+          if(!x || x.k !== 'chal' || x.st !== 'ok' || !pids.includes(x.by) || !pids.includes(x.to)) continue;
+          if(w.pid !== x.by && w.pid !== x.to) continue;
+          const sc = x.data.score = x.data.score || {};
+          sc[w.pid] = (sc[w.pid] || 0) + 1;
+          x.upd = Date.now();
+          if(sc[w.pid] >= Math.ceil((x.data.bo || 3) / 2)){
+            x.st = 'done'; x.data.winner = w.pid;
+            for(const o of [x.by, x.to]){ const p = profs[o] || await getP(o); if(p && o !== pid) await pushEvent(o, p, { k: 'xans', xid, kk: 'chal', st: 'done', x: ((profs[w.pid] && profs[w.pid].name) || w.name || '') }); }
+          }
+          await st.setJSON('px:' + xid, x);
+        }
+      }
+    }catch(e){}
+  };
   if(a === 'gpost'){
     if(!(await underLimit(db, 'pgm|' + pid, 200))) return json({ ok: false, error: 'limit' }, 429);
     const g = cleanGame(body.game);
@@ -455,6 +556,7 @@ export async function onProfileApi(req, env, json, underLimit){
     await st.setJSON('pgm:' + key, Object.assign({}, g, { by: pid, pids, gids, pt: Date.now() }));
     for(const lp of pids) await listAdd('pgl:' + lp, key, MAX_GAMES);
     for(const gid of gids) await listAdd('pgg:' + gid, key, MAX_GROUP_GAMES);
+    if(!old) await chalScore(g, pids, profs);   // 4.0
     if(!old && !body.quiet){
       const w = g.players.find(p=>p.win);
       for(const lp of pids){ if(lp !== pid) await pushEvent(lp, profs[lp], { k: 'game', gm: key, x: (w && (profs[w.pid] ? profs[w.pid].name : w.name)) || '' }); }
