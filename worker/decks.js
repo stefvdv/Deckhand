@@ -5,6 +5,7 @@
    GET /api/deck/<code> gives the app the deck back ("Open in Deckhand").
    Sharing the same deck again updates the same link: the device proves it
    is the one that made it with its own secret key (only a hash is kept). */
+import { onWantsPage } from './wants.js';
 import { kvStore } from './store.js';
 
 const MAX = 400_000;                       // characters of one shared deck
@@ -287,6 +288,8 @@ export async function onDeckPage(req, env, path, site){
   if(/^P[A-Z0-9]{8}$/.test(id)) return Response.redirect(site.replace(/\/$/, '') + '/?ds=' + id, 302);
   // 3.40: /d/G<code> is a playgroup invite
   if(/^G[A-Z0-9]{8}$/.test(id)) return Response.redirect(site.replace(/\/$/, '') + '/?dg=' + id, 302);
+  // 4.8: /d/W<code> is a shared Wants list
+  if(/^W[A-Z0-9]{8}$/.test(id)) return onWantsPage(req, env, id, site.replace(/\/$/, ''));
   const notFound = (msg)=>new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Deckhand</title><body style="background:#0f1b26;color:#e6edf3;font:16px system-ui;text-align:center;padding:60px 20px">${msg}<p><a style="color:#e8be58" href="${site}/">Deckhand</a></p></body>`, { status: 404, headers: { 'content-type': 'text/html; charset=utf-8' } });
   if(!ID_RE.test(id) || !env.DB) return notFound('Deze deck-link bestaat niet (meer). · This deck link does not exist (any more).');
   const rec = await kvStore(env.DB, 'deck').get(id, { type: 'json' });
