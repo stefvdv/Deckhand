@@ -5298,6 +5298,11 @@ html.tag-typing:not(.desk) body > .overlay{bottom:0 !important;}
 .wo-q{margin:0;}
 .wo-sent{margin:0;color:var(--ink-text);}
 .wo-cnt{color:var(--brass);font-weight:800;margin-left:4px;}
+.wo-pub{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:14px;color:var(--ink-text);cursor:pointer;}
+.wo-pub > span:first-child{display:flex;align-items:center;gap:6px;}
+#binderLongPop .m-switch{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;font-size:15px;border-bottom:2px solid var(--line);cursor:pointer;}
+.bnd-pub{position:absolute;top:8px;left:8px;width:22px;height:22px;color:var(--brass);z-index:2;pointer-events:none;}
+.bnd-pub svg{width:100%;height:100%;}
 .xn-acts button{flex:1;margin:0;}
 .cmp-pick{display:flex;flex-direction:column;gap:4px;}
 .cmp-pick .lr-row{text-align:left;}
@@ -10940,19 +10945,17 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.8';
+const APP_VERSION = '4.9';
 const CHANGELOG_NOTES = {
   en: [
-    "Share your Wants list with a link",
-    "Friends tick the cards they have",
-    "Answers go to the trade table",
-    "Folders and decks: plain tiles again"
+    "Binders can be Public, like decks",
+    "Wants on your profile for friends",
+    "Friends' binders: pick cards to trade"
   ],
   nl: [
-    "Deel je Wants-lijst met een link",
-    "Vrienden vinken aan wat ze hebben",
-    "Reacties naar de ruiltafel",
-    "Mappen en decks: weer rustige tegels"
+    "Mappen kunnen Openbaar, net als decks",
+    "Wants op je profiel voor vrienden",
+    "Mappen van vrienden: kies om te ruilen"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -10962,6 +10965,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-17';
 const CHANGELOG_HISTORY = [
+  { v: '4.8', d: '2026-12-17',
+    en: ["Share your Wants list with a link", "Friends tick the cards they have", "Answers go to the trade table", "Folders and decks: plain tiles again"],
+    nl: ["Deel je Wants-lijst met een link", "Vrienden vinken aan wat ze hebben", "Reacties naar de ruiltafel", "Mappen en decks: weer rustige tegels"] },
   { v: '4.7', d: '2026-12-17',
     en: ["Folders: a dashboard with a gold glow", "Folders: colour ring, value and wins", "Folder names much bigger"],
     nl: ["Mappen: dashboard met gouden gloed", "Mappen: kleurenring, waarde en winst", "Mapnamen een stuk groter"] },
@@ -17844,6 +17850,7 @@ function binderTileHtml(b){
   const eur = items.reduce((a,it)=>a+((it.eur!=null?it.eur:0)*(it.qty||1)), 0);
   const face = b.face || (first ? artCropFrom(first.img) : null);
   return `<div class="folder-tile binder-tile" data-binderopen="${b.id}">
+      ${b.pub ? `<span class="bnd-pub" title="${appLang() === 'nl' ? 'Openbaar' : 'Public'}">${ICONS.people || ''}</span>` : ''}
       <div class="binder-glyph-row">${binderTileGlyphs(b)}</div>
       ${binderHasRules(b) ? `<button type="button" class="br-info" data-brinfo="${b.id}" aria-label="Auto-fill">i</button>` : ''}
       <div class="folder-face">${face ? (()=>{ const th = tileThumb(face); return th ? `<img src="${th}" data-full="${escapeHtml(face)}" alt="">` : `<img src="${face}" data-tl="${escapeHtml(face)}" alt="">`; })() : `<span class="big-ico">${ICONS.binder}</span>`}</div>
@@ -17908,6 +17915,7 @@ function collectionBindersGridHtml(){
       <div class="folder-sub">${qtyAll} card${qtyAll===1?'':'s'}${eurAll?` · €${eurAll.toFixed(2)}`:''}</div>
     </div>`;
   const wantsTile = `<div class="folder-tile binder-tile" data-binderopen="__wants__">
+      ${state.collection.wantsPub ? `<span class="bnd-pub" title="${appLang() === 'nl' ? 'Openbaar' : 'Public'}">${ICONS.people || ''}</span>` : ''}
       <div class="folder-face"><span style="font-size:44px;line-height:1;">🔖</span></div>
       <div class="folder-name">Wants</div>
       <div class="folder-sub">${qtyW} card${qtyW===1?'':'s'}${eurW?` · €${eurW.toFixed(2)}`:''}</div>
@@ -17944,12 +17952,13 @@ function openBinderLongMenu(binder, x, y){
   const pop = document.createElement('div');
   pop.id = 'binderLongPop';
   pop.style.cssText = 'position:fixed;z-index:120;background:var(--pop-bg);border:1.5px solid var(--pop-line);border-radius:12px;overflow:hidden;box-shadow:0 12px 30px rgba(0,0,0,0.5);display:flex;flex-direction:column;min-width:200px;';
-  pop.innerHTML = `<button data-a="ren">${mIco('edit')}${trS('Rename')}</button><button data-a="art">${mIco('image')}${trS('Choose cover art')}</button><button data-a="own">${mIco('image')}${appLang() === 'nl' ? 'Eigen afbeelding' : 'Own picture'}</button><button data-a="del" style="color:var(--danger);">${mIco('trash')}${trS('Delete binder')}</button>`;
+  pop.innerHTML = `<button data-a="ren">${mIco('edit')}${trS('Rename')}</button><button data-a="art">${mIco('image')}${trS('Choose cover art')}</button><button data-a="own">${mIco('image')}${appLang() === 'nl' ? 'Eigen afbeelding' : 'Own picture'}</button><label class="m-switch bl-pub"><span>${mIco('people')}${appLang() === 'nl' ? 'Openbaar' : 'Public'}</span><span class="toggle-switch"><input type="checkbox"${binder.pub ? ' checked' : ''}><span class="track"></span><span class="knob"></span></span></label><button data-a="del" style="color:var(--danger);">${mIco('trash')}${trS('Delete binder')}</button>`;
   pop.querySelectorAll('button').forEach(b=>b.style.cssText += ';background:none;border:none;color:inherit;padding:12px 16px;font-size:15px;text-align:left;cursor:pointer;border-bottom:2px solid var(--line);');
   document.body.appendChild(pop);
   pop.style.left = Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, x - pop.offsetWidth/2)) + 'px';
   pop.style.top = Math.max(8, Math.min(window.innerHeight - pop.offsetHeight - 8, y)) + 'px';
   pop.querySelector('[data-a="art"]').addEventListener('click', ()=>{ pop.remove(); openBinderArtPicker(binder); });
+  pop.querySelector('.bl-pub input')?.addEventListener('change', (e)=>binderSetPublic(binder.id, e.target.checked));   // 4.9
   pop.querySelector('[data-a="own"]').addEventListener('click', async ()=>{   // 3.32: a picture of your own as the binder's cover
     pop.remove();
     const url = await pickImageAsDataUrl(480, 270);
@@ -18013,8 +18022,14 @@ function wireCollectionPage(){
     // Long-press manages the binder (art / rename / delete); a plain tap opens it.
     let lpT = null, lpFired = false;
     const binder = state.collection.binders.find(x=>x.id===t.dataset.binderopen);
+    const isW = t.dataset.binderopen === '__wants__';
+    const wMenu = ()=>openTileMenu(t, [
+      { label: mIco('people') + (appLang() === 'nl' ? 'Openbaar' : 'Public'), sw: true, on: binderIsPublic('__wants__'), fn: (on)=>binderSetPublic('__wants__', on) },
+      { label: mIco('share') + (appLang() === 'nl' ? 'Deel je Wants' : 'Share your Wants'), fn: ()=>openWantsShare() }
+    ]);
     const arm = (e)=>{
-      if(!binder) return;   // the Wants tile has nothing to manage
+      if(isW){ lpFired = false; clearTimeout(lpT); lpT = setTimeout(()=>{ lpFired = true; try{ navigator.vibrate && navigator.vibrate(8); }catch(err){} wMenu(); }, 480); return; }   // 4.9
+      if(!binder) return;   // All cards has nothing to manage
       lpFired = false; clearTimeout(lpT);
       const px = (e.touches&&e.touches[0]) ? e.touches[0].clientX : e.clientX;
       const py = (e.touches&&e.touches[0]) ? e.touches[0].clientY : e.clientY;
@@ -18024,7 +18039,7 @@ function wireCollectionPage(){
     // 1.103 PC: the right mouse button opens the menu, holding the left does not
     t.addEventListener('pointerdown', (e)=>{ if(e.pointerType === 'mouse' && pcFinePointer()) return; arm(e); });
     ['pointerup','pointercancel','pointerleave'].forEach(ev=>t.addEventListener(ev, disarm));
-    t.addEventListener('contextmenu', e=>{ e.preventDefault(); if(pcFinePointer() && binder){ e.stopPropagation(); openBinderLongMenu(binder, e.clientX, e.clientY); } });
+    t.addEventListener('contextmenu', e=>{ e.preventDefault(); if(pcFinePointer() && isW){ e.stopPropagation(); wMenu(); return; } if(pcFinePointer() && binder){ e.stopPropagation(); openBinderLongMenu(binder, e.clientX, e.clientY); } });
     t.addEventListener('click', (e)=>{
       if(lpFired){ lpFired = false; e.preventDefault(); return; }
       openBinderIn(t.dataset.binderopen);
@@ -19664,6 +19679,7 @@ async function repriceCollectionDaily(){
 function saveCollection(){
   state._ownedSet = null;
   state._colArtVer = (state._colArtVer || 0) + 1;   // 1.96: owned art follows
+  try{ if(state.collection.wantsPub || (state.collection.binders || []).some(b=>b.pub)) profPublishSoon(60000); else if(wantsShareGet()) wantsAutoSync(); }catch(e){}   // 4.9: public binders follow
   if(!_colReadyDone){ _colEarly = true; return; }   // 3.38: saved once the big store has answered
   if(_colIdb){
     const txt = JSON.stringify(state.collection);
@@ -20753,8 +20769,29 @@ async function profPublish(){
     const folders = [...fset.values()].map(f=>({ id: f.id, n: f.name || '', icon: typeof f.icon === 'string' && f.icon.length < 40000 ? f.icon : '', p: f.parentId || '' }));
     const fp = fmtFolderPrefs(), fmts = {};
     new Set(decks.map(e=>e.fmt).concat(folders.map(f=>isFmtFolder(f.p) ? fmtOfFolder(f.p) : ''))).forEach(k=>{ const p = k && fp[k]; if(p && (p.name || p.icon)) fmts[k] = { n: p.name || '', icon: p.icon || '' }; });
-    const j = await profCall({ action: 'publish', name: proMyName(), decks, folders, fmts }, false);
-    if(j && j.ok){ profPidSave(j.pid); const ns = {}; (j.decks || []).forEach(x=>{ ns[x.id] = x.h; }); try{ localStorage.setItem(LS_PREFIX + PROF_SENT_LS, JSON.stringify(ns)); }catch(e){} if(more) profPublishSoon(3000); }
+    // 4.9: public binders and the Wants list go along
+    let bsent = {}; try{ bsent = JSON.parse(localStorage.getItem(LS_PREFIX + 'profSentB') || '{}') || {}; }catch(e){}
+    const binders = []; let bsnaps = 0;
+    if(state.collection.wantsPub){
+      let sh = wantsShareGet(); const wc = wantsShareCards();
+      if(!sh || sh.sig !== wantsSig(wc)){ try{ await wantsPublish(true); }catch(e){} sh = wantsShareGet(); }
+      if(sh) binders.push({ id: '__wants__', n: 'Wants', c: wc.length, eur: Math.round(wc.reduce((a, c)=>a + (c.eur || 0), 0) * 100) / 100, wid: sh.id });
+    }
+    for(const b of (state.collection.binders || []).filter(x=>x.pub)){
+      const items = state.collection.items.filter(it=>it.binder === b.id);
+      const m = new Map();
+      items.forEach(it=>{ const x = m.get(it.name); if(x) x.q += (it.qty || 1); else m.set(it.name, { n: it.name, q: it.qty || 1, img: it.img || '', eur: it.eur != null ? it.eur : null, s: it.set || '' }); });
+      const cards = [...m.values()].sort((x, y)=>x.n.localeCompare(y.n)).slice(0, 2000);
+      const h = profHash(JSON.stringify(cards));
+      const first = items.find(it=>it.img);
+      const e = { id: b.id, n: b.name || '', c: items.reduce((a, it)=>a + (it.qty || 1), 0), eur: Math.round(items.reduce((a, it)=>a + (it.eur != null ? it.eur : 0) * (it.qty || 1), 0) * 100) / 100, img: b.face && /^https:/.test(b.face) ? b.face : (first ? artCropFrom(first.img) : ''), h };
+      if(bsent[b.id] !== h){ if(bsnaps < 2 && snaps < 3){ e.snap = cards; bsnaps++; } else more = true; }
+      binders.push(e);
+    }
+    const j = await profCall({ action: 'publish', name: proMyName(), decks, folders, fmts, binders }, false);
+    if(j && j.ok){ profPidSave(j.pid); const ns = {}; (j.decks || []).forEach(x=>{ ns[x.id] = x.h; }); try{ localStorage.setItem(LS_PREFIX + PROF_SENT_LS, JSON.stringify(ns)); }catch(e){}
+      const nb = {}; (j.binders || []).forEach(x=>{ if(x.h) nb[x.id] = x.h; }); try{ localStorage.setItem(LS_PREFIX + 'profSentB', JSON.stringify(nb)); }catch(e){}
+      if(more) profPublishSoon(3000); }
     else profPublishSoon(120000);
   }finally{ _profPubBusy = false; }
 }
@@ -20874,6 +20911,19 @@ async function profSetFolderPublic(id, on){
   render();
   await profPublish();
   toast(on ? (nl ? 'Deze map staat op je profiel. Je vrienden zien de decks erin, ook nieuwe.' : 'This folder is on your profile. Friends see its decks, new ones too.') : (nl ? 'Deze map is weer alleen voor jou.' : 'This folder is just yours again.'), 4000);
+}
+/* 4.9: a binder -- or the Wants list -- on your profile, like a public deck */
+function binderIsPublic(id){ return id === '__wants__' ? !!state.collection.wantsPub : !!((state.collection.binders || []).find(b=>b.id === id) || {}).pub; }
+async function binderSetPublic(id, on){
+  const nl = appLang() === 'nl';
+  if(on){ await profEnsureName(); const had = profKey(false); profKey(true); if(!had) setTimeout(profStartPolling, 2000); }
+  if(id === '__wants__'){ if(on) state.collection.wantsPub = true; else delete state.collection.wantsPub; }
+  else { const b = (state.collection.binders || []).find(x=>x.id === id); if(!b) return; if(on) b.pub = true; else delete b.pub; }
+  saveCollection();
+  await profPublish();
+  toast(on ? (nl ? 'Je vrienden zien deze map bij Gedeeld met mij.' : 'Your friends see this binder under Shared with me.') : (nl ? 'Deze map is weer alleen voor jou.' : 'This binder is just yours again.'));
+  if(on && !profFriends().length) setTimeout(()=>toast(nl ? 'Tip: deel je profiel via Decks → Gedeeld met mij.' : 'Tip: share your profile via Decks → Shared with me.', 4500), 2600);
+  try{ if(state.screen === 'collection') render(); }catch(e){}
 }
 async function profSetPublic(d, on){
   const nl = appLang() === 'nl';
@@ -21099,6 +21149,40 @@ function profVsHtml(games){
     ${list.map(r=>`<div class="pgm-r pgm-vs${r.mw > r.tw ? ' up' : r.tw > r.mw ? ' down' : ''}" data-vsp="${r.pid}"><span class="pgm-nm">${escapeHtml(r.name || T('Naamloos', 'No name'))}</span><span>${r.n}</span><span>${r.mw}</span><span>${r.tw}</span><span>${Math.round(100 * r.mw / r.n)}</span></div>`).join('')}
   </div>`;
 }
+/* 4.9: a friend's public binder or Wants as a tile on their page */
+function shBinderTile(b){
+  const nl = appLang() === 'nl', w = b.id === '__wants__';
+  return `<div class="folder-tile binder-tile" data-fbinder="${escapeHtml(b.id)}">
+      <div class="folder-face">${w ? '<span style="font-size:44px;line-height:1;">🔖</span>' : b.img ? `<img src="${escapeHtml(b.img)}" alt="">` : `<span class="colfold-ico">${ICONS.collection}</span>`}</div>
+      <div class="folder-name">${escapeHtml(w ? 'Wants' : (b.n || ''))}</div>
+      <div class="folder-sub">${b.c || 0} ${nl ? (b.c === 1 ? 'kaart' : 'kaarten') : (b.c === 1 ? 'card' : 'cards')}${b.eur ? ` · €${Number(b.eur).toFixed(2)}` : ''}</div>
+    </div>`;
+}
+/* a friend's binder: tick what you would like -- the cards on your own Wants are on already */
+async function openFriendBinder(fr, b){
+  const nl = appLang() === 'nl', T = (a, c)=>nl ? a : c;
+  const j = await profCall({ action: 'binder', pid: fr.pid, id: b.id }, false);
+  if(!j || !j.ok){ toast(j && j.error === 'gone' ? T('Die map staat niet meer op het profiel.', 'That binder is no longer on the profile.') : T('Openen lukte niet — ben je online?', 'Could not open it — are you online?')); return; }
+  const mine = new Set(computeWants().map(w=>w.name));
+  const cards = (j.cards || []).slice().sort((x, y)=>(mine.has(y.n) - mine.has(x.n)) || x.n.localeCompare(y.n));
+  const pick = new Set(cards.filter(c=>mine.has(c.n)).map(c=>c.n));
+  const hits = pick.size, who = escapeHtml(fr.name || T('Je vriend', 'Your friend'));
+  let q = '';
+  const paint = ()=>{
+    const vis = cards.filter(c=>!q || c.n.toLowerCase().includes(q));
+    const el = xSheet('friendBinderSheet', `<div class="xn-acts"><button type="button" class="ghost-btn" data-xclose>${T('Sluiten', 'Close')}</button><button type="button" class="ghost-btn" id="fbTab"${pick.size ? '' : ' disabled'}>${T('Naar ruiltafel', 'To trade table')}</button><button type="button" class="primary-btn" id="fbTrade"${pick.size ? '' : ' disabled'}>${T('Ruilvoorstel', 'Trade offer')}${pick.size ? ' (' + pick.size + ')' : ''}</button></div>
+      ${cards.length > 12 ? `<div class="searchbar wo-q"><input id="fbQ" placeholder="${T('Zoek een kaart…', 'Find a card…')}" value="${escapeHtml(q)}" autocomplete="off"></div>` : ''}
+      <div class="wo-cards">${vis.map(c=>{ const on = pick.has(c.n); return `<button type="button" class="wo-c${on ? ' on' : ''}" data-fbc="${escapeHtml(c.n)}"><span class="wo-ck">${on ? '\u2713' : ''}</span>${c.img ? `<img loading="lazy" src="${escapeHtml(c.img)}" alt="">` : '<i class="wo-noimg"></i>'}<span class="wo-t"><b>${escapeHtml(c.n)}</b><span>${c.q > 1 ? c.q + '\u00d7 ' : ''}${c.eur != null ? '\u20ac' + Number(c.eur).toFixed(2) : ''}${mine.has(c.n) ? `<em>${T('op je Wants', 'on your Wants')}</em>` : ''}</span></span></button>`; }).join('') || `<p class="hint" style="margin:0;">${T('Niets gevonden.', 'Nothing found.')}</p>`}</div>
+      <div class="bc-head"><div><b>${who} \u00b7 ${escapeHtml(b.n || '')} ${infoBtnHtml(T('Tik de kaarten aan die je wilt hebben. Kaarten op je Wants staan al aan.', 'Tap the cards you would like. Cards on your Wants are on already.'))}</b><span>${cards.length} ${T('kaarten', 'cards')}${hits ? ' \u00b7 ' + hits + ' ' + T('op je Wants', 'on your Wants') : ''}</span></div></div>`, 9200);
+    el.querySelectorAll('[data-fbc]').forEach(x=>x.addEventListener('click', ()=>{ const k = x.dataset.fbc; if(pick.has(k)) pick.delete(k); else pick.add(k); paint(); }));
+    const qi = el.querySelector('#fbQ');
+    qi?.addEventListener('input', ()=>{ q = qi.value.trim().toLowerCase(); const pos = qi.selectionStart; paint(); const n2 = document.getElementById('fbQ'); if(n2){ n2.focus(); try{ n2.setSelectionRange(pos, pos); }catch(e){} } });
+    const picked = ()=>cards.filter(c=>pick.has(c.n)).map(c=>({ n: c.n, q: 1, img: c.img, eur: c.eur, s: c.s }));
+    el.querySelector('#fbTab')?.addEventListener('click', ()=>{ brSheetClose('friendBinderSheet'); wantsToTable(picked(), 'a'); });
+    el.querySelector('#fbTrade')?.addEventListener('click', ()=>{ brSheetClose('friendBinderSheet'); setTimeout(()=>openXNew('trade', { pid: fr.pid, name: fr.name, want: picked().map(c=>'1 ' + c.n) }), 320); });
+  };
+  paint();
+}
 function sharedPageHtml(){
   const nl = appLang() === 'nl', T = (a, b)=>nl ? a : b;
   const s = state.shNav || (state.shNav = {});
@@ -21122,13 +21206,15 @@ function sharedPageHtml(){
     const friendOnly = fr.via !== 'g';
     const root = shKids(fr, '').filter(x=>shCount(fr, x.id));
     const fmts = FMT_ORDER.concat(['vintage']).filter(k=>shCount(fr, fmtFolderId(k)));
+    const bnd = (fr.binders || []).slice().sort((a, b)=>(a.id === '__wants__' ? -1 : b.id === '__wants__' ? 1 : (a.n || '').localeCompare(b.n || '')));   // 4.9
     const gn = fr.via === 'g' ? (fr.groups || []).map(x=>(groups.find(y=>y.gid === x) || {}).name).filter(Boolean) : [];
     const pInfo = (gn.length ? T('Via speelgroep ', 'Through playgroup ') + gn.join(', ') + '. ' : '') + T('Tik een deck: lijst, stats en decklog. Aanpassen kan niet, wel wijzigingen voorstellen.', 'Tap a deck: list, stats and deck log. You can’t change it, but you can suggest changes.');
     body = `<div class="px-quick"><button type="button" class="ghost-btn" id="shBack" style="flex:1;margin:0;">‹ ${s.fromG ? escapeHtml((groups.find(x=>x.gid === s.fromG) || {}).name || T('Speelgroep', 'Playgroup')) : T('Personen', 'People')}</button>${friendOnly ? `<button type="button" class="ghost-btn" id="shStop" style="flex:1;margin:0;">${T('Stop met delen', 'Stop sharing')}</button>` : ''}</div>
       <div class="px-quick"><button type="button" class="ghost-btn" data-xnew="trade" style="flex:1;margin:0;">${T('Ruil', 'Trade')}</button><button type="button" class="ghost-btn" data-xnew="lend" style="flex:1;margin:0;">${T('Leen uit', 'Lend')}</button><button type="button" class="ghost-btn" data-xnew="chal" style="flex:1;margin:0;">${T('Daag uit', 'Challenge')}</button></div>
       ${root.length ? label('Folders', fmts.length ? '' : pInfo) + grid(root.map(x=>shFolderTile(fr, x)).join('')) : ''}
       ${fmts.length ? label('Formats', pInfo) + grid(fmts.map(k=>shFmtTile(fr, k)).join('')) : ''}
-      ${!root.length && !fmts.length ? `<div class="empty-note">${T(`${escapeHtml(fr.name || 'Deze persoon')} heeft nog geen openbare decks.`, `${escapeHtml(fr.name || 'This person')} has no public decks yet.`)}</div>` : ''}
+      ${bnd.length ? label(T('Collectie', 'Collection'), T('Tik de Wants om aan te geven wat je hebt, of een map om kaarten te kiezen voor een ruil.', 'Tap the Wants to say what you have, or a binder to pick cards for a trade.')) + grid(bnd.map(b=>shBinderTile(b)).join('')) : ''}
+      ${!root.length && !fmts.length && !bnd.length ? `<div class="empty-note">${T(`${escapeHtml(fr.name || 'Deze persoon')} heeft nog geen openbare decks.`, `${escapeHtml(fr.name || 'This person')} has no public decks yet.`)}</div>` : ''}
       <div class="pgm-box" data-xbox="${fr.pid}">${xListHtml(fr.pid)}</div>
       <div class="pgm-box" id="shStand" data-for="${fr.pid}">${profStandHtml(fr, _profGamesMem.get('p:' + fr.pid))}</div>
       ${!root.length && !fmts.length ? `<p class="hint sh-hint">${infoBtnHtml(pInfo)}</p>` : ''}`;
@@ -21174,6 +21260,7 @@ function wireSharedPage(){
   on('[data-sfold]', (t)=>sharedGo({ f: t.dataset.sfold }));
   on('[data-vsp]', (t)=>{ if(profFriends().some(x=>x.pid === t.dataset.vsp)) sharedGo({ pid: t.dataset.vsp, f: null, fromG: null }); });
   on('[data-pev]', (t)=>profEventOpen(profEvents()[+t.dataset.pev]));
+  on('[data-fbinder]', (t)=>{ if(!fr) return; const b = (fr.binders || []).find(x=>x.id === t.dataset.fbinder); if(!b) return; if(b.id === '__wants__') openWantsOffer(b.wid); else openFriendBinder(fr, b); });   // 4.9
   on('[data-fdeck]', async (t)=>{ if(!fr) return; t.style.opacity = '0.6'; await profOpenFriendDeck(fr.pid, t.dataset.fdeck, false, t); t.style.opacity = ''; });
   on('#shInvite', ()=>profInvite());
   on('[data-xnew]', (t)=>{ if(fr) openXNew(t.dataset.xnew, { pid: fr.pid, name: fr.name }); });   // 4.0
@@ -22057,7 +22144,7 @@ function wantsAutoSync(){
   const sh = wantsShareGet(); if(!sh || _wantsAutoT) return;
   _wantsAutoT = setTimeout(async ()=>{
     _wantsAutoT = null;
-    try{ const cur = wantsShareGet(); if(cur && wantsSig(wantsShareCards()) !== cur.sig) await wantsPublish(true); }catch(e){}
+    try{ const cur = wantsShareGet(); if(cur && wantsSig(wantsShareCards()) !== cur.sig){ await wantsPublish(true); if(state.collection.wantsPub) profPublishSoon(3000); } }catch(e){}
   }, 60000);
 }
 function wantsLinkOf(id){ return deckShareBase() + '/d/' + id; }
@@ -22081,7 +22168,7 @@ function wantsToTable(cards, side){
         : { name: c.n, set: '', set_name: '', cn: '', img: '', eur: null, qty: q });
     } else {
       const w = wmap.get(c.n) || {};
-      state.trade.a.push({ name: c.n, set: w.set || '', set_name: w.set_name || '', cn: '', img: w.img || '', wb: w.border_color === 'white' ? 1 : 0, eur: w.eur != null ? w.eur : null, qty: q, type_line: w.type_line || '', colors: w.colors || [], rarity: w.rarity || '' });
+      state.trade.a.push({ name: c.n, set: c.s || w.set || '', set_name: w.set_name || '', cn: '', img: c.img || w.img || '', wb: w.border_color === 'white' ? 1 : 0, eur: c.eur != null ? c.eur : (w.eur != null ? w.eur : null), qty: q, type_line: w.type_line || '', colors: w.colors || [], rarity: w.rarity || '' });
     }
     n++;
   });
@@ -22106,10 +22193,12 @@ async function openWantsShare(){
       </div>`;
     }).reverse().join('');   // newest at the foot, by the buttons
     const el = xSheet('wantsShareSheet', `<div class="xn-acts"><button type="button" class="ghost-btn" data-xclose>${T('Sluiten', 'Close')}</button>${id ? `<button type="button" class="ghost-btn" id="wsCopy">${T('Kopieer', 'Copy')}</button><button type="button" class="primary-btn" id="wsSend">${T('Deel link', 'Share link')}</button>` : ''}</div>
+      <div class="wo-pub"><span>${mIco('people')}${T('Openbaar', 'Public')} ${infoBtnHtml(T('Je vrienden en speelgroep zien je Wants bij Gedeeld met mij en kunnen daar aanvinken wat ze hebben.', 'Your friends and playgroup see your Wants under Shared with me and can tick what they have there.'))}</span><label class="toggle-switch"><input type="checkbox" id="wsPub"${state.collection.wantsPub ? ' checked' : ''}><span class="track"></span><span class="knob"></span></label></div>
       <div class="wo-list">${busy ? `<p class="hint" style="margin:0;">${T('Laden…', 'Loading…')}</p>` : rows || `<p class="hint" style="margin:0;">${T('Nog geen reacties.', 'No answers yet.')}</p>`}</div>
       ${id ? `<div class="wo-h">${T('Reacties', 'Answers')} ${offers && offers.length ? `<span>${offers.length}</span>` : ''}</div>` : ''}
       <div class="bc-head"><div><b>${T('Deel je Wants', 'Share your Wants')} ${infoBtnHtml(T('Stuur de link naar vrienden of je speelgroep. Zij vinken aan welke kaarten ze hebben, ook zonder app. Jij krijgt een melding. De lijst blijft vanzelf bij.', 'Send the link to friends or your playgroup. They tick the cards they have, also without the app. You get a notice. The list keeps itself up to date.'))}</b><span>${computeWants().length} ${T('kaarten', 'cards')}${id ? ' \u00b7 ' + escapeHtml(wantsLinkOf(id).replace(/^https?:\/\//, '')) : ''}</span></div></div>`, 9200);
     el.querySelector('#wsSend')?.addEventListener('click', ()=>wantsSendLink(id));
+    el.querySelector('#wsPub')?.addEventListener('change', (e)=>binderSetPublic('__wants__', e.target.checked));   // 4.9
     el.querySelector('#wsCopy')?.addEventListener('click', async ()=>{ try{ await navigator.clipboard.writeText(wantsLinkOf(id)); toast(T('Link gekopieerd.', 'Link copied.')); }catch(e){ toast(wantsLinkOf(id), 8000); } });
     el.querySelectorAll('[data-wtab]').forEach(b=>b.addEventListener('click', ()=>{ const o = offers[+b.dataset.wtab]; if(o) wantsToTable(o.cards, 'a'); }));
     el.querySelectorAll('[data-wtr]').forEach(b=>b.addEventListener('click', ()=>{ const o = offers[+b.dataset.wtr]; if(!o) return; brSheetClose('wantsShareSheet'); setTimeout(()=>openXNew('trade', { pid: o.pid, name: o.name, want: (o.cards || []).map(c=>(c.q || 1) + ' ' + c.n) }), 320); }));
