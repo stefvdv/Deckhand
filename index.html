@@ -11001,19 +11001,15 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.12';
+const APP_VERSION = '4.13';
 const CHANGELOG_NOTES = {
   en: [
-    "New square tiles with a gold frame",
-    "Decks and binders: art on top",
-    "Binders show their priciest card",
-    "Faint mana symbol of the main colour"
+    "Maker panel follows your profile",
+    "Synced devices get maker updates"
   ],
   nl: [
-    "Nieuwe vierkante tegels, gouden lijst",
-    "Decks en mappen: plaatje bovenin",
-    "Mappen tonen hun duurste kaart",
-    "Vaag manasymbool van hoofdkleur"
+    "Makerspaneel volgt je profiel",
+    "Gesynct toestel krijgt maker-updates"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -11023,6 +11019,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-17';
 const CHANGELOG_HISTORY = [
+  { v: '4.12', d: '2026-12-17',
+    en: ["New square tiles with a gold frame", "Decks and binders: art on top", "Binders show their priciest card", "Faint mana symbol of the main colour"],
+    nl: ["Nieuwe vierkante tegels, gouden lijst", "Decks en mappen: plaatje bovenin", "Mappen tonen hun duurste kaart", "Vaag manasymbool van hoofdkleur"] },
   { v: '4.11', d: '2026-12-17',
     en: ["Planned trade: change amounts", "Planned trade: add your own cards"],
     nl: ["Geplande ruil: aantallen aanpassen", "Geplande ruil: zelf kaarten toevoegen"] },
@@ -43125,6 +43124,7 @@ async function syncApply(changes){
   try{ if(other.has('globalTags')) state.globalTags = loadGlobalTags(); }catch(e){}
   try{ if(other.has('printPrefs')) state._printPrefs = null; }catch(e){}
   try{ if(other.has('settings:app')) loadSettings(); }catch(e){}
+  try{ if(other.has('profile')) setTimeout(makerProfileCheck, 1500); }catch(e){}   // 4.13: a synced maker profile
   try{ state._ownedSet = null; }catch(e){}
   if(decks) try{ state.decksIndex.sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0)); }catch(e){}
   return decks + other.size;
@@ -43692,7 +43692,7 @@ function openShareOwnerPrompt(force){
   openInAppPrompt(T('Makerscode', 'Maker code'), T('Code', 'Code'), '', async (v)=>{
     if(v == null || !String(v).trim()) return;
     const r = await shareGateCall({ action: 'owner', device: judgeDevice(), key: String(v).trim() });
-    if(r && r.ok && r.status === 'owner'){ try{ localStorage.setItem(SHARE_OWNER_LS, '1'); }catch(e){} toast(T('Dit toestel deelt voortaan zonder aanvraag.', 'This device now shares without asking.')); return; }
+    if(r && r.ok && r.status === 'owner'){ try{ localStorage.setItem(SHARE_OWNER_LS, '1'); }catch(e){} setTimeout(makerProfileCheck, 400); toast(T('Dit toestel deelt voortaan zonder aanvraag.', 'This device now shares without asking.')); return; }
     toast(r && r.error === 'tries' ? T('Te vaak geprobeerd. Morgen weer.', 'Too many tries. Try tomorrow.') : T('Die code klopt niet.', 'That code is not right.'));
   });
 }
@@ -43712,6 +43712,45 @@ async function shareGateCall(body){
   finally{ clearTimeout(t); }
 }
 function shareIsOwner(){ try{ return localStorage.getItem(SHARE_OWNER_LS) === '1'; }catch(e){ return false; } }
+/* 4.13: the maker panel belongs to the maker's PROFILE. A maker device tells
+   the server "this profile is mine"; another device with the same profile
+   (it comes along with sync) asks once a day and becomes a maker device too,
+   with the maker panel and the newest version during a held rollout. */
+function makerCall(action){
+  const prof = profKey(false);
+  if(!prof) return Promise.resolve(null);
+  return fetch(deckShareBase() + '/api/maker', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, device: judgeDevice(), prof }) })
+    .then(r=>r.json()).catch(()=>null);
+}
+let _makerChk = false;
+async function makerProfileCheck(){
+  if(_makerChk) return;
+  _makerChk = true;
+  try{
+    if(typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    const prof = profKey(false);
+    if(!prof) return;
+    if(shareIsOwner()){
+      if(localStorage.getItem(LS_PREFIX + 'makerLinked') === prof) return;
+      const r = await makerCall('link');
+      if(r && r.ok) localStorage.setItem(LS_PREFIX + 'makerLinked', prof);
+      return;
+    }
+    const mark = new Date().toISOString().slice(0, 10) + '|' + prof;
+    if(localStorage.getItem(LS_PREFIX + 'makerClaim') === mark) return;
+    const r = await makerCall('claim');
+    if(!r || !r.ok) return;
+    localStorage.setItem(LS_PREFIX + 'makerClaim', mark);
+    if(!r.owner) return;
+    localStorage.setItem(SHARE_OWNER_LS, '1');
+    localStorage.setItem(LS_PREFIX + 'makerLinked', prof);
+    toast(appLang() === 'nl' ? 'Dit toestel hoort bij je makersprofiel: makerspaneel staat aan.' : 'This device belongs to your maker profile: maker panel is on.');
+    if(state.screen === 'settings') render();
+    try{ _updLast = 0; appUpdateCheck(); }catch(e){}
+  }catch(e){
+  }finally{ _makerChk = false; }
+}
+setTimeout(makerProfileCheck, 9000);
 /* 2.87: the maker sees how many people use Deckhand. Every app reports a
    random device number once a day; only the maker's device gets the totals.
    The limit assumes a heavy user -- 50 decks and 5,000 collection cards,
@@ -43747,6 +43786,7 @@ function errRemote(kind, msg, stack){
 }
 document.addEventListener('click', (e)=>{ if(e.target.closest && e.target.closest('#makerStatsRow')){ e.stopPropagation(); openMakerPanel(); } });
 async function openMakerPanel(){
+  setTimeout(makerProfileCheck, 300);
   const NL = appLang() === 'nl', T = (a, b)=>NL ? a : b;
   let el = document.getElementById('makerSheet');
   if(!el){ el = document.createElement('div'); el.className = 'deckpick-scrim'; el.id = 'makerSheet'; }
@@ -44073,7 +44113,7 @@ async function shareAppGuarded(){
   const st = res && res.ok ? res.status : null;
   if(st == null){ toast(res && res.error === 'busy' ? T('Vandaag al veel uitnodigingen. Morgen weer.', 'Many invites today. More tomorrow.') : T('Geen verbinding. Delen gaat met een uitnodiging; probeer het zo nog eens.', 'No connection. Sharing goes with an invite; try again in a moment.')); return; }
   if(st === 'owner'){
-    try{ localStorage.setItem(SHARE_OWNER_LS, '1'); }catch(e){}
+    try{ localStorage.setItem(SHARE_OWNER_LS, '1'); }catch(e){} setTimeout(makerProfileCheck, 400);
     if(res.invite) return shareWithInvite(res.invite);
     return shareAppGuarded();                       // first time as the maker: ask for an invite
   }
@@ -44226,7 +44266,7 @@ function openShareRequestSheet(prev){
     const btn = el.querySelector('#srSend'); btn.disabled = true;
     const r = await shareGateCall({ action: 'request', device: judgeDevice(), name: nm, to, lang: NL ? 'nl' : 'en' });
     btn.disabled = false;
-    if(r && r.ok && r.status === 'owner'){ try{ localStorage.setItem(SHARE_OWNER_LS, '1'); }catch(e){} close(); return shareAppGuarded(); }
+    if(r && r.ok && r.status === 'owner'){ try{ localStorage.setItem(SHARE_OWNER_LS, '1'); }catch(e){} setTimeout(makerProfileCheck, 400); close(); return shareAppGuarded(); }
     if(r && r.ok){ close(); try{ localStorage.setItem(SHARE_PEND_LS, String(Date.now())); }catch(e){} shareNativeWatch(judgeDevice()); toast(T('Aanvraag verstuurd. Je krijgt hier bericht zodra de maker beslist.', 'Request sent. You hear it here as soon as the maker decides.')); return; }
     toast(r && r.error === 'device-limit' ? T('Vandaag al 3 aanvragen verstuurd. Morgen weer.', 'Three requests sent today. More tomorrow.')
       : r && r.error === 'busy' ? T('Er zijn vandaag al veel aanvragen. Probeer het morgen.', 'Many requests today. Try again tomorrow.')

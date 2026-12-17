@@ -21,7 +21,7 @@ import { onProfileApi } from './profiles.js';
 import { onWantsApi } from './wants.js';   // 4.8: a shared Wants list
 import { onRelease, releaseServe } from './release.js';   // 4.0: calmer rollout   // 3.38: profiles shared between friends   // 3.38: the maker sets the bracket limits live   // 3.28: the maker edits Admiral's format live
 import { onErr, onErrs } from './errors.js';   // 3.40: errors on players' devices reach the maker
-import { onSeen, onStats } from './maker.js';      // 2.87: user count for the maker   // 2.83: short deck links
+import { onSeen, onStats, onMaker, makerCookieFor } from './maker.js';      // 2.87: user count for the maker   // 2.83: short deck links
 
 const DATA_FILES = new Set(['oracle-slim.jsonl.gz', 'rulings-slim.jsonl.gz', 'bulk-meta.json', 'tags-slim.jsonl.gz', 'tags-index.json',
   'combos-slim.jsonl.gz', 'prints-slim.tsv.gz', 'prices-slim.tsv.gz', 'prices-meta.json', 'arthash.tsv.gz', 'arthash-meta.json', 'meta.json', 'edhrec-slim.json.gz', 'edhrec-meta.json', 'brackets-watch.json']);
@@ -165,7 +165,8 @@ export default {
       if(path === '/api/errs') return onErrs(req, env, json);
       if(path === '/api/format') return onFormat(req, env, json);
       if(path === '/api/brackets') return onBrackets(req, env, json);
-      if(path === '/api/profile') return onProfileApi(req, env, json, underLimit);
+      if(path === '/api/profile'){ const probe = req.clone(); return makerCookieFor(probe, env, await onProfileApi(req, env, json, underLimit)); }
+      if(path === '/api/maker') return onMaker(req, env, json);   // 4.13: the maker panel follows the maker's profile
       if(path === '/api/release') return onRelease(req, env, json);
       if(path === '/api/wants') return onWantsApi(req, env, json, underLimit);
       if(path === '/api/deck' || path.startsWith('/api/deck/')) return onDeckApi(req, env, path, json, underLimit);

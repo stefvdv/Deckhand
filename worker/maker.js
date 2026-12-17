@@ -39,3 +39,52 @@ export async function onStats(req, env, json){
   try{ const r = await db.prepare('SELECT 1').run(); dbBytes = Number(r && r.meta && r.meta.size_after) || 0; }catch(e){}
   return json({ ok: true, users30, users1, usersAll, synced, shared, syncBytes, dbBytes: dbBytes || (syncBytes + kvBytes) });
 }
+
+/* 4.13: the maker panel follows the maker's PROFILE, not one device. The
+   maker's device says "this profile is mine" ({action:'link'}); any device
+   that carries the same profile key -- it comes along with sync -- asks
+   {action:'claim'} and becomes a maker device too. Both answers set the
+   cookie that gives the maker the newest version during a held rollout,
+   and so does any profile call from such a device, so an older held app
+   on a synced device catches up by itself. */
+import { pidOf } from './profiles.js';
+const MAKER_COOKIE = 'dh_canary=1; Path=/; Max-Age=31536000; Secure; SameSite=Lax';
+const withCookie = (res)=>{ const r = new Response(res.body, res); r.headers.append('set-cookie', MAKER_COOKIE); return r; };
+const okProf = (v)=>/^[0-9a-f]{32}$/.test(String(v || ''));
+
+export async function onMaker(req, env, json){
+  if(req.method !== 'POST' || !env.DB) return json({ ok: false }, 405);
+  let body; try{ body = await req.json(); }catch(e){ return json({ ok: false }, 400); }
+  const dev = cleanDev(body && body.device), prof = String(body && body.prof || '');
+  if(dev.length < 6 || !okProf(prof)) return json({ ok: false, error: 'input' }, 400);
+  const gate = kvStore(env.DB, 'share-gate'), ms = kvStore(env.DB, 'maker');
+  const pid = await pidOf(prof);
+  const rec = (await gate.get('dev:' + dev, { type: 'json' })) || {};
+  if(body.action === 'link'){
+    if(!rec.owner) return json({ ok: false, error: 'owner' }, 403);
+    const had = await ms.get('p:' + pid, { type: 'json' });
+    if(!had) await ms.setJSON('p:' + pid, { t: Date.now() });
+    return withCookie(json({ ok: true, owner: true }));
+  }
+  if(body.action === 'claim'){
+    const mine = await ms.get('p:' + pid, { type: 'json' });
+    if(!mine) return json({ ok: true, owner: false });
+    if(!rec.owner) await gate.setJSON('dev:' + dev, Object.assign({}, rec, { owner: true, status: 'owner', viaProfile: Date.now() }));
+    return withCookie(json({ ok: true, owner: true }));
+  }
+  return json({ ok: false, error: 'action' }, 400);
+}
+
+/* a profile call from a device that belongs to the maker's profile gets the
+   newest-version cookie too (the request is a clone taken before it was read) */
+export async function makerCookieFor(probe, env, res){
+  try{
+    if(!env.DB || /(?:^|;\s*)dh_canary=1/.test(probe.headers.get('cookie') || '')) return res;
+    const t = await probe.text();
+    if(!t || t.length > 200000) return res;
+    const m = /"key"\s*:\s*"([0-9a-f]{32})"/.exec(t);
+    if(!m) return res;
+    const mine = await kvStore(env.DB, 'maker').get('p:' + await pidOf(m[1]), { type: 'json' });
+    return mine ? withCookie(res) : res;
+  }catch(e){ return res; }
+}
