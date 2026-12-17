@@ -5310,6 +5310,12 @@ html.tag-typing:not(.desk) body > .overlay{bottom:0 !important;}
 .wo-h .tp-add{margin:0 0 0 auto;width:auto;min-height:0;padding:3px 10px;font-size:12px;background:none;border:1.5px solid var(--line);border-radius:999px;color:var(--ink-text);cursor:pointer;}
 .tp-ico svg{width:52px;height:52px;}
 .wo-h:has(.tp-add){display:flex;align-items:center;gap:8px;}
+.wo-h .tp-add2{margin-left:0;}
+.tp-q{display:flex;align-items:center;gap:2px;flex:none;}
+.tp-q button{width:30px;height:30px;min-height:0;margin:0;padding:0;border-radius:8px;border:1.5px solid var(--line);background:none;color:var(--ink-text);font-size:17px;line-height:1;cursor:pointer;}
+.tp-q button[disabled]{opacity:.35;cursor:default;}
+.tp-q b{min-width:20px;text-align:center;font-family:'JetBrains Mono',monospace;font-size:13.5px;color:var(--ink-text);}
+.tp-addbox{display:flex;flex-direction:column;gap:6px;}
 .wo-h .tp-add{text-transform:none;letter-spacing:normal;font-weight:700;}
 .wo-pub{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:14px;color:var(--ink-text);cursor:pointer;}
 .wo-pub > span:first-child{display:flex;align-items:center;gap:6px;}
@@ -10958,21 +10964,15 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.10';
+const APP_VERSION = '4.11';
 const CHANGELOG_NOTES = {
   en: [
-    "Collection: Shared with me tile",
-    "Friends' binders on your collection page",
-    "Save a planned trade per friend",
-    "Planned trades on the trade table",
-    "Decks: Shared with me in own group"
+    "Planned trade: change amounts",
+    "Planned trade: add your own cards"
   ],
   nl: [
-    "Collectie: tegel Gedeeld met mij",
-    "Mappen van vrienden bij je collectie",
-    "Bewaar een geplande ruil per vriend",
-    "Geplande ruilen bij de ruiltafel",
-    "Decks: Gedeeld met mij apart groepje"
+    "Geplande ruil: aantallen aanpassen",
+    "Geplande ruil: zelf kaarten toevoegen"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -10982,6 +10982,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-17';
 const CHANGELOG_HISTORY = [
+  { v: '4.10', d: '2026-12-17',
+    en: ["Collection: Shared with me tile", "Friends' binders on your collection page", "Save a planned trade per friend", "Planned trades on the trade table", "Decks: Shared with me in own group"],
+    nl: ["Collectie: tegel Gedeeld met mij", "Mappen van vrienden bij je collectie", "Bewaar een geplande ruil per vriend", "Geplande ruilen bij de ruiltafel", "Decks: Gedeeld met mij apart groepje"] },
   { v: '4.9', d: '2026-12-17',
     en: ["Binders can be Public, like decks", "Wants on your profile for friends", "Friends' binders: pick cards to trade"],
     nl: ["Mappen kunnen Openbaar, net als decks", "Wants op je profiel voor vrienden", "Mappen van vrienden: kies om te ruilen"] },
@@ -21207,7 +21210,8 @@ async function openFriendBinder(fr, b){
     el.querySelector('#fbSave')?.addEventListener('click', ()=>{   // 4.10: into the planned trade with this friend
       const pl = tradePlanGet(fr.pid) || { pid: fr.pid, name: fr.name || '', want: [], give: [] };
       pl.name = fr.name || pl.name;
-      pl.want = pl.want.filter(c=>c.b !== b.id).concat(picked().map(c=>Object.assign(c, { b: b.id, bn: b.n || '' })));
+      const was = pl.want.filter(c=>c.b === b.id);
+      pl.want = pl.want.filter(c=>c.b !== b.id).concat(picked().map(c=>{ const src = cards.find(x=>x.n === c.n) || {}, prev = was.find(x=>x.n === c.n); const max = Math.max(1, src.q || 1); return Object.assign(c, { b: b.id, bn: b.n || '', max, q: Math.min(max, prev ? prev.q || 1 : 1) }); }));
       tradePlanSet(fr.pid, pl);
       brSheetClose('friendBinderSheet');
       setTimeout(()=>openTradePlan(fr.pid), 320);
@@ -21305,25 +21309,47 @@ function wireColShared(){
 }
 document.addEventListener('click', (e)=>{ if(e.target.closest && e.target.closest('#colSharedTile')){ e.stopPropagation(); openColShared(); } });
 /* one planned trade: what I get (from their binders) and what I give (from their Wants) */
+function colOwnedQty(n){ return (state.collection.items || []).filter(x=>x.name === n).reduce((a, x)=>a + (x.qty || 1), 0); }
 function openTradePlan(pid){
   const nl = appLang() === 'nl', T = (a, b)=>nl ? a : b;
+  let addOpen = false, addQ = '';
   const paint = ()=>{
     const p = tradePlanGet(pid);
     if(!p){ try{ brSheetClose('tradePlanSheet'); }catch(e){} return; }
     const fr = profFriends().find(f=>f.pid === pid);
     const wb = fr && (fr.binders || []).find(b=>b.id === '__wants__');
-    const row = (c, k, i)=>`<div class="tp-r">${c.img ? `<img loading="lazy" src="${escapeHtml(c.img)}" alt="">` : '<i class="wo-noimg"></i>'}<span class="wo-t"><b>${c.q > 1 ? c.q + '\u00d7 ' : ''}${escapeHtml(c.n)}</b><span>${c.eur != null ? '\u20ac' + (Number(c.eur) * (c.q || 1)).toFixed(2) : ''}${c.bn ? `<em>${escapeHtml(c.bn)}</em>` : ''}</span></span><button type="button" class="tp-x" data-tpdel="${k}:${i}" aria-label="${T('Weghalen', 'Remove')}">\u00d7</button></div>`;
+    const row = (c, k, i)=>{ const q = c.q || 1, max = c.max || (k === 'g' ? colOwnedQty(c.n) : 0) || 99;   // 4.11: amounts
+      return `<div class="tp-r">${c.img ? `<img loading="lazy" src="${escapeHtml(c.img)}" alt="">` : '<i class="wo-noimg"></i>'}<span class="wo-t"><b>${escapeHtml(c.n)}</b><span>${c.eur != null ? '\u20ac' + (Number(c.eur) * q).toFixed(2) : ''}${c.bn ? `<em>${escapeHtml(c.bn)}</em>` : c.m ? `<em>${T('zelf toegevoegd', 'added by you')}</em>` : ''}</span></span><span class="tp-q"><button type="button" data-tpq="${k}:${i}:-1"${q <= 1 ? ' disabled' : ''} aria-label="${T('Minder', 'Fewer')}">\u2212</button><b>${q}</b><button type="button" data-tpq="${k}:${i}:1"${q >= max ? ' disabled' : ''} aria-label="${T('Meer', 'More')}">+</button></span><button type="button" class="tp-x" data-tpdel="${k}:${i}" aria-label="${T('Weghalen', 'Remove')}">\u00d7</button></div>`; };
+    const have = new Set(p.give.map(c=>c.n));
+    const hits = addOpen ? Array.from(new Map((state.collection.items || []).filter(x=>x.name && !have.has(x.name) && (!addQ || x.name.toLowerCase().includes(addQ))).map(x=>[x.name, x])).values()).sort((a, b)=>a.name.localeCompare(b.name)).slice(0, 8) : [];
+    const addBox = addOpen ? `<div class="tp-addbox"><div class="searchbar wo-q"><input id="tpAddQ" placeholder="${T('Zoek in je collectie…', 'Search your collection…')}" value="${escapeHtml(addQ)}" autocomplete="off"></div><div class="tp-list">${hits.map(x=>`<button type="button" class="wo-c" data-tpadd="${escapeHtml(x.name)}">${x.img ? `<img loading="lazy" src="${escapeHtml(x.img)}" alt="">` : '<i class="wo-noimg"></i>'}<span class="wo-t"><b>${escapeHtml(x.name)}</b><span>${x.eur != null ? '\u20ac' + Number(x.eur).toFixed(2) : ''}<em>${colOwnedQty(x.name)}\u00d7 ${T('in je collectie', 'in your collection')}</em></span></span></button>`).join('') || `<p class="hint" style="margin:0;">${T('Niets gevonden.', 'Nothing found.')}</p>`}</div></div>` : '';
     const eg = tpEur(p.want), eu = tpEur(p.give), d = eg - eu;
     const el = xSheet('tradePlanSheet', `<div class="xn-acts"><button type="button" class="ghost-btn" data-xclose>${T('Sluiten', 'Close')}</button><button type="button" class="ghost-btn" id="tpTab">${T('Naar ruiltafel', 'To trade table')}</button>${fr ? `<button type="button" class="primary-btn" id="tpSend">${T('Ruilvoorstel', 'Trade offer')}</button>` : ''}</div>
       <div class="tp-sum"><span>${T('Je krijgt', 'You get')} <b>\u20ac${eg.toFixed(2)}</b></span><span>${T('Je geeft', 'You give')} <b>\u20ac${eu.toFixed(2)}</b></span><span class="tp-d">${Math.abs(d) < 0.005 ? T('Gelijk', 'Even') : (d > 0 ? T('Jij krijgt ', 'You get ') : T('Jij geeft ', 'You give ')) + '\u20ac' + Math.abs(d).toFixed(2) + T(' meer', ' more')}</span><button type="button" class="tp-wipe" id="tpWipe">${T('Wis', 'Clear')}</button></div>
       <div class="tp-list">${p.give.map((c, i)=>row(c, 'g', i)).join('') || `<p class="hint" style="margin:0;">${T('Nog niets.', 'Nothing yet.')}${wb ? '' : ' ' + T('Deze persoon deelt geen Wants.', 'This person shares no Wants.')}</p>`}</div>
-      <div class="wo-h">${T('Ik geef', 'I give')}${wb ? `<button type="button" class="tp-add" id="tpGive">${T('Hun Wants', 'Their Wants')}</button>` : ''}</div>
+      ${addBox}
+      <div class="wo-h">${T('Ik geef', 'I give')}<button type="button" class="tp-add" id="tpOwn">${addOpen ? T('Klaar', 'Done') : T('+ Kaart', '+ Card')}</button>${wb ? `<button type="button" class="tp-add tp-add2" id="tpGive">${T('Hun Wants', 'Their Wants')}</button>` : ''}</div>
       <div class="tp-list">${p.want.map((c, i)=>row(c, 'w', i)).join('') || `<p class="hint" style="margin:0;">${T('Nog niets.', 'Nothing yet.')}</p>`}</div>
       <div class="wo-h">${T('Ik krijg', 'I get')}${fr ? `<button type="button" class="tp-add" id="tpGet">${T('Hun mappen', 'Their binders')}</button>` : ''}</div>
       <div class="bc-head"><div><b>${T('Geplande ruil met', 'Planned trade with')} ${escapeHtml(p.name || (fr && fr.name) || '')} ${infoBtnHtml(T('Bewaard tot je hem gebruikt. Kies kaarten in hun mappen (Ik krijg) en vink hun Wants aan (Ik geef).', 'Kept until you use it. Pick cards in their binders (I get) and tick their Wants (I give).'))}</b><span>${tpQty(p.want)} ${T('krijgen', 'to get')} \u00b7 ${tpQty(p.give)} ${T('geven', 'to give')}</span></div></div>`, 9300);
     el.querySelectorAll('[data-tpdel]').forEach(b=>b.addEventListener('click', ()=>{
       const [k, i] = b.dataset.tpdel.split(':'); const pl = tradePlanGet(pid); if(!pl) return;
       (k === 'w' ? pl.want : pl.give).splice(+i, 1); tradePlanSet(pid, pl); paint();
+    }));
+    el.querySelectorAll('[data-tpq]').forEach(b=>b.addEventListener('click', ()=>{
+      const [k, i, d] = b.dataset.tpq.split(':'); const pl = tradePlanGet(pid); if(!pl) return;
+      const c = (k === 'w' ? pl.want : pl.give)[+i]; if(!c) return;
+      const max = c.max || (k === 'g' ? colOwnedQty(c.n) : 0) || 99;
+      c.q = Math.max(1, Math.min(max, (c.q || 1) + (+d))); tradePlanSet(pid, pl); paint();
+    }));
+    el.querySelector('#tpOwn')?.addEventListener('click', ()=>{ addOpen = !addOpen; addQ = ''; paint(); if(addOpen) document.getElementById('tpAddQ')?.focus(); });
+    const aq = el.querySelector('#tpAddQ');
+    aq?.addEventListener('input', ()=>{ addQ = aq.value.trim().toLowerCase(); const pos = aq.selectionStart; paint(); const n2 = document.getElementById('tpAddQ'); if(n2){ n2.focus(); try{ n2.setSelectionRange(pos, pos); }catch(e){} } });
+    el.querySelectorAll('[data-tpadd]').forEach(b=>b.addEventListener('click', ()=>{
+      const pl = tradePlanGet(pid) || { pid, name: (profFriends().find(f=>f.pid === pid) || {}).name || '', want: [], give: [] };
+      const it = (state.collection.items || []).find(x=>x.name === b.dataset.tpadd); if(!it) return;
+      pl.give.push({ n: it.name, q: 1, img: it.img || '', eur: it.eur != null ? it.eur : null, max: colOwnedQty(it.name), m: 1 });
+      tradePlanSet(pid, pl); addQ = ''; paint();
     }));
     el.querySelector('#tpWipe')?.addEventListener('click', ()=>openInAppConfirm(T('Deze geplande ruil wissen?', 'Clear this planned trade?'), (ok)=>{ if(!ok) return; tradePlanSet(pid, null); paint(); }, { danger: true, ok: T('Wis', 'Clear') }));
     el.querySelector('#tpTab')?.addEventListener('click', ()=>{
@@ -22423,7 +22449,8 @@ async function openWantsOffer(id){
       if(!r || !r.ok){ toast(r && r.error === 'limit' ? T('Even rustig aan — probeer het later.', 'Slow down — try again later.') : T('Versturen lukte niet. Probeer het later.', 'Could not send. Try again later.')); paint(); return; }
       sent = true;
       if(fr){ try{ const pl = tradePlanGet(fr.pid) || { pid: fr.pid, name: fr.name || L.name || '', want: [], give: [] };   // 4.10
-        pl.give = Array.from(pick.entries()).map(([n, q])=>{ const it = (state.collection.items || []).find(x=>x.name === n) || {}; return { n, q, img: it.img || ((L.cards || []).find(c=>c.n === n) || {}).img || '', eur: it.eur != null ? it.eur : null }; });
+        const own = pl.give.filter(c=>c.m && !pick.has(c.n));   // 4.11: cards you added yourself stay
+        pl.give = own.concat(Array.from(pick.entries()).map(([n, q])=>{ const it = (state.collection.items || []).find(x=>x.name === n) || {}; return { n, q, img: it.img || ((L.cards || []).find(c=>c.n === n) || {}).img || '', eur: it.eur != null ? it.eur : null, max: colOwnedQty(n) || q }; }));
         tradePlanSet(fr.pid, pl); }catch(e){} }
       paint();
     });
