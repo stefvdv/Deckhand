@@ -173,9 +173,28 @@ export async function onProfileApi(req, env, json, underLimit){
         }
       }
     }
+    // 4.9: public binders and the Wants list -- the cards of a binder in a row of their own
+    if(Array.isArray(body.binders)){
+      const old = new Map((me.binders || []).map(b=>[b.id, b])), idx = [], keep = new Set();
+      for(const b of body.binders.slice(0, 40)){
+        const id = str(b && b.id, 60); if(!FOLDER_RE.test(id) || keep.has(id)) continue;
+        const e = { id, n: str(b.n, 80), c: Math.max(0, Math.min(1e6, Math.round(+b.c || 0))), eur: +b.eur >= 0 && +b.eur < 1e7 ? Math.round(+b.eur * 100) / 100 : 0, img: /^https:\/\/[^\s"'<>]+$/.test(String(b.img || '')) ? str(b.img, 300) : '' };
+        if(id === '__wants__'){ if(!/^W[A-Z0-9]{8}$/.test(String(b.wid || ''))) continue; e.wid = String(b.wid); }
+        else if(Array.isArray(b.snap)){
+          const cards = b.snap.slice(0, 2000).map(c=>({ n: str(c && c.n, 140), q: Math.max(1, Math.min(999, Math.round(+(c && c.q) || 1))), img: /^https:\/\/[^\s"'<>]+$/.test(String((c && c.img) || '')) ? str(c.img, 300) : '', eur: c && typeof c.eur === 'number' && isFinite(c.eur) ? Math.round(c.eur * 100) / 100 : null, s: str(c && c.s, 12) })).filter(c=>c.n);
+          const sj = JSON.stringify(cards); if(sj.length > MAX_SNAP) continue;
+          await st.set('pb:' + pid + ':' + id, sj); e.h = str(b.h, 40);
+        }
+        else if(old.has(id)) e.h = old.get(id).h || '';
+        else continue;
+        keep.add(id); idx.push(e);
+      }
+      for(const b of me.binders || []) if(!keep.has(b.id)) await st.delete('pb:' + pid + ':' + b.id);
+      me.binders = idx;
+    }
     me.t = Date.now();
     await putP(pid, me);
-    return json({ ok: true, pid, decks: me.decks.map(d=>({ id: d.id, h: d.h })) });
+    return json({ ok: true, pid, decks: me.decks.map(d=>({ id: d.id, h: d.h })), binders: (me.binders || []).map(b=>({ id: b.id, h: b.h || '' })) });
   }
   if(a === 'invite'){
     if(!(await underLimit(db, 'pi|' + pid, 40))) return json({ ok: false, error: 'limit' }, 429);
@@ -210,7 +229,7 @@ export async function onProfileApi(req, env, json, underLimit){
     for(const f of me.friends || []){
       const p = await getP(f);
       if(!p || !(p.friends || []).includes(pid)) continue;      // only both ways
-      out.push({ pid: f, name: p.name || '', t: p.t || 0, decks: p.decks || [], folders: p.folders || [], fmts: p.fmts || {} });
+      out.push({ pid: f, name: p.name || '', t: p.t || 0, decks: p.decks || [], folders: p.folders || [], fmts: p.fmts || {}, binders: p.binders || [] });
     }
     // 3.40: the members of my groups get a folder of their own as well
     const have = new Set(out.map(x=>x.pid).concat([pid]));
@@ -219,7 +238,7 @@ export async function onProfileApi(req, env, json, underLimit){
       for(const m of g.members || []){
         if(have.has(m)){ const o = out.find(x=>x.pid === m); if(o){ o.groups = (o.groups || []).concat([gid]); } continue; }
         const p = await getP(m); if(!p || !(p.groups || []).includes(gid)) continue;
-        have.add(m); out.push({ pid: m, name: p.name || '', t: p.t || 0, decks: p.decks || [], folders: p.folders || [], fmts: p.fmts || {}, via: 'g', groups: [gid] });
+        have.add(m); out.push({ pid: m, name: p.name || '', t: p.t || 0, decks: p.decks || [], folders: p.folders || [], fmts: p.fmts || {}, binders: p.binders || [], via: 'g', groups: [gid] });
       }
     }
     return json({ ok: true, pid, friends: out });
@@ -232,6 +251,14 @@ export async function onProfileApi(req, env, json, underLimit){
     const rec = await st.get('pd:' + fp + ':' + id, { type: 'json' });
     if(!rec || !rec.d) return json({ ok: false, error: 'gone' }, 404);
     return json({ ok: true, deck: rec.d, t: rec.t || 0 });
+  }
+  if(a === 'binder'){   // 4.9: the cards of a friend's public binder
+    const fp = String(body.pid || ''), id = String(body.id || '');
+    if(!/^[0-9a-f]{16}$/.test(fp) || !FOLDER_RE.test(id)) return json({ ok: false, error: 'id' }, 400);
+    const p = fp === pid ? me : await getP(fp);
+    if(!p || !canSee(fp, p)) return json({ ok: false, error: 'friend' }, 403);
+    if(!(p.binders || []).some(b=>b.id === id)) return json({ ok: false, error: 'gone' }, 404);
+    return json({ ok: true, cards: (await st.get('pb:' + fp + ':' + id, { type: 'json' })) || [] });
   }
   if(a === 'unfriend'){
     const fp = String(body.pid || '');
