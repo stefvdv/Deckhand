@@ -20,7 +20,7 @@
      comment { pid, id, x }     -> { comment }
      uncomment { pid, id, cid } -> {}          (its writer or the deck's owner)
      inbox { since }            -> { events:[{ n, k, from, name, deck, dn, x, t }], last, prefs }
-     prefs { prefs:{ new, upd, like, cmt } }
+     prefs { prefs:{ new, upd, like, cmt, trd } }
    Events: new (a friend's new public deck), upd (a friend changed a deck --
    at most once a day per deck, and only when its cards changed), like, cmt
    (a comment on your deck), re (a comment after yours), friend (someone
@@ -60,11 +60,11 @@ import { kvStore } from './store.js';
 const MAX_SNAP = 400_000, MAX_DECKS = 80, MAX_FRIENDS = 100, INVITE_DAYS = 14;
 const MAX_GROUPS = 20, MAX_MEMBERS = 40, GROUP_INVITE_DAYS = 60;
 const MAX_EVENTS = 60, MAX_COMMENTS = 200, UPD_GAP = 20 * 3600 * 1000;
-const PREF_KEYS = ['new', 'upd', 'like', 'cmt'];
+const PREF_KEYS = ['new', 'upd', 'like', 'cmt', 'trd'];   // 4.18: trd = trade offers and cards for your Wants
 const MAX_GAMES = 400, MAX_GROUP_GAMES = 600, GAMES_OUT = 150;
 const X_KINDS = ['lend', 'trade', 'sug', 'chal'], MAX_X = 120;
 const MAX_SG = 150;   // 4.1: suggested cuts and adds per deck
-const wants = (p, k)=>!(p && p.prefs && p.prefs[k === 're' || k === 'sgn' ? 'cmt' : (k === 'friend' || k === 'gjoin' || k === 'game' || X_KINDS.includes(k) || k === 'xans') ? 'new' : k] === false);
+const wants = (p, k, kk)=>!(p && p.prefs && p.prefs[k === 're' || k === 'sgn' ? 'cmt' : (k === 'trade' || k === 'want' || (k === 'xans' && kk === 'trade')) ? 'trd' : (k === 'friend' || k === 'gjoin' || k === 'game' || X_KINDS.includes(k) || k === 'xans') ? 'new' : k] === false);
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 const sha = async (s)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))).map(b=>b.toString(16).padStart(2, '0')).join('');
 export const pidOf = async (key)=>(await sha('prof|' + key)).slice(0, 16);
@@ -95,7 +95,7 @@ export async function onProfileApi(req, env, json, underLimit){
   const a = String(body.action || '');
   // 3.39: one person's notifications
   const pushEvent = async (to, toP, ev)=>{
-    if(!to || to === pid || !wants(toP, ev.k)) return;
+    if(!to || to === pid || !wants(toP, ev.k, ev.kk)) return;
     const box = (await st.get('pn:' + to, { type: 'json' })) || { seq: 0, ev: [] };
     box.seq = (box.seq || 0) + 1;
     box.ev = (box.ev || []).concat([Object.assign({ n: box.seq, from: pid, name: (me && me.name) || '', t: Date.now() }, ev)]).slice(-MAX_EVENTS);
@@ -380,7 +380,7 @@ export async function onProfileApi(req, env, json, underLimit){
   if(a === 'inbox'){
     const since = +body.since || 0;
     const box = (await st.get('pn:' + pid, { type: 'json' })) || { seq: 0, ev: [] };
-    return json({ ok: true, pid, last: box.seq || 0, events: (box.ev || []).filter(e=>e.n > since), prefs: Object.assign({ new: true, upd: true, like: true, cmt: true }, (me && me.prefs) || {}) });
+    return json({ ok: true, pid, last: box.seq || 0, events: (box.ev || []).filter(e=>e.n > since), prefs: Object.assign({ new: true, upd: true, like: true, cmt: true, trd: true }, (me && me.prefs) || {}) });
   }
   if(a === 'prefs'){
     me = me || fresh();
