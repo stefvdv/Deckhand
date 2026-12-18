@@ -11230,15 +11230,19 @@ lsBigReady();
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.23';
+const APP_VERSION = '4.24';
 const CHANGELOG_NOTES = {
   en: [
-    "More room: big data in big storage",
-    "Settings stay saved on full phones"
+    "Binder pages: no more double cards",
+    "Binder pages read sharper",
+    "Split and fuse cards scan on their side",
+    "Camera view stays visible"
   ],
   nl: [
-    "Meer ruimte: grote data in grote opslag",
-    "Instellingen blijven bewaard"
+    "Bindervel: geen dubbele kaarten meer",
+    "Bindervel wordt scherper gelezen",
+    "Split- en fusekaarten scannen gedraaid",
+    "Camerabeeld blijft zichtbaar"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -11248,6 +11252,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-18';
 const CHANGELOG_HISTORY = [
+  { v: '4.23', d: '2026-12-18',
+    en: ["More room: big data in big storage", "Settings stay saved on full phones"],
+    nl: ["Meer ruimte: grote data in grote opslag", "Instellingen blijven bewaard"] },
   { v: '4.22', d: '2026-12-18',
     en: ["Scan a whole 3x3 binder page", "Scan toast stays on the card", "Binder menu: settings, name included", "Import: no links to other scan apps"],
     nl: ["Scan een heel bindervel van 3x3", "Scanmelding blijft op de kaart staan", "Mapmenu: instellingen, ook de naam", "Importeren: geen links naar scan-apps"] },
@@ -19298,7 +19305,10 @@ function scanIndex(){
   if(_scIdx) return _scIdx;
   if(!_bulkIdx || !_bulkIdx.byName) return null;
   const ex = new Map(), bk = new Map();
-  _bulkIdx.byName.forEach((c, k)=>{ const n = scnNorm(k); if(n.length < 2 || ex.has(n)) return; ex.set(n, k); const b = n.slice(0, 2); if(!bk.has(b)) bk.set(b, []); bk.get(b).push(n); });
+  const put = (n, k)=>{ if(n.length < 2 || ex.has(n)) return; ex.set(n, k); const b = n.slice(0, 2); if(!bk.has(b)) bk.set(b, []); bk.get(b).push(n); };
+  _bulkIdx.byName.forEach((c, k)=>put(scnNorm(k), k));
+  // 4.24: each half of a split or fuse card is its name too (Burn of Turn // Burn)
+  _bulkIdx.byName.forEach((c, k)=>{ if(k.indexOf(' // ') > 0) k.split(' // ').forEach(h=>put(scnNorm(h), k)); });
   _scIdx = { ex, bk };
   return _scIdx;
 }
@@ -19341,7 +19351,9 @@ function scanMatch(lines){
   for(let i = 0; i < lines.length && i < 14; i++){ const k = scanNameOf(lines[i].t); if(k){ hit = k; at = i; break; } }
   if(!hit) for(let i = 0; i < lines.length && i < 6; i++){ const k = scanFuzzy(lines[i].t); if(k){ hit = k; at = i; break; } }
   if(!hit) return null;
-  const foot = lines.slice(at + 1).slice(-5).map(l=>l.t).join('\n');
+  return scanFoot(hit, lines.slice(at + 1).slice(-5).map(l=>l.t).join('\n'));
+}
+function scanFoot(hit, foot){
   let cn = null, m = foot.match(/(?:^|[^\d])(\d{1,4})\s*\/\s*(\d{2,4})(?!\d)/);
   if(m && +m[2] >= 20) cn = String(+m[1]);
   if(!cn){ m = foot.match(/(?:^|\s)[CURMSLTP]\s+0*(\d{1,4})(?=\s|$)/m) || foot.match(/(?:^|\s)0*(\d{1,4})\s+[CURMSLTP](?=\s|$)/m); if(m) cn = String(+m[1]); }
@@ -19422,32 +19434,66 @@ function scanAdd(pk, i){
   scanCellToast(i || 0, it, true); scanPaintList(it.k);
   return it;
 }
-/* the lines read, per pocket of the 3x3 grid (screen position in the box) */
+/* 4.24: a binder page. A card's NAME tells where the card is: the name sits
+   at the card's top left, so the card's middle is a little right of and well
+   below it -- that middle picks the pocket, so a page that sits a bit off the
+   grid still lands every card in its own pocket. The set and number come
+   from the lines at that card's foot. A frame read turned a quarter (split
+   and fuse cards lie on their side) only adds names. */
 function scanReadCells(f, cells){
   const box = _sc && _sc.box; if(!box || !f.fw || !f.fh) return cells.map(()=>null);
-  const k = Math.max(box.w / f.fw, box.h / f.fh), per = cells.map(()=>[]);
+  const k = Math.max(box.w / f.fw, box.h / f.fh), cw = cells[0].w, ch = cells[0].h;
+  const P = (x, y)=>[box.w / 2 + (x - 500) / 1000 * f.fw * k, box.h / 2 + (y - 500) / 1000 * f.fh * k];
+  const L = [];
   (f.L || []).forEach(l=>{
     const t = String(l[0] || ''); if(!t.trim()) return;
-    const c = l[1] || [0, 0, 0, 0, 0, 0, 0, 0];
-    const top = Math.min(c[1], c[3]), bot = Math.max(c[5], c[7]), cx = (c[0] + c[2] + c[4] + c[6]) / 4, cy = (top + bot) / 2;
-    const px = box.w / 2 + (cx - 500) / 1000 * f.fw * k, py = box.h / 2 + (cy - 500) / 1000 * f.fh * k;
-    const i = cells.findIndex(q=>px >= q.x && px < q.x + q.w && py >= q.y && py < q.y + q.h);
-    if(i >= 0) per[i].push({ t, top: box.h / 2 + (top - 500) / 1000 * f.fh * k });
+    const c = l[1] || [0, 0, 0, 0, 0, 0, 0, 0], p = [0, 1, 2, 3].map(i=>P(c[2 * i], c[2 * i + 1]));
+    const xs = p.map(q=>q[0]), ys = p.map(q=>q[1]);
+    L.push({ t, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys), cx: (xs[0] + xs[1] + xs[2] + xs[3]) / 4, cy: (ys[0] + ys[1] + ys[2] + ys[3]) / 4 });
   });
-  return per.map(ls=>ls.length ? scanMatch(ls.sort((a, b)=>a.top - b.top)) : null);
+  const cellAt = (x, y)=>cells.findIndex(q=>x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h);
+  const mid = (l)=>f.r ? [l.cx, l.cy] : [l.x0 + 0.44 * cw, l.y0 + 0.455 * ch];
+  const best = cells.map(()=>null);
+  const take = (l, key)=>{ const [mx, my] = mid(l), i = cellAt(mx, my); if(i < 0) return; if(!best[i] || l.y0 < best[i].l.y0) best[i] = { l, key }; };
+  L.forEach(l=>{ if(!f.r && (l.x1 - l.x0) < (l.y1 - l.y0)) return; const key = scanNameOf(l.t); if(key) take(l, key); });
+  // a name read with a slip: only for pockets still empty, short lines only
+  if(!f.r) L.forEach(l=>{ if((l.x1 - l.x0) < (l.y1 - l.y0) || l.t.split(/\s+/).length > 5) return; const [mx, my] = mid(l), i = cellAt(mx, my); if(i < 0 || (best[i] && !best[i].fz)) return; if(best[i] && best[i].l.y0 <= l.y0) return; const key = scanFuzzy(l.t); if(key) best[i] = { l, key, fz: true }; });
+  return best.map(b=>{
+    if(!b) return null;
+    if(f.r) return { key: b.key, cn: null, toks: new Set(), rot: true };
+    const n = b.l, foot = L.filter(l=>l !== n && l.cy > n.y0 + 0.72 * ch && l.cy < n.y0 + 1.06 * ch && l.cx > n.x0 - 0.12 * cw && l.cx < n.x0 + 0.98 * cw).sort((a, c)=>a.y0 - c.y0).map(l=>l.t).join('\n');
+    return scanFoot(b.key, foot);
+  });
 }
-function scanCellStep(i, r, now){
+/* One card: a frame read turned a quarter only brings a name, and only a
+   name inside the frame. */
+function scanReadTurned(f){
+  const box = _sc && _sc.box; let vx = 500, vy = 500;
+  if(box && f.fw && f.fh){ const k = Math.max(box.w / f.fw, box.h / f.fh); vx = Math.min(500, box.w / k / f.fw * 500); vy = Math.min(500, box.h / k / f.fh * 500); }
+  for(const l of (f.L || [])){
+    const c = l[1] || [0, 0, 0, 0, 0, 0, 0, 0], cx = (c[0] + c[2] + c[4] + c[6]) / 4, cy = (c[1] + c[3] + c[5] + c[7]) / 4;
+    if(Math.abs(cx - 500) > vx || Math.abs(cy - 500) > vy) continue;
+    const key = scanNameOf(String(l[0] || '')); if(key) return { key, cn: null, toks: new Set(), rot: true };
+  }
+  return null;
+}
+function scanToastEl(i){ const sc = _sc; return document.getElementById(sc.cells.length === 1 ? 'scToast' : 'scToast' + i); }
+function scanCellStep(i, r, now, turned){
   const sc = _sc, cell = sc.cells[i];
   if(!r){
-    if(cell.lock && now - cell.lock.t > (sc.grid ? 1500 : 900)) cell.lock = null;
+    if(turned) return;   // a frame read on its side says nothing about cards that are upright
+    // one card: gone for a moment = free for the next copy. A binder pocket
+    // keeps its card until another card shows there (a hand over the page
+    // or a shaky moment never counts a card twice)
+    if(!sc.grid && cell.lock && now - cell.lock.t > 900) cell.lock = null;
     cell.cand = null;
-    if(cell.it && now - cell.seen > 1200){ const el = document.getElementById(sc.cells.length === 1 ? 'scToast' : 'scToast' + i); el && el.classList.add('dim'); }
+    if(cell.it && now - cell.seen > 1200){ const el = scanToastEl(i); el && el.classList.add('dim'); }
     return;
   }
   cell.seen = now;
-  if(cell.lock && cell.lock.key === r.key){
+  if(cell.lock && cell.lock.key === r.key && (!sc.grid || cell.lock.gen === sc.gen)){
     cell.lock.t = now;
-    const el = document.getElementById(sc.cells.length === 1 ? 'scToast' : 'scToast' + i); el && el.classList.remove('dim');
+    const el = scanToastEl(i); el && el.classList.remove('dim');
     // the name came first; the set and number may follow a moment later
     if(!cell.lock.exact && now - cell.lock.t0 < 5000 && (r.cn || r.toks.size)){
       const pk = scanPick(r);
@@ -19457,21 +19503,52 @@ function scanCellStep(i, r, now){
     return;
   }
   if(cell.cand && cell.cand.key === r.key) cell.cand.n++; else cell.cand = { key: r.key, n: 1 };
-  if(cell.cand.n < 2) return;
+  if(cell.cand.n < (r.rot ? 1 : 2)) return;
   cell.cand = null;
+  if(sc.grid){
+    // the same card a pocket further (the page shifted): the card moves
+    // along, it is not counted again -- unless the page truly holds more
+    // (a card pushed out of its pocket by its neighbour waits in sc.float)
+    sc.float = (sc.float || []).filter(x=>x.lock.gen === sc.gen);
+    const now_ = sc._reads || {}, locked = sc.cells.filter(c=>c.lock && c.lock.key === r.key && c.lock.gen === sc.gen), fl = sc.float.filter(x=>x.lock.key === r.key);
+    if((locked.length + fl.length) && (now_[r.key] || 0) <= locked.length + fl.length){
+      const from = locked.find(c=>c !== cell && c._read !== r.key);
+      let lk = null, it = null;
+      if(fl.length){ const x = fl[0]; sc.float.splice(sc.float.indexOf(x), 1); lk = x.lock; it = x.it; }
+      else if(from){ const j = sc.cells.indexOf(from); lk = from.lock; it = from.it; from.lock = null; from.it = null; const fe = scanToastEl(j); if(fe){ fe.classList.remove('show', 'dim', 'hit'); fe.innerHTML = ''; } }
+      if(lk){
+        if(cell.lock && cell.lock.key !== r.key) sc.float.push({ lock: cell.lock, it: cell.it });
+        cell.lock = Object.assign(lk, { t: now }); if(it) scanCellToast(i, it, false);
+        return;
+      }
+    }
+    if(cell.lock && cell.lock.key !== r.key && cell.lock.gen === sc.gen) sc.float.push({ lock: cell.lock, it: cell.it });
+  }
   const pk = scanPick(r); if(!pk) return;
   const it = scanAdd(pk, i);
-  cell.lock = { key: r.key, t: now, t0: now, exact: pk.exact, k: it.k };
+  cell.lock = { key: r.key, t: now, t0: now, exact: pk.exact, k: it.k, gen: sc.gen || 0 };
+  if(sc.grid){
+    // three new cards within a few seconds: a new page -- what the old page
+    // held may be counted again where it shows up
+    sc._adds = (sc._adds || []).filter(t=>now - t < 2500); sc._adds.push(now);
+    if(sc._adds.length >= 3 && now - (sc._genAt || 0) > 2500){
+      sc.gen = (sc.gen || 0) + 1; sc._genAt = now;
+      sc.cells.forEach(c=>{ if(c.lock && now - c.lock.t0 < 2500) c.lock.gen = sc.gen; });
+    }
+  }
 }
 function scanOnFrame(f){
   const sc = _sc; if(!sc) return;
   if(!sc.cells) scanLayout();
   if(!sc.cells) return;
-  const now = Date.now();
+  const now = Date.now(), turned = !!f.r;
   let rs = null;
-  try{ rs = sc.grid ? scanReadCells(f, sc.cells) : [scanRead(f)]; }catch(e){ rs = sc.cells.map(()=>null); }
-  sc.cells.forEach((c, i)=>scanCellStep(i, rs[i] || null, now));
+  try{ rs = sc.grid ? scanReadCells(f, sc.cells) : [turned ? scanReadTurned(f) : scanRead(f)]; }catch(e){ rs = sc.cells.map(()=>null); }
+  if(sc.grid){ const m = {}; rs.forEach((r, i)=>{ sc.cells[i]._read = r ? r.key : null; if(r) m[r.key] = (m[r.key] || 0) + 1; }); sc._reads = m; }
+  sc.cells.forEach((c, i)=>scanCellStep(i, rs[i] || null, now, turned));
 }
+/* APK 2.3: a binder page is read sharper (more pixels for nine small names) */
+function scanTellMode(){ try{ if(_sc && window.DeckhandScan && typeof window.DeckhandScan.mode === 'function') window.DeckhandScan.mode(_sc.grid ? 'grid' : 'one'); }catch(e){} }
 window.dhScanNative = function(kind, data){
   if(kind === 'frame'){ try{ scanOnFrame(data); }catch(e){} finally{ try{ window.DeckhandScan && window.DeckhandScan.next(); }catch(e){} } return; }
   const sc = _sc; if(!sc) return;
@@ -19538,7 +19615,7 @@ async function openScanner(opts){
     </div>`;
   document.body.appendChild(el);
   document.documentElement.classList.add('scan-on');
-  _sc = { deckId: opts.deckId || null, native, box: null, cells: null, grid: scanGridOn(), torch: false, lit: false };
+  _sc = { deckId: opts.deckId || null, native, box: null, cells: null, grid: scanGridOn(), torch: false, lit: false, gen: 0 };
   scanLayout();
   const close = ()=>{
     try{ if(native) window.DeckhandScan.stop(); }catch(e){}
@@ -19559,7 +19636,7 @@ async function openScanner(opts){
   el.querySelector('#scGrid').addEventListener('click', ()=>{
     const sc = _sc; if(!sc) return;
     sc.grid = !sc.grid; try{ localStorage.setItem(SCAN_GRID_LS, sc.grid ? '1' : '0'); }catch(e){}
-    scanLayout();
+    scanLayout(); scanTellMode();
     toast(sc.grid ? T('Bindervel: 9 kaarten tegelijk', 'Binder page: 9 cards at once') : T('Eén kaart tegelijk', 'One card at a time'), 1600);
   });
   el.querySelector('#scFold').addEventListener('click', ()=>{ const open = el.classList.toggle('sc-open'); const b = el.querySelector('#scFold'); b.title = open ? T('Inklappen', 'Fold away') : T('Hele lijst', 'Whole list'); const l = el.querySelector('#scList'); if(l) l.scrollTop = 0; });
@@ -19584,7 +19661,7 @@ async function openScanner(opts){
   if(!scanIndex()){ scanMsg(T('De kaartdatabase staat nog niet op je telefoon. Open eerst Zoeken.', 'The card database is not on your phone yet. Open Search first.')); return; }
   if(!_lp) lpUpdate();
   scanMsg('');
-  try{ window.DeckhandScan.start(scanPlace()); }catch(err){ scanMsg(T('De camera start niet.', 'The camera does not start.')); }
+  try{ window.DeckhandScan.start(scanPlace()); scanTellMode(); }catch(err){ scanMsg(T('De camera start niet.', 'The camera does not start.')); }
 }
 /* Done: where the scanned cards go */
 function scanDestMenu(anchor, closeScanner){
@@ -43535,7 +43612,7 @@ document.addEventListener('click', (e)=>{ if(e.target.closest && e.target.closes
    4.3 the app downloads it and opens Android's installer itself; an older
    app hands the download to the browser. Android always asks the person to
    confirm, and the same signature means every deck and card stays. */
-const APK_LATEST = '2.2';
+const APK_LATEST = '2.3';
 /* The APK line restarted at 1.0 too (it was 3.0 ... 5.0). An app from the old
    line is always older than any app from the new one. */
 function apkCmp(a, b){
