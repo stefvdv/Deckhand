@@ -126,7 +126,7 @@ export async function onWantsApi(req, env, json, underLimit){
     if(cards.length){
       const ps = kvStore(db, 'prof');
       const op = await ps.get('p:' + w.o, { type: 'json' });
-      if(!(op && op.prefs && op.prefs.new === false)){
+      if(!(op && op.prefs && (op.prefs.trd === false || (op.prefs.trd == null && op.prefs.new === false)))){   // 4.18: its own switch
         const box = (await ps.get('pn:' + w.o, { type: 'json' })) || { seq: 0, ev: [] };
         box.seq = (box.seq || 0) + 1;
         const names = cards.map(c=>(c.q > 1 ? c.q + 'x ' : '') + c.n);
