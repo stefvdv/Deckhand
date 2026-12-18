@@ -11089,6 +11089,131 @@ function isDesk(){ return document.documentElement.classList.contains('desk'); }
   }catch(e){}
 })();
 const LS_PREFIX = 'admiral_app:';
+/* 4.23 (Stef: "alleen noodzakelijke naar kleine"): the big, bulky keys live
+   in the big store (IndexedDB 'admiral-store', records 'ls:<key>') instead
+   of localStorage, which holds ~5 MB. The rest of the app keeps calling
+   localStorage.getItem/setItem: this layer answers those keys from memory
+   and writes them through to the big store. Settings, flags and the sync
+   link stay in the small store. Old copies move over once, on first start. */
+const LS_BIG = new Set(['priceHist', 'tileThumbs', 'printPrefs', 'printPrefsPlaced', 'otags', 'saltCache', 'admPool', 'admFreshNames', 'prices', 'setIcons', 'creatureTypes', 'formatSnap', 'fmtLeg', 'fmtBans', 'cmdrBans', 'gcList', 'searchHist', 'proxyFound', 'proxyPrinted', 'fbLog', 'scanList', 'globalTags', 'folders', 'packages', 'trade', 'priceWatch', 'draft', 'draftNames', 'logEndings', 'colPic', 'tagRecency', 'deadTags', 'spoilerSeen', 'ubBanSets']);
+const LS_BIG_MARK = LS_PREFIX + 'lsBig';
+const _lsBig = new Map(), _lsBigPend = new Map(), _lsBigDirty = new Set(), _lsBigEarly = [];
+let _lsBigState = 0;   // 0 loading, 1 ready, 2 no big store (plain localStorage)
+let _lsBigFlushT = null, _lsBigP = null;
+const _lsBigHooks = [];   // books read while the script loads re-read once the store is open
+function lsBigOnReady(fn){ if(_lsBigState === 1) { try{ fn(); }catch(e){} } else _lsBigHooks.push(fn); }
+const _lsGetR = Storage.prototype.getItem, _lsSetR = Storage.prototype.setItem, _lsDelR = Storage.prototype.removeItem;
+function _lsBigSuffix(st, k){
+  try{ if(st === window.localStorage && typeof k === 'string' && k.indexOf(LS_PREFIX) === 0){ const x = k.slice(LS_PREFIX.length); if(LS_BIG.has(x)) return x; } }catch(e){}
+  return null;
+}
+let _lsBigDbP = null;
+function _lsBigDb(){
+  // its own door to the same big store: proGamesDbOpen is not ready this early
+  if(_lsBigDbP) return _lsBigDbP;
+  _lsBigDbP = new Promise(res=>{
+    try{
+      const req = indexedDB.open('admiral-store', 1);
+      req.onupgradeneeded = ()=>{ try{ req.result.createObjectStore('kv'); }catch(e){} };
+      req.onsuccess = ()=>res(req.result);
+      req.onerror = ()=>res(null);
+      req.onblocked = ()=>res(null);
+    }catch(e){ res(null); }
+  });
+  _lsBigDbP.then(db=>{ if(!db) _lsBigDbP = null; });
+  return _lsBigDbP;
+}
+function _lsBigFlush(){
+  clearTimeout(_lsBigFlushT); _lsBigFlushT = null;
+  if(_lsBigState !== 1 || !_lsBigDirty.size) return Promise.resolve(true);
+  const keys = [..._lsBigDirty]; _lsBigDirty.clear();
+  return _lsBigDb().then(db=>new Promise(res=>{
+    if(!db){ keys.forEach(x=>{ try{ const v = _lsBig.get(x); if(v == null) _lsDelR.call(localStorage, LS_PREFIX + x); else _lsSetR.call(localStorage, LS_PREFIX + x, v); }catch(e){} }); res(false); return; }
+    try{
+      const tx = db.transaction('kv', 'readwrite'), st = tx.objectStore('kv');
+      keys.forEach(x=>{ const v = _lsBig.get(x); if(v == null) st.delete('ls:' + x); else st.put(v, 'ls:' + x); });
+      tx.oncomplete = ()=>{ keys.forEach(x=>{ try{ _lsDelR.call(localStorage, LS_PREFIX + x); }catch(e){} }); res(true); };
+      tx.onerror = ()=>{ keys.forEach(x=>_lsBigDirty.add(x)); try{ _storeErr.push('groot: ' + keys.join(',')); }catch(e){} res(false); };
+    }catch(e){ keys.forEach(x=>_lsBigDirty.add(x)); res(false); }
+  }));
+}
+/* Before the page reloads: everything written is safely in the big store. */
+function lsBigSettle(){ return Promise.race([_lsBigFlush().catch(()=>false), new Promise(r=>setTimeout(r, 3000))]); }
+function _lsBigSoon(x){ _lsBigDirty.add(x); if(!_lsBigFlushT) _lsBigFlushT = setTimeout(_lsBigFlush, 250); }
+function lsBigReady(){
+  if(_lsBigP) return _lsBigP;
+  _lsBigP = new Promise(done=>{
+    let over = false;
+    const finish = (st)=>{
+      if(over) return; over = true;
+      _lsBigState = st;
+      if(st === 2){ _lsBigPend.forEach((v, x)=>{ try{ if(v == null) _lsDelR.call(localStorage, LS_PREFIX + x); else _lsSetR.call(localStorage, LS_PREFIX + x, v); }catch(e){} }); _lsBigPend.clear(); }
+      done(st === 1);
+    };
+    // a first start that cannot reach the big store keeps everything small;
+    // once the keys have moved, the app waits for them instead
+    let marked = null; try{ marked = _lsGetR.call(localStorage, LS_BIG_MARK); }catch(e){}
+    setTimeout(()=>{ if(!marked) finish(2); }, 6000);
+    _lsBigDb().then(db=>{
+      if(!db){ finish(2); return; }
+      try{
+        const tx = db.transaction('kv', 'readwrite'), st = tx.objectStore('kv');
+        const rg = IDBKeyRange.bound('ls:', 'ls:\uffff');
+        const rq = st.openCursor(rg);
+        const stored = new Map();
+        rq.onsuccess = ()=>{
+          const c = rq.result;
+          if(c){ stored.set(String(c.key).slice(3), c.value); c.continue(); return; }
+          if(over) return;
+          stored.forEach((v, x)=>{ if(LS_BIG.has(x)) _lsBig.set(x, v); });
+          // old copies in the small store move over (a copy there is newer:
+          // it was written by a version without this layer)
+          const raw = [];
+          LS_BIG.forEach(x=>{ let v = null; try{ v = _lsGetR.call(localStorage, LS_PREFIX + x); }catch(e){} if(v != null){ _lsBig.set(x, v); st.put(v, 'ls:' + x); raw.push(x); } });
+          _lsBigPend.forEach((v, x)=>{ if(v == null){ _lsBig.delete(x); st.delete('ls:' + x); } else { _lsBig.set(x, v); st.put(v, 'ls:' + x); } });
+          _lsBigPend.clear();
+          tx.oncomplete = ()=>{
+            try{ _lsSetR.call(localStorage, LS_BIG_MARK, '1'); }catch(e){}
+            raw.forEach(x=>{ try{ _lsDelR.call(localStorage, LS_PREFIX + x); }catch(e){} });
+          };
+          finish(1);
+          _lsBigHooks.splice(0).forEach(fn=>{ try{ fn(); }catch(e){} });
+        };
+        rq.onerror = ()=>finish(2);
+      }catch(e){ finish(2); }
+    });
+  });
+  return _lsBigP;
+}
+/* Every key that lives in the big store, as storage text (backup, diagnose). */
+function lsBigEntries(){ const o = {}; _lsBig.forEach((v, x)=>{ if(v != null) o[LS_PREFIX + x] = v; }); return o; }
+function lsBigClear(){ _lsBig.forEach((v, x)=>{ _lsBig.set(x, null); _lsBigSoon(x); }); _lsBigFlush(); _lsBig.clear(); }
+try{
+  Storage.prototype.getItem = function(k){
+    const x = _lsBigSuffix(this, k);
+    if(x === null || _lsBigState === 2) return _lsGetR.call(this, k);
+    if(_lsBigState === 1){ const v = _lsBig.get(x); return v == null ? null : v; }
+    if(_lsBigPend.has(x)) return _lsBigPend.get(x);
+    const v = _lsGetR.call(this, k);
+    _lsBigEarly.push(x + (v == null ? ':leeg' : ''));
+    return v;
+  };
+  Storage.prototype.setItem = function(k, v){
+    const x = _lsBigSuffix(this, k);
+    if(x === null || _lsBigState === 2) return _lsSetR.call(this, k, v);
+    if(_lsBigState === 1){ _lsBig.set(x, String(v)); _lsBigSoon(x); return; }
+    _lsBigPend.set(x, String(v));
+  };
+  Storage.prototype.removeItem = function(k){
+    const x = _lsBigSuffix(this, k);
+    if(x === null || _lsBigState === 2) return _lsDelR.call(this, k);
+    if(_lsBigState === 1){ if(_lsBig.has(x)){ _lsBig.set(x, null); _lsBigSoon(x); } try{ _lsDelR.call(this, k); }catch(e){} return; }
+    _lsBigPend.set(x, null);
+  };
+  window.addEventListener('pagehide', ()=>{ try{ _lsBigFlush(); }catch(e){} });
+  document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState === 'hidden') try{ _lsBigFlush(); }catch(e){} });
+}catch(e){}
+lsBigReady();
 
 /* ================= WHAT'S NEW =================
    PUBLISHER: when you upload a new version, bump APP_VERSION and put the
@@ -11105,19 +11230,15 @@ const LS_PREFIX = 'admiral_app:';
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.22';
+const APP_VERSION = '4.23';
 const CHANGELOG_NOTES = {
   en: [
-    "Scan a whole 3x3 binder page",
-    "Scan toast stays on the card",
-    "Binder menu: settings, name included",
-    "Import: no links to other scan apps"
+    "More room: big data in big storage",
+    "Settings stay saved on full phones"
   ],
   nl: [
-    "Scan een heel bindervel van 3x3",
-    "Scanmelding blijft op de kaart staan",
-    "Mapmenu: instellingen, ook de naam",
-    "Importeren: geen links naar scan-apps"
+    "Meer ruimte: grote data in grote opslag",
+    "Instellingen blijven bewaard"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -11127,6 +11248,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-18';
 const CHANGELOG_HISTORY = [
+  { v: '4.22', d: '2026-12-18',
+    en: ["Scan a whole 3x3 binder page", "Scan toast stays on the card", "Binder menu: settings, name included", "Import: no links to other scan apps"],
+    nl: ["Scan een heel bindervel van 3x3", "Scanmelding blijft op de kaart staan", "Mapmenu: instellingen, ook de naam", "Importeren: geen links naar scan-apps"] },
   { v: '4.21', d: '2026-12-18',
     en: ["Camera stays visible while scanning", "Scan list: one row, opens full screen", "@card links in trades and suggestions", "Lend now only under Collection"],
     nl: ["Camerabeeld blijft zichtbaar bij scan", "Scanlijst: één regel, klapt open", "@kaart-links in ruil en voorstellen", "Uitlenen alleen nog bij Collectie"] },
@@ -34786,7 +34910,9 @@ async function admiralLegality(card){
    a change of the set list (a Universes Beyond switch, a new set) starts a
    fresh notebook. */
 const ADM_POOL_LS = LS_PREFIX + 'admPool';
-let _admPoolBook = (()=>{ try{ const j = JSON.parse(localStorage.getItem(ADM_POOL_LS) || 'null'); return (j && j.m) ? j : { sig: '', m: {} }; }catch(e){ return { sig: '', m: {} }; } })();
+function _admPoolRead(){ try{ const j = JSON.parse(localStorage.getItem(ADM_POOL_LS) || 'null'); return (j && j.m) ? j : { sig: '', m: {} }; }catch(e){ return { sig: '', m: {} }; } }
+let _admPoolBook = _admPoolRead();
+lsBigOnReady(()=>{ const b = _admPoolRead(); if(b.m && Object.keys(b.m).length >= Object.keys(_admPoolBook.m || {}).length) _admPoolBook = b; });
 let _admPoolSaveT = null;
 function _admPoolSig(){
   if(!state.setsResolved) return '';   // 3.31: before the set list is known nothing is reset
@@ -34844,7 +34970,9 @@ function _admFreshPool(){
    kept for a day (spoilers grow daily), so even then each card is decided
    here rather than asked one by one. */
 const ADM_FRESH_LS = LS_PREFIX + 'admFreshNames';
-let _admFreshNames = (()=>{ try{ const j = JSON.parse(localStorage.getItem(ADM_FRESH_LS) || 'null'); return (j && j.key && Array.isArray(j.n)) ? { key: j.key, at: j.at || 0, s: new Set(j.n) } : null; }catch(e){ return null; } })();
+function _admFreshRead(){ try{ const j = JSON.parse(localStorage.getItem(ADM_FRESH_LS) || 'null'); return (j && j.key && Array.isArray(j.n)) ? { key: j.key, at: j.at || 0, s: new Set(j.n) } : null; }catch(e){ return null; } }
+let _admFreshNames = _admFreshRead();
+lsBigOnReady(()=>{ if(!_admFreshNames) _admFreshNames = _admFreshRead(); });
 let _admFreshP = null, _admFreshFailAt = 0;
 function _admFreshKey(){ return Array.from(_admFreshPool()).sort().join(','); }
 function admFreshKnown(k){
@@ -38489,6 +38617,7 @@ async function diagnosticsText(){
       per.sort((a, b)=>b[1] - a[1]);
       const kb = (n)=>Math.round(n / 1024) + 'kB';
       store = 'opslag klein: ' + kb(tot) + ' van ~5120kB (' + per.slice(0, 4).map(x=>x[0] + ' ' + kb(x[1])).join(', ') + ')';
+      try{ const bg = []; let bt = 0; _lsBig.forEach((v, x)=>{ if(v != null){ const n = (x.length + v.length) * 2; bt += n; bg.push([x, n]); } }); bg.sort((a, b)=>b[1] - a[1]); store += ' · in groot: ' + bg.length + ' sleutels, ' + kb(bt) + (bg.length ? ' (' + bg.slice(0, 3).map(x=>x[0] + ' ' + kb(x[1])).join(', ') + ')' : '') + (_lsBigState === 2 ? ' · grote opslag niet beschikbaar' : ''); }catch(e){}
       try{ const est = await capped(navigator.storage.estimate()); if(est) store += ' · groot: ' + Math.round((est.usage || 0) / 1048576) + ' van ' + Math.round((est.quota || 0) / 1048576) + ' MB'; }catch(e){}
       store += ' · potjes: ' + proGamesAll().length + (_proGamesIdb ? ' (groot)' : ' (klein)') + ' · collectie: ' + ((state.collection && state.collection.items.length) || 0) + (_colIdb ? ' (groot)' : ' (klein)');
       if(_storeErr.length) store += '\nopslagfouten: ' + _storeErr.join(' | ');
@@ -44255,6 +44384,7 @@ function backupPayload(){
       if(k && k.indexOf(LS_PREFIX) === 0 && k !== LS_PREFIX + 'syncState' && k !== LS_PREFIX + 'syncMeta') ls[k] = localStorage.getItem(k);   // 1.26: a backup never carries the sync link
     }
   }catch(e){}
+  try{ Object.assign(ls, lsBigEntries()); }catch(e){}   // 4.23: the keys in the big store
   // Decks live in IndexedDB: written into the same key layout, so the file
   // restores on this version and on older ones alike.
   (state.decksIndex||[]).forEach(d=>{
@@ -44388,6 +44518,7 @@ async function restoreFromFile(file){
         if(k && k.indexOf(LS_PREFIX) === 0) drop.push(k);
       }
       drop.forEach(k=>localStorage.removeItem(k));
+      try{ lsBigClear(); }catch(e){}   // 4.23: and the keys in the big store
       // Decks go to the deck store (any number fits); everything else back
       // into localStorage. Without IndexedDB, decks fall back to localStorage.
       const deckKeys = keys.filter(k=>k.indexOf(LS_PREFIX+'deck:') === 0);
@@ -44400,7 +44531,7 @@ async function restoreFromFile(file){
       return;
     }
     toast(nl ? 'Alles teruggezet — de app start opnieuw…' : 'Everything restored — reloading…');
-    setTimeout(()=>{ try{ location.reload(); }catch(e){} }, 700);
+    setTimeout(()=>{ lsBigSettle().then(()=>{ try{ location.reload(); }catch(e){} }); }, 700);
     return;
   }
   const decks = Array.isArray(payload) ? payload : payload.decks;
@@ -52344,8 +52475,9 @@ function appBackStep(viaHistory){
   // guard; the watcher path asks to exit right here.
   return false;
 }
-render();
-loadSettings().then(()=>{ render(); try{ ensureCmdrBans(); }catch(e){} });
+// 4.23: the first paint waits for the big store (a blink), so nothing
+// reads its keys as empty and saves that emptiness back
+lsBigReady().then(()=>{ render(); return loadSettings(); }).then(()=>{ render(); try{ ensureCmdrBans(); }catch(e){} });
 // 3.21: Game Changers and the Commander banlist are checked at start too, so
 // a WotC update reaches the news note without opening a deck first
 setTimeout(async ()=>{ try{ if(await ensureGcList(false)) maybeShowFormatChanges(); }catch(e){} }, 12000);
@@ -53141,6 +53273,7 @@ async function moveIn(){
     const drop = [];
     for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if(k && k.indexOf(LS_PREFIX) === 0) drop.push(k); }
     drop.forEach(k=>{ try{ _lsDelRaw.call(localStorage, k); }catch(e){} });
+    try{ lsBigClear(); }catch(e){}
     const deckKeys = keys.filter(k=>k.indexOf(LS_PREFIX + 'deck:') === 0), otherKeys = keys.filter(k=>k.indexOf(LS_PREFIX + 'deck:') !== 0);
     const inDb = (await deckDbClear()) && (await deckDbPutMany(deckKeys.map(k=>[k, p.ls[k]])));
     try{ await proGamesDbPut([]); await bigPut('collection', null); }catch(e){}
@@ -53157,7 +53290,7 @@ async function moveIn(){
     return false;
   }
   clean();
-  setTimeout(()=>{ try{ location.reload(); }catch(e){} }, 100);
+  setTimeout(()=>{ lsBigSettle().then(()=>{ try{ location.reload(); }catch(e){} }); }, 100);
   return true;
 }
 /* ===================== 2.69 BY INVITATION =====================
@@ -53232,7 +53365,7 @@ function accessGate(){
       accessGrant('sync'); accessCleanUrl();
       toast(T('☁ Koppelen…', '☁ Linking…'));
       await syncLink(code, false);
-      setTimeout(()=>{ try{ location.reload(); }catch(e){} }, 600);
+      setTimeout(()=>{ lsBigSettle().then(()=>{ try{ location.reload(); }catch(e){} }); }, 600);
     });
   });
   if(pre && pre.length === 8) setTimeout(enter, 300);      // came in through an invite link
@@ -53747,7 +53880,7 @@ function appUpdateApply(){
   if(!_updReady) return;
   try{ localStorage.setItem(LS_PREFIX + 'updTried', JSON.stringify({ v: _updReady, t: Date.now() })); }catch(e){}
   sfJournal('update: ververst naar v' + _updReady);
-  location.reload();
+  lsBigSettle().then(()=>location.reload());
 }
 setTimeout(()=>{ appUpdateCheck(); }, 6000);
 document.addEventListener('visibilitychange', ()=>{
@@ -53773,7 +53906,7 @@ setTimeout(()=>{ try{ hydrateTileArtReady(); }catch(e){} }, 1500);
 setTimeout(()=>{ try{ preloadBrowseTileArt(); }catch(e){} }, 6000);
 loadFormatFile().then(()=>resolveLegalSets()).then(()=>checkForNewSets()).then(()=>{ maybeShowFormatChanges(); classifyUBBans(); });
 try{ proGamesReady(); }catch(e){}   // 3.38: games from the big store, in parallel with the decks
-loadDecksIndex().then(async ()=>{
+lsBigReady().then(()=>loadDecksIndex()).then(async ()=>{
   try{ if(await moveOut()) return; if(await moveIn()) return; }catch(e){}   // 2.67: the move
   if(!accessOk()){ accessGate(); return; }   // 2.69: by invitation
   accessCleanUrl(); setTimeout(sharePeek, 2500);
