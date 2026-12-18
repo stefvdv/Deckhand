@@ -527,6 +527,15 @@ export async function onProfileApi(req, env, json, underLimit){
     if(x.k === 'chal') return (d.deck || '') + (d.tdeck ? ' vs ' + d.tdeck : '') + ' \u00b7 bo' + (d.bo || 3);
     return '';
   };
+  // 4.27: the parts a notice needs to say what it is about -- for a trade
+  // what the receiver gets (g) and gives (w), for a suggestion its deck
+  const xParts = (x, forBy)=>{
+    const d = x.data || {}, list = (a)=>(a || []).slice(0, 4).join(', ') + ((a || []).length > 4 ? ' +' + ((a || []).length - 4) : '');
+    if(x.k === 'trade') return forBy ? { g: list(d.want), w: list(d.give) } : { g: list(d.give), w: list(d.want) };
+    if(x.k === 'sug') return { dn: d.dn || '', deck: d.deck || '' };
+    if(x.k === 'lend') return { n: (d.cards || []).length };
+    return {};
+  };
   if(a === 'xnew'){
     if(!(await underLimit(db, 'px|' + pid, 120))) return json({ ok: false, error: 'limit' }, 429);
     const k = String(body.k || ''), to = String(body.to || '');
@@ -548,7 +557,7 @@ export async function onProfileApi(req, env, json, underLimit){
     const x = { xid, k, by: pid, to, t: Date.now(), upd: Date.now(), st: 'open', data };
     await st.setJSON('px:' + xid, x);
     await listAdd('pxl:' + pid, xid, MAX_X); await listAdd('pxl:' + to, xid, MAX_X);
-    await pushEvent(to, tp, { k, xid, x: xSummary(x) });
+    await pushEvent(to, tp, Object.assign({ k, xid, x: xSummary(x) }, xParts(x, false)));
     return json({ ok: true, item: await xOut(x) });
   }
   if(a === 'xans'){
@@ -565,13 +574,13 @@ export async function onProfileApi(req, env, json, underLimit){
     if(nst === 'gone'){
       await st.delete('px:' + xid); await listDel('pxl:' + x.by, xid); await listDel('pxl:' + x.to, xid);
       // 4.25: an undone loan is told to the other side
-      if(x.k === 'lend'){ const other = recv ? x.by : x.to, op = await getP(other); if(op) await pushEvent(other, op, { k: 'xans', xid, kk: 'lend', st: 'gone', x: xSummary(x) }); }
+      if(x.k === 'lend'){ const other = recv ? x.by : x.to, op = await getP(other); if(op) await pushEvent(other, op, Object.assign({ k: 'xans', xid, kk: 'lend', st: 'gone', x: xSummary(x) }, xParts(x, other === x.by))); }
       return json({ ok: true, item: null });
     }
     x.st = nst; x.upd = Date.now();
     await st.setJSON('px:' + xid, x);
     const other = recv ? x.by : x.to, op = await getP(other);
-    if(op) await pushEvent(other, op, { k: 'xans', xid, kk: x.k, st: nst, x: xSummary(x) });
+    if(op) await pushEvent(other, op, Object.assign({ k: 'xans', xid, kk: x.k, st: nst, x: xSummary(x) }, xParts(x, other === x.by)));
     return json({ ok: true, item: await xOut(x) });
   }
   if(a === 'xlist'){
