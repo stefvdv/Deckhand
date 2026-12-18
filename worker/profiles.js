@@ -134,6 +134,8 @@ export async function onProfileApi(req, env, json, underLimit){
     if(!(await underLimit(db, 'pf|' + pid, 400))) return json({ ok: false, error: 'limit' }, 429);
     me = me || fresh();
     if(typeof body.name === 'string') me.name = str(body.name.trim(), 40);
+    // 4.19: a picture of your own for your tile at your friends' (a small JPEG, or '' to remove it)
+    if(typeof body.cpic === 'string') me.cpic = body.cpic.length <= 60000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(body.cpic) ? body.cpic : '';
     const list = Array.isArray(body.decks) ? body.decks.slice(0, MAX_DECKS) : null;
     if(list){
       const keep = new Set();
@@ -229,7 +231,7 @@ export async function onProfileApi(req, env, json, underLimit){
     for(const f of me.friends || []){
       const p = await getP(f);
       if(!p || !(p.friends || []).includes(pid)) continue;      // only both ways
-      out.push({ pid: f, name: p.name || '', t: p.t || 0, decks: p.decks || [], folders: p.folders || [], fmts: p.fmts || {}, binders: p.binders || [] });
+      out.push({ pid: f, name: p.name || '', t: p.t || 0, decks: p.decks || [], folders: p.folders || [], fmts: p.fmts || {}, binders: p.binders || [], cpic: p.cpic || '' });
     }
     // 3.40: the members of my groups get a folder of their own as well
     const have = new Set(out.map(x=>x.pid).concat([pid]));
@@ -238,7 +240,7 @@ export async function onProfileApi(req, env, json, underLimit){
       for(const m of g.members || []){
         if(have.has(m)){ const o = out.find(x=>x.pid === m); if(o){ o.groups = (o.groups || []).concat([gid]); } continue; }
         const p = await getP(m); if(!p || !(p.groups || []).includes(gid)) continue;
-        have.add(m); out.push({ pid: m, name: p.name || '', t: p.t || 0, decks: p.decks || [], folders: p.folders || [], fmts: p.fmts || {}, binders: p.binders || [], via: 'g', groups: [gid] });
+        have.add(m); out.push({ pid: m, name: p.name || '', t: p.t || 0, decks: p.decks || [], folders: p.folders || [], fmts: p.fmts || {}, binders: p.binders || [], cpic: p.cpic || '', via: 'g', groups: [gid] });
       }
     }
     return json({ ok: true, pid, friends: out });
