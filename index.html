@@ -5479,6 +5479,7 @@ html.tag-typing:not(.desk) body > .overlay{bottom:0 !important;}
 .pev.new{border-color:var(--brass);}
 .pev-t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
 .pev-d{flex:none;font-size:11.5px;opacity:.7;}
+.pev-c{font-weight:700;opacity:.8;font-size:11.5px;letter-spacing:.03em;text-transform:uppercase;}
 .folder-tile{position:relative;}
 .pev-badge{position:absolute;top:8px;right:8px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--brass);color:var(--ink-1, #111);font-size:12.5px;font-weight:700;display:flex;align-items:center;justify-content:center;}
 .soc-list{display:flex;flex-direction:column;gap:8px;}
@@ -10744,7 +10745,19 @@ function waitUserIdle(maxMs){
   const until = Date.now() + (maxMs || 20000);
   return new Promise(res=>{ const t = ()=>{ if((_searchBusy <= 0 && !_sfQ.hi.length) || Date.now() > until) res(); else setTimeout(t, 300); }; t(); });
 }
-async function searchAndVerifyLegal(baseClause, sortOrder, limit, opts){
+/* 4.27: the same search asked twice at once (two parts of a page) goes out
+   once; both get their own copy of the answer. */
+const _savlInflight = new Map();
+function searchAndVerifyLegal(baseClause, sortOrder, limit, opts){
+  opts = opts || {};
+  if(opts._revalidate) return _searchAndVerifyLegal(baseClause, sortOrder, limit, opts);
+  let k = '';
+  try{ k = JSON.stringify([baseClause || '', sortOrder || '', limit || 40, opts, opts.format === undefined ? ctxFmt() : '', (activeLegalSetCodes() || []).length]); }catch(e){ return _searchAndVerifyLegal(baseClause, sortOrder, limit, opts); }
+  let pr = _savlInflight.get(k);
+  if(!pr){ pr = _searchAndVerifyLegal(baseClause, sortOrder, limit, opts); _savlInflight.set(k, pr); pr.finally(()=>_savlInflight.delete(k)).catch(()=>{}); }
+  return pr.then(r=>r && Array.isArray(r.results) ? Object.assign({}, r, { results: r.results.slice() }) : r);
+}
+async function _searchAndVerifyLegal(baseClause, sortOrder, limit, opts){
   limit = limit || 40;
   opts = opts || {};
   await resolveLegalSets();
@@ -10827,7 +10840,8 @@ async function searchAndVerifyLegal(baseClause, sortOrder, limit, opts){
         const n = x.slice(2, -1), bc = _admBulkCard(_admPoolKey(n));
         if(!bc){ ask.push(n); return; }
         let card = null; try{ card = bulkToCardish(bc); }catch(e){}
-        const v = card ? admPoolSync(card) : undefined;
+        let v = card ? admPoolSync(card) : undefined;
+        if(v === undefined && _admLooseNo(n)) v = false;   // 4.27
         if(v === true) out.push(card); else if(v === undefined) ask.push(n);
       });
       if(ask.length){
@@ -11122,7 +11136,7 @@ const LS_PREFIX = 'admiral_app:';
    localStorage.getItem/setItem: this layer answers those keys from memory
    and writes them through to the big store. Settings, flags and the sync
    link stay in the small store. Old copies move over once, on first start. */
-const LS_BIG = new Set(['priceHist', 'tileThumbs', 'printPrefs', 'printPrefsPlaced', 'otags', 'saltCache', 'admPool', 'admFreshNames', 'prices', 'setIcons', 'creatureTypes', 'formatSnap', 'fmtLeg', 'fmtBans', 'cmdrBans', 'gcList', 'searchHist', 'proxyFound', 'proxyPrinted', 'fbLog', 'scanList', 'globalTags', 'folders', 'packages', 'trade', 'priceWatch', 'draft', 'draftNames', 'logEndings', 'colPic', 'tagRecency', 'deadTags', 'spoilerSeen', 'ubBanSets']);
+const LS_BIG = new Set(['edhMiss', 'priceHist', 'tileThumbs', 'printPrefs', 'printPrefsPlaced', 'otags', 'saltCache', 'admPool', 'admFreshNames', 'prices', 'setIcons', 'creatureTypes', 'formatSnap', 'fmtLeg', 'fmtBans', 'cmdrBans', 'gcList', 'searchHist', 'proxyFound', 'proxyPrinted', 'fbLog', 'scanList', 'globalTags', 'folders', 'packages', 'trade', 'priceWatch', 'draft', 'draftNames', 'logEndings', 'colPic', 'tagRecency', 'deadTags', 'spoilerSeen', 'ubBanSets']);
 const LS_BIG_MARK = LS_PREFIX + 'lsBig';
 const _lsBig = new Map(), _lsBigPend = new Map(), _lsBigDirty = new Set(), _lsBigEarly = [];
 let _lsBigState = 0;   // 0 loading, 1 ready, 2 no big store (plain localStorage)
@@ -11257,15 +11271,19 @@ lsBigReady();
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.26';
+const APP_VERSION = '4.27';
 const CHANGELOG_NOTES = {
   en: [
-    "Admiral Inspiration loads much faster",
-    "Admiral recommendations: faster, more"
+    "Notices say what they are about",
+    "Trade notice: what you get and give",
+    "Inspiration: less waiting, all formats",
+    "Android app 2.4"
   ],
   nl: [
-    "Admiral-inspiratie laadt veel sneller",
-    "Admiral-aanbevelingen: sneller, meer"
+    "Meldingen zeggen waar het over gaat",
+    "Ruilmelding: wat je krijgt en geeft",
+    "Inspiratie: minder wachten, alle formats",
+    "Android-app 2.4"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -11275,6 +11293,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-18';
 const CHANGELOG_HISTORY = [
+  { v: '4.26', d: '2026-12-18',
+    en: ["Admiral Inspiration loads much faster", "Admiral recommendations: faster, more"],
+    nl: ["Admiral-inspiratie laadt veel sneller", "Admiral-aanbevelingen: sneller, meer"] },
   { v: '4.25', d: '2026-12-18',
     en: ["Loans: both sides can undo them"],
     nl: ["Lening: beide kanten maken hem ongedaan"] },
@@ -22424,7 +22445,7 @@ function sharedPageHtml(){
 `;
   } else {
     const evs = [];
-    const evHtml = evs.length ? `<div class="pev-list">${evs.map((e, k)=>`<button type="button" class="pev${e.n > profSeen() ? ' new' : ''}" data-pev="${profEvents().length - evs.length + k}"><span class="ib">${ICONS[{ like: 'thumb', cmt: 'chat', re: 'chat', game: 'chart', lend: 'swap', trade: 'swap', sug: 'reco', chal: 'chart', xans: 'swap', want: 'swap' }[e.k] || 'people']}</span><span class="pev-t">${escapeHtml(profEventText(e))}</span><span class="pev-d">${escapeHtml(profAgo(e.t))}</span></button>`).join('')}</div><div class="pev-h">${T('Nieuws van vrienden', 'News from friends')}</div>` : '';
+    const evHtml = evs.length ? `<div class="pev-list">${evs.map((e, k)=>`<button type="button" class="pev${e.n > profSeen() ? ' new' : ''}" data-pev="${profEvents().length - evs.length + k}"><span class="ib">${ICONS[{ like: 'thumb', cmt: 'chat', re: 'chat', game: 'chart', lend: 'swap', trade: 'swap', sug: 'reco', chal: 'chart', xans: 'swap', want: 'swap' }[e.k] || 'people']}</span><span class="pev-t">${profEventCat(e) ? `<b class="pev-c">${escapeHtml(profEventCat(e))}</b> ` : ''}${escapeHtml(profEventText(e))}</span><span class="pev-d">${escapeHtml(profAgo(e.t))}</span></button>`).join('')}</div><div class="pev-h">${T('Nieuws van vrienden', 'News from friends')}</div>` : '';
     const mInfo = T('Vrienden en speelgroepen die decks met je delen. Jij ziet hun openbare decks, zij de jouwe.', 'Friends and playgroups who share decks with you. You see their public decks, they see yours.');
     const people = friends.map(x=>`<div class="folder-tile${personPic(x) ? ' binder-tile bt-art' : ''}" data-fperson="${x.pid}"><div class="folder-face">${personPic(x) ? `<img src="${personPic(x)}" alt="">` : PEOPLE_SVG}</div><div class="folder-name">${escapeHtml(x.name || T('Naamloos', 'No name'))}</div><div class="folder-sub">${(x.decks || []).length} deck${(x.decks || []).length === 1 ? '' : 's'}</div></div>`).join('');
     const gTiles = groups.map(x=>`<div class="folder-tile pg-tile" data-fgroup="${x.gid}"><div class="folder-face">${GROUP_SVG}</div><div class="folder-name">${escapeHtml(x.name || '')}</div><div class="folder-sub">${T('Speelgroep', 'Playgroup')} · ${(x.members || []).length} ${(x.members || []).length === 1 ? T('speler', 'player') : T('spelers', 'players')}</div></div>`).join('')
@@ -22746,16 +22767,25 @@ function profEventText(e){
     case 'friend': return nl ? `${w} deelt nu decks met je` : `${w} now shares decks with you`;
     case 'gjoin': return nl ? `${w} doet mee in ${e.gn || 'je speelgroep'}` : `${w} joined ${e.gn || 'your playgroup'}`;
     case 'lend': return nl ? `${w} leent je: ${e.x || ''}` : `${w} lends you: ${e.x || ''}`;
-    case 'trade': return nl ? `${w} stelt een ruil voor: ${e.x || ''}` : `${w} proposes a trade: ${e.x || ''}`;
+    case 'trade': return (e.g || e.w) ? (nl ? `${w} stelt een ruil voor \u00b7 je krijgt: ${e.g || '\u2013'} \u00b7 je geeft: ${e.w || '\u2013'}` : `${w} proposes a trade \u00b7 you get: ${e.g || '\u2013'} \u00b7 you give: ${e.w || '\u2013'}`) : (nl ? `${w} stelt een ruil voor: ${e.x || ''}` : `${w} proposes a trade: ${e.x || ''}`);
     case 'sgn': return e.ed ? (nl ? `${w} paste een voorstel aan bij ${dn}: ${e.x || ''}` : `${w} changed a suggestion on ${dn}: ${e.x || ''}`) : (nl ? `${w} stelt voor bij ${dn}: ${e.x || ''}` : `${w} suggests for ${dn}: ${e.x || ''}`);
     case 'sug': return nl ? `${w} stelt een wijziging voor: ${e.x || ''}` : `${w} suggests a change: ${e.x || ''}`;
     case 'chal': return nl ? `${w} daagt je uit: ${e.x || ''}` : `${w} challenges you: ${e.x || ''}`;
     case 'xans': return xAnsText(e, w, nl);
     case 'want': return nl ? `${e.name || 'Iemand'} heeft kaarten van je Wants: ${e.x || ''}` : `${e.name || 'Someone'} has cards from your Wants: ${e.x || ''}`;   // 4.8
-    case 'game': return nl ? `${w} logde een potje met je${e.x ? ' \u00b7 ' + e.x + ' won' : ''}` : `${w} logged a game with you${e.x ? ' \u00b7 ' + e.x + ' won' : ''}`;
+    case 'game': return nl ? `${w} logde een potje met je${e.x ? ' \u00b7 winnaar: ' + e.x : ''}` : `${w} logged a game with you${e.x ? ' \u00b7 winner: ' + e.x : ''}`;
   }
   return '';
 }
+/* 4.27: every notice says what it is about -- its category first */
+function profEventCat(e){
+  const nl = appLang() === 'nl', k = e && e.k === 'xans' ? e.kk : (e && e.k);
+  const C = { new: ['Nieuw deck', 'New deck'], upd: ['Deck aangepast', 'Deck changed'], like: ['Like', 'Like'], cmt: ['Reactie', 'Comment'], re: ['Reactie', 'Comment'],
+    friend: ['Nieuwe vriend', 'New friend'], gjoin: ['Speelgroep', 'Playgroup'], lend: ['Lening', 'Loan'], trade: ['Ruilvoorstel', 'Trade'], sug: ['Voorstel', 'Suggestion'],
+    sgn: ['Voorstel', 'Suggestion'], chal: ['Uitdaging', 'Challenge'], want: ['Wants', 'Wants'], game: ['Potje', 'Game'] }[k];
+  return C ? C[nl ? 0 : 1] : '';
+}
+function profEventLine(e){ const c = profEventCat(e), t = profEventText(e); return c ? c + ' \u00b7 ' + t : t; }
 function profEventOpen(e){
   if(!e) return;
   if(e.k === 'want'){ brSheetClose('profNews'); openWantsShare(); return; }   // 4.8
@@ -22907,7 +22937,7 @@ async function profPollInbox(){
     if(fresh.some(e=>['lend', 'trade', 'sug', 'chal', 'xans'].includes(e.k))) profXRefresh();   // 4.0
     const nl = appLang() === 'nl';
     if(since){   // the very first look only fills the list
-      toast(fresh.length === 1 ? profEventText(fresh[0]) : (nl ? `${fresh.length} nieuwe meldingen van vrienden \u2014 Decks \u2192 Gedeeld met mij` : `${fresh.length} new notes from friends \u2014 Decks \u2192 Shared with me`));
+      toast(fresh.length === 1 ? profEventLine(fresh[0]) : (nl ? `${fresh.length} nieuwe meldingen van vrienden \u2014 Decks \u2192 Gedeeld met mij` : `${fresh.length} new notes from friends \u2014 Decks \u2192 Shared with me`));
     }
     try{ if(state.screen === 'decks' && (!state.folderNav || state.folderNav === SHARED_NAV)) render(); }catch(e){}
   }finally{ _profPollBusy = false; }
@@ -23096,11 +23126,12 @@ function xKindName(k, nl){ return ({ lend: nl ? 'lening' : 'loan', trade: nl ? '
 function xAnsText(e, w, nl){
   const kn = xKindName(e.kk, nl), x = e.x ? ` (${e.x})` : '';
   if(e.kk === 'chal' && e.st === 'done') return nl ? `Uitdaging beslist: ${e.x || ''} wint` : `Challenge decided: ${e.x || ''} wins`;
-  if(e.st === 'ok') return e.kk === 'lend' ? (nl ? `${w} heeft je kaarten ontvangen${x}` : `${w} received your cards${x}`) : (nl ? `${w} accepteerde je ${kn}${x}` : `${w} accepted your ${kn}${x}`);
+  if(e.st === 'ok') return e.kk === 'lend' ? (nl ? `${w} heeft je geleende kaarten ontvangen${x}` : `${w} received the cards you lent${x}`) : (nl ? `${w} accepteerde je ${kn}${x}` : `${w} accepted your ${kn}${x}`);
   if(e.st === 'no') return nl ? `${w} wees je ${kn} af${x}` : `${w} declined your ${kn}${x}`;
   if(e.st === 'back') return nl ? `${w} heeft de lening als terug gemarkeerd${x}` : `${w} marked the loan as returned${x}`;
-  if(e.st === 'gone' && e.kk === 'lend') return nl ? `${w} heeft de lening ongedaan gemaakt${x}` : `${w} undid the loan${x}`;
-  if(e.st === 'done') return e.kk === 'sug' ? (nl ? `${w} nam je voorstel over${x}` : `${w} took your suggestion${x}`) : (nl ? `${w} rondde de ${kn} af${x}` : `${w} completed the ${kn}${x}`);
+  const de = kn === 'ruilvoorstel' ? 'het' : 'de';
+  if(e.st === 'gone') return nl ? `${w} heeft ${de} ${kn} ongedaan gemaakt${x}` : `${w} undid the ${kn}${x}`;
+  if(e.st === 'done') return e.kk === 'sug' ? (nl ? `${w} nam je voorstel over${x}` : `${w} took your suggestion${x}`) : (nl ? `${w} rondde ${de} ${kn} af${x}` : `${w} completed the ${kn}${x}`);
   return '';
 }
 function xActive(x){ return x.st === 'open' || x.st === 'ok'; }
@@ -23619,7 +23650,7 @@ function openProfNews(){
   el.style.alignItems = 'flex-end';
   el.innerHTML = `<div class="deckpick bc-sheet" style="max-height:86vh;">
     <button type="button" class="ghost-btn" id="pnClose" style="margin:0;width:100%;">${T('Sluiten', 'Close')}</button>
-    <div class="pev-list">${evs.length ? evs.map((e, k)=>({ e, k })).map(({ e, k })=>`<button type="button" class="pev${e.n > seen ? ' new' : ''}" data-pev="${k}"><span class="ib">${ICONS[{ like: 'thumb', cmt: 'chat', re: 'chat', game: 'chart', lend: 'swap', trade: 'swap', sug: 'reco', chal: 'chart', xans: 'swap', want: 'swap' }[e.k] || 'people']}</span><span class="pev-t">${escapeHtml(profEventText(e))}</span><span class="pev-d">${escapeHtml(profAgo(e.t))}</span></button>`).join('')
+    <div class="pev-list">${evs.length ? evs.map((e, k)=>({ e, k })).map(({ e, k })=>`<button type="button" class="pev${e.n > seen ? ' new' : ''}" data-pev="${k}"><span class="ib">${ICONS[{ like: 'thumb', cmt: 'chat', re: 'chat', game: 'chart', lend: 'swap', trade: 'swap', sug: 'reco', chal: 'chart', xans: 'swap', want: 'swap' }[e.k] || 'people']}</span><span class="pev-t">${profEventCat(e) ? `<b class="pev-c">${escapeHtml(profEventCat(e))}</b> ` : ''}${escapeHtml(profEventText(e))}</span><span class="pev-d">${escapeHtml(profAgo(e.t))}</span></button>`).join('')
       : `<p class="hint" style="margin:0;">${T('Nog geen berichten van vrienden.', 'No messages from friends yet.')}</p>`}</div>
     <div class="bc-head"><div><b>${T('Berichten van vrienden', 'News from friends')}</b><span>${T('Nieuwste onderaan', 'Newest at the bottom')}</span></div></div>
   </div>`;
@@ -35109,6 +35140,18 @@ async function admFreshWait(){
   if(late) _admFreshSlowAt = Date.now();
   return r;
 }
+/* 4.27: for lists on screen (not for deck checks): a card whose every
+   printing is known and none is in a format set is out, even while the
+   newest sets' list is still unknown -- a reprint in a brand-new set is rare
+   and shows up as soon as that list arrives. */
+function _admLooseNo(n){
+  try{
+    const bc = _admBulkCard(_admPoolKey(n)), pool = _admPool();
+    if(!bc || !bc.ss || !pool.size) return false;
+    const ss = Array.isArray(bc.ss) ? bc.ss : String(bc.ss).split(',');
+    return !ss.some(x=>pool.has(String(x).toLowerCase())) && !(bc.st && pool.has(String(bc.st).toLowerCase()));
+  }catch(e){ return false; }
+}
 function admFreshLoad(){
   const key = _admFreshKey();
   if(!key) return Promise.resolve(true);
@@ -38946,7 +38989,8 @@ async function filterCardsByFormat(cards, fmt, role){
     // small search), so the database can answer for all the others
     if(fmt === 'admiral') await admFreshWait();
     todo = todo.filter(n=>{
-      const v = fmtLegalLocal(n, fmt, role);
+      let v = fmtLegalLocal(n, fmt, role);
+      if(v === undefined && fmt === 'admiral' && _admLooseNo(n)) v = false;   // 4.27
       if(v === undefined) return true;
       memo[n] = v;
       if(fmt === 'admiral' && v) admPoolNote(n, true);
@@ -39512,6 +39556,20 @@ async function _tileArtNamePick(nm, front){
     }
     return null;
   };
+  // 4.27: the phone's own card database first -- no Scryfall at all
+  try{
+    await Promise.race([bulkIndexReady(), new Promise(r=>setTimeout(r, 3000))]);
+    const bc = _bulkIdx && _admBulkCard(name.toLowerCase());
+    if(bc){
+      let c = bulkToCardish(bc);
+      if(set){
+        await Promise.race([lpReady(), new Promise(r=>setTimeout(r, 3000))]).catch(()=>{});
+        const pr = (lpPrintsFor(c) || []).find(p=>p && String(p.set).toLowerCase() === set.toLowerCase());
+        c = pr || (String(bc.st || '').toLowerCase() === set.toLowerCase() ? c : null);
+      }
+      if(c) return { n: c.name, a: artCropFrom(cardImageMedRaw(c)) };
+    }
+  }catch(e){}
   let out = null;
   if(set) out = await ask(true).catch(()=>null);
   if(!out) out = await ask(false).catch(()=>null);
@@ -39666,6 +39724,12 @@ function preloadBrowseTileArt(){
         // the tag page answers. A miss here just means "try next warm run".
         if(v && k.indexOf('ed|') === 0 && v.src !== 'live' && !_tileArtUpgraded.has(k)){
           _tileArtUpgraded.add(k);
+          // 4.27: tried this week already (also in an earlier session)? Then
+          // the baked art stays -- every start used to ask EDHREC and Scryfall
+          // again for all ~240 themes
+          let tried = null; try{ tried = await qdbGet('tileup|' + k); }catch(e){}
+          if(tried && Date.now() - (tried.t || 0) < 7 * 86400000) continue;
+          try{ qdbSet('tileup|' + k, 1); }catch(e){}
           while(_searchBusy > 0 || _sfQ.hi.length){ await sleep(600); }
           const p = k.split('|');
           const fresh = _tagSrc(await ((p[3] && p[3] !== 'commander') ? _tileArtEdPickFmt(p[1], p[2] || '', p[3]) : _tileArtEdPick(p[1], p[2] || '')).catch(()=>null), 'live');
@@ -41316,6 +41380,7 @@ async function resolveNameChunk(chunk){
       try{
         const r = await postWithTimeout(`${SF_BASE}/cards/collection`, { identifiers: chunk.map(n=>({ name: n })) }, 6000);
         if(r.ok){
+          chunk._answered = true;   // 4.27: Scryfall answered -- a miss is a real miss
           const d = await r.json();
           const found = (d.data||[]).filter(c=> c.legalities && c.legalities.commander && c.legalities.commander !== 'not_legal');
           // EDHREC lists double-faced leaders by their FRONT face name only
@@ -41378,6 +41443,7 @@ function namesFromLocalDb(names){
   });
   return out;
 }
+const _ntlcSeen = new Map();   // 4.27
 async function namesToLegalCards(names){
   // The batch endpoint takes up to 75 identifiers per POST, so the chunks
   // are big.
@@ -41391,10 +41457,15 @@ async function namesToLegalCards(names){
   // works offline, and keeps the list short enough that Scryfall never has
   // reason to refuse it.
   const local = namesFromLocalDb(wanted);
-  const askFor = wanted.filter(n=>!local.has(n));
+  // 4.27: names already asked this session (found or not) are not asked
+  // again -- a brand-new card on 20 theme pages cost 20 trips plus a
+  // fuzzy look-up each
+  wanted.forEach(n=>{ if(!local.has(n) && _ntlcSeen.has(n)){ const c = _ntlcSeen.get(n); if(c) local.set(n, c); } });
+  const askFor = wanted.filter(n=>!local.has(n) && !_ntlcSeen.has(n));
   try{ if(local.size) sfJournal('names: ' + local.size + ' from the local database, ' + askFor.length + ' asked'); }catch(e){}
   const chunks = chunkArr(askFor, 70);
   const settled = chunks.length ? await Promise.all(chunks.map(resolveNameChunk)) : [];
+  const _ntlcFailed = !chunks.every(ch=>ch._answered);   // no clear answer: don't remember misses
   // 1.84: a chunk Scryfall refused gets one calm second try, a moment later
   { const got = new Set(); settled.flat().forEach(c=>{ got.add(c.name); const cut = c.name.indexOf(' // '); if(cut > 0) got.add(c.name.slice(0, cut)); });
     const again = askFor.filter(n=>!got.has(n) && !got.has(String(n).split(' // ')[0]));
@@ -41404,6 +41475,8 @@ async function namesToLegalCards(names){
     } }
   const byName = new Map();
   local.forEach((c, n)=>{ byName.set(n, c); if(c.name && !byName.has(c.name)) byName.set(c.name, c); });
+  { const got = new Map(); settled.flat().forEach(c=>{ if(!c || !c.name) return; got.set(c.name, c); const cut = c.name.indexOf(' // '); if(cut > 0) got.set(c.name.slice(0, cut), c); });
+    if(!_ntlcFailed) askFor.forEach(n=>_ntlcSeen.set(n, got.get(n) || got.get(String(n).split(' // ')[0]) || null)); }
   settled.flat().forEach(c=>{
     if(!byName.has(c.name)) byName.set(c.name, c);
     // Double-faced cards: EDHREC lists carry the FRONT face's name while
@@ -42624,6 +42697,7 @@ async function edhrecFetchNetwork(path){
     const timer = setTimeout(()=>ctrl.abort(), 20000);
     try{
       const res = await fetch(u, { signal: ctrl.signal });
+      if(res.status === 404){ _edhMissing(path, true); return null; }   // 4.27
       if(res.ok){
         const data = await res.json();
         // Only a real EDHREC page passes: blocked/error responses (Access
@@ -42637,6 +42711,20 @@ async function edhrecFetchNetwork(path){
   return null;
 }
 const _edhInflight = new Map();
+/* 4.27: EDHREC pages that do not exist (a theme lives under /tags, not
+   /themes or /typal) are remembered for a week -- each lookup tried all
+   three every time. */
+let _edhMiss = null;
+function _edhMissing(path, set){
+  if(!_edhMiss){ _edhMiss = {}; try{ _edhMiss = JSON.parse(localStorage.getItem(LS_PREFIX + 'edhMiss') || '{}') || {}; }catch(e){} }
+  const now = Date.now();
+  if(set){
+    _edhMiss[path] = now;
+    try{ Object.keys(_edhMiss).forEach(k=>{ if(now - _edhMiss[k] > 7 * 86400000) delete _edhMiss[k]; }); localStorage.setItem(LS_PREFIX + 'edhMiss', JSON.stringify(_edhMiss)); }catch(e){}
+    return true;
+  }
+  return !!(_edhMiss[path] && now - _edhMiss[path] < 7 * 86400000);
+}
 async function edhrecFetchJson(path){
   // Deck building happens a little every day: EDHREC pages persist for a week
   // and serve instantly, refreshing in the background once a day old — so
@@ -42651,6 +42739,7 @@ async function edhrecFetchJson(path){
     }
     return disk.v;
   }
+  if(_edhMissing(path)) return (disk && disk.v) || null;   // 4.27
   // 2.74: two callers asking the same page at once share ONE trip
   let fl = _edhInflight.get(key);
   if(!fl){ fl = edhrecFetchNetwork(path); _edhInflight.set(key, fl); fl.finally(()=>_edhInflight.delete(key)).catch(()=>{}); }
@@ -43666,7 +43755,7 @@ document.addEventListener('click', (e)=>{ if(e.target.closest && e.target.closes
    4.3 the app downloads it and opens Android's installer itself; an older
    app hands the download to the browser. Android always asks the person to
    confirm, and the same signature means every deck and card stays. */
-const APK_LATEST = '2.3';
+const APK_LATEST = '2.4';
 /* The APK line restarted at 1.0 too (it was 3.0 ... 5.0). An app from the old
    line is always older than any app from the new one. */
 function apkCmp(a, b){
