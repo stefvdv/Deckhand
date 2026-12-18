@@ -11230,19 +11230,13 @@ lsBigReady();
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.24';
+const APP_VERSION = '4.25';
 const CHANGELOG_NOTES = {
   en: [
-    "Binder pages: no more double cards",
-    "Binder pages read sharper",
-    "Split and fuse cards scan on their side",
-    "Camera view stays visible"
+    "Loans: both sides can undo them"
   ],
   nl: [
-    "Bindervel: geen dubbele kaarten meer",
-    "Bindervel wordt scherper gelezen",
-    "Split- en fusekaarten scannen gedraaid",
-    "Camerabeeld blijft zichtbaar"
+    "Lening: beide kanten maken hem ongedaan"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -11252,6 +11246,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-18';
 const CHANGELOG_HISTORY = [
+  { v: '4.24', d: '2026-12-18',
+    en: ["Binder pages: no more double cards", "Binder pages read sharper", "Split and fuse cards scan on their side", "Camera view stays visible"],
+    nl: ["Bindervel: geen dubbele kaarten meer", "Bindervel wordt scherper gelezen", "Split- en fusekaarten scannen gedraaid", "Camerabeeld blijft zichtbaar"] },
   { v: '4.23', d: '2026-12-18',
     en: ["More room: big data in big storage", "Settings stay saved on full phones"],
     nl: ["Meer ruimte: grote data in grote opslag", "Instellingen blijven bewaard"] },
@@ -23070,6 +23067,7 @@ function xAnsText(e, w, nl){
   if(e.st === 'ok') return e.kk === 'lend' ? (nl ? `${w} heeft je kaarten ontvangen${x}` : `${w} received your cards${x}`) : (nl ? `${w} accepteerde je ${kn}${x}` : `${w} accepted your ${kn}${x}`);
   if(e.st === 'no') return nl ? `${w} wees je ${kn} af${x}` : `${w} declined your ${kn}${x}`;
   if(e.st === 'back') return nl ? `${w} heeft de lening als terug gemarkeerd${x}` : `${w} marked the loan as returned${x}`;
+  if(e.st === 'gone' && e.kk === 'lend') return nl ? `${w} heeft de lening ongedaan gemaakt${x}` : `${w} undid the loan${x}`;
   if(e.st === 'done') return e.kk === 'sug' ? (nl ? `${w} nam je voorstel over${x}` : `${w} took your suggestion${x}`) : (nl ? `${w} rondde de ${kn} af${x}` : `${w} completed the ${kn}${x}`);
   return '';
 }
@@ -23120,7 +23118,9 @@ function xRowHtml(x){
     if(!x.mine && x.st === 'open'){ btn('ok', T('Accepteer', 'Accept'), true); btn('no', T('Nee', 'Decline')); }
   }
   if(d.note) sub += `${sub ? '<br>' : ''}<i>“${cmtTextHtml(d.note)}”</i>`;
-  if(x.mine) btn(x.local ? 'ldel' : 'gone', xActive(x) ? T('Intrekken', 'Withdraw') : T('Weghalen', 'Remove'));
+  // 4.25: a loan can be undone from both sides
+  if(x.k === 'lend' && xActive(x)) btn(x.local ? 'ldel' : 'gone', T('Ongedaan maken', 'Undo loan'));
+  else if(x.mine || x.k === 'lend') btn(x.local ? 'ldel' : 'gone', xActive(x) ? T('Intrekken', 'Withdraw') : T('Weghalen', 'Remove'));
   return `<div class="x-row${xActive(x) ? '' : ' x-old'}"><div class="x-t">${t}<small>${escapeHtml(stTxt)}</small></div>${sub ? `<div class="x-s">${sub}</div>` : ''}${b.length ? `<div class="x-b">${b.join('')}</div>` : ''}</div>`;
 }
 function xListHtml(pid, kind){
@@ -23141,14 +23141,17 @@ async function xAct(xid, act, btn){
   }
   const x = profX().find(i=>i.xid === xid); if(!x) return;
   if(act === 'view'){ document.getElementById('sharedSheet') && brSheetClose('sharedSheet'); openDeck(x.data.deck); setTimeout(()=>{ const d = getDeck(x.data.deck); if(d) openXSugs(d); }, 450); return; }
-  if(act === 'gone'){
+  if(act === 'gone' && x.k === 'lend' && xActive(x)){
+    const ok = await new Promise(res=>openInAppConfirm(T('Deze lening ongedaan maken? Hij verdwijnt ook bij de ander.', 'Undo this loan? It disappears for the other person too.'), r=>res(r), { ok: T('Ongedaan maken', 'Undo loan'), cancel: T('Laten staan', 'Keep it') }));
+    if(!ok) return;
+  } else if(act === 'gone'){
     const ok = await new Promise(res=>openInAppConfirm(xActive(x) ? T('Dit intrekken? Het verdwijnt ook bij de ander.', 'Withdraw this? It disappears for the other person too.') : T('Weghalen uit de lijst? Het verdwijnt ook bij de ander.', 'Remove it from the list? It disappears for the other person too.'), r=>res(r), { ok: xActive(x) ? T('Intrekken', 'Withdraw') : T('Weghalen', 'Remove'), danger: true }));
     if(!ok) return;
   }
   if(act === 'apply'){ if(btn) btn.disabled = true; const ok = await xApplySug(x); if(!ok){ if(btn) btn.disabled = false; return; } act = 'done'; }
   const r = await profCall({ action: 'xans', xid, st: act }, false);
   if(!r || !r.ok){ toast(T('Dat lukte niet — ben je online?', 'That did not work — are you online?')); return; }
-  if(act !== 'done' || x.k !== 'sug') toast(({ ok: T('Geaccepteerd — de ander krijgt een melding.', 'Accepted — the other person is told.'), no: T('Afgewezen.', 'Declined.'), back: T('Gemarkeerd als terug.', 'Marked as returned.'), done: T('Afgerond.', 'Done.'), gone: T('Weggehaald.', 'Removed.') })[act] || '');
+  if(act !== 'done' || x.k !== 'sug') toast(({ ok: T('Geaccepteerd — de ander krijgt een melding.', 'Accepted — the other person is told.'), no: T('Afgewezen.', 'Declined.'), back: T('Gemarkeerd als terug.', 'Marked as returned.'), done: T('Afgerond.', 'Done.'), gone: x.k === 'lend' ? T('Lening ongedaan gemaakt — de ander krijgt een melding.', 'Loan undone — the other person is told.') : T('Weggehaald.', 'Removed.') })[act] || '');
   await profXRefresh();
 }
 /* apply a friend's proposal to your deck: removals first, then additions */
