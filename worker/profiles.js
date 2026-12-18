@@ -559,11 +559,13 @@ export async function onProfileApi(req, env, json, underLimit){
     const recv = x.to === pid, maker = x.by === pid;
     const okMove = (nst === 'ok' || nst === 'no') ? recv && x.st === 'open'
       : nst === 'back' ? (x.k === 'lend' && maker)
-      : nst === 'gone' ? maker
+      : nst === 'gone' ? (maker || (x.k === 'lend' && recv))   // 4.25: a loan can be undone by either side
       : nst === 'done' ? (x.k === 'sug' ? recv : maker) : false;
     if(!okMove) return json({ ok: false, error: 'move' }, 403);
     if(nst === 'gone'){
       await st.delete('px:' + xid); await listDel('pxl:' + x.by, xid); await listDel('pxl:' + x.to, xid);
+      // 4.25: an undone loan is told to the other side
+      if(x.k === 'lend'){ const other = recv ? x.by : x.to, op = await getP(other); if(op) await pushEvent(other, op, { k: 'xans', xid, kk: 'lend', st: 'gone', x: xSummary(x) }); }
       return json({ ok: true, item: null });
     }
     x.st = nst; x.upd = Date.now();
