@@ -2988,6 +2988,9 @@ html:not(.desk) .edh-jump{width:30px;height:30px;font-size:14px;border-width:2px
 /* While the selection + fab is visible, the burger steps up to make room —
    and steps back down the moment the last selection is dropped. */
 #recoOverlay:has(.reco-fab:not([hidden])) .edh-jump-row{bottom:calc(96px + var(--nav-h) + env(safe-area-inset-bottom));}
+/* 4.28 phone: the section bar sits at the foot here (its funnel and \u2630 at the right) -- the gold count button floats above it, not over it */
+html:not(.desk) #recoOverlay .reco-fab{bottom:calc(54px + var(--nav-h) + env(safe-area-inset-bottom));}
+html:not(.desk) #recoOverlay:has(.reco-fab:not([hidden])) .edh-jump-row{bottom:calc(122px + var(--nav-h) + env(safe-area-inset-bottom));}
 .edh-jump-row{top:70px;}
 .reco-fab{position:fixed;right:16px;bottom:calc(18px + var(--nav-h) + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:50%;background:var(--acc-fill);color:var(--on-acc);font-size:26px;font-weight:800;border:none;z-index:140;box-shadow:0 6px 18px rgba(0,0,0,0.5);cursor:pointer;}
 .reco-theme-banner{width:fit-content;margin:0 auto 8px;padding:6px 14px;border:2.5px solid var(--brass);border-radius:999px;color:var(--brass);font-size:14px;font-weight:600;text-align:center;}
@@ -11271,19 +11274,15 @@ lsBigReady();
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.27';
+const APP_VERSION = '4.28';
 const CHANGELOG_NOTES = {
   en: [
-    "Notices say what they are about",
-    "Trade notice: what you get and give",
-    "Inspiration: less waiting, all formats",
-    "Android app 2.4"
+    "Inspiration search: only legal leaders",
+    "Gold count button sits above the bar"
   ],
   nl: [
-    "Meldingen zeggen waar het over gaat",
-    "Ruilmelding: wat je krijgt en geeft",
-    "Inspiratie: minder wachten, alle formats",
-    "Android-app 2.4"
+    "Inspiratie-zoeken: alleen legale leiders",
+    "Gouden telknop staat boven de balk"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -11291,8 +11290,11 @@ const CHANGELOG_NOTES = {
    above and set APP_DATE. The start-up note shows every release since the
    player's last visit; Extras -> What's new shows the past month (the
    button appears once there is a history: 1.0 is the starting point). */
-const APP_DATE = '2026-12-18';
+const APP_DATE = '2026-12-19';
 const CHANGELOG_HISTORY = [
+  { v: '4.27', d: '2026-12-18',
+    en: ["Notices say what they are about", "Trade notice: what you get and give", "Inspiration: less waiting, all formats", "Android app 2.4"],
+    nl: ["Meldingen zeggen waar het over gaat", "Ruilmelding: wat je krijgt en geeft", "Inspiratie: minder wachten, alle formats", "Android-app 2.4"] },
   { v: '4.26', d: '2026-12-18',
     en: ["Admiral Inspiration loads much faster", "Admiral recommendations: faster, more"],
     nl: ["Admiral-inspiratie laadt veel sneller", "Admiral-aanbevelingen: sneller, meer"] },
@@ -14006,8 +14008,11 @@ function leaderNamesFor(q){
   const fmt = state.browseFormat || 'commander';
   const k = fmt === 'admiral' ? 'admiral' : fmt === 'paupercommander' ? 'pdh' : 'cmd';
   if(_bulkIdx && _bulkIdx.cards){
-    const hit = _leaderNames[k];
-    if(hit && hit.src === _bulkIdx) return hit.names;
+    // 4.28: only leaders that are legal in the chosen format -- decided on
+    // the phone from the card database, once, and kept (no Scryfall asks)
+    const sig = fmt === 'admiral' ? _admPoolSig() + '|' + ((_admFreshNames && _admFreshNames.at) || 0) : '';
+    const hit = _leaderNames[fmt];
+    if(hit && hit.src === _bulkIdx && hit.sig === sig) return hit.names;
     const set = new Set();
     _bulkIdx.cards.forEach(c=>{
       if(!c || !c.n || /^A-/.test(c.n)) return;
@@ -14015,10 +14020,18 @@ function leaderNamesFor(q){
       const ok = k === 'pdh' ? (/\bCreature\b/.test(tl) && c.r === 'uncommon')
         : k === 'admiral' ? (/\bLegendary\b/.test(tl) && c.pw != null)
         : ((/\bLegendary\b/.test(tl) && /\bCreature\b/.test(tl)) || CMDR_TEXT_RE.test(ot));
-      if(ok && isRealCard({ type_line: c.tl, layout: c.ly })) set.add(c.n);
+      if(!ok || !isRealCard({ type_line: c.tl, layout: c.ly })) return;
+      if(fmt === 'commander'){ if(c.lg && c.lg !== 'legal') return; }
+      else {
+        let v; try{ v = fmtLegalLocal(c.n, fmt, fmt === 'paupercommander' ? 'card' : 'leader'); }catch(e){ v = undefined; }
+        if(fmt === 'paupercommander' && v === false && c.lx){ const w = LX_WORD[c.lx[LX_FORMATS.indexOf('paupercommander')]]; if(w !== 'banned') v = undefined; }   // an uncommon leads PDH while not legal in its 99
+        if(v === undefined && fmt === 'admiral' && _admLooseNo(c.n)) v = false;
+        if(v === false) return;
+      }
+      set.add(c.n);
     });
-    _leaderNames[k] = { src: _bulkIdx, names: Array.from(set) };
-    return _leaderNames[k].names;
+    _leaderNames[fmt] = { src: _bulkIdx, sig, names: Array.from(set) };
+    return _leaderNames[fmt].names;
   }
   return allCardNamesFor(q);   // no card database yet: every name (the search itself still filters)
 }
@@ -40489,6 +40502,7 @@ function wireBrowsePage(){
     runLeaderSearch();
   });
   if(state.browseNameQ) runLeaderSearch();   // restore results after a re-render
+  { const _pre = ()=>{ try{ if(state.screen === 'browse') leaderNamesFor(''); }catch(e){} }; if(window.requestIdleCallback) requestIdleCallback(_pre, { timeout: 3000 }); else setTimeout(_pre, 1200); }   // 4.28: the legal leader list is ready before the first letter
   if(state.browseSel && state.browseSel.combo) ensureComboTagRanks(state.browseSel.combo);
   _csHandlers.bsFmt = v=>{
     sfDropQueuedFor('browse');
@@ -43320,7 +43334,7 @@ function placeRecoJump(){
   if(!row) return;
   const navH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--nav-h')) || 66;
   const fab = document.getElementById('recoCreate');
-  const base = navH + ((fab && !fab.hidden) ? 96 : 52) + (_safeBottomPx || 0);
+  const base = navH + ((fab && !fab.hidden) ? (isDesk() ? 96 : 122) : 52) + (_safeBottomPx || 0);   // 4.28: the count button sits higher on the phone
   const menus = ov.querySelector('#recoChipsSlot .reco-themes');
   let b = base;
   if(menus && menus.offsetHeight){ const top = menus.getBoundingClientRect().top; if(top > 0) b = Math.max(base, window.innerHeight - top + 8); }
