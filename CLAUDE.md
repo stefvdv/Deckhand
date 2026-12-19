@@ -1,8 +1,8 @@
 # Deckhand — werkafspraken voor Claude
 
-Deckhand is Stefs MTG-deckbuilder. Het is een PWA die vooral bestaat uit `index.html` (alle app-code in één bestand) en `sw.js` (de service worker), met daarnaast `version.json` en Netlify-functies.
+Deckhand is Stefs MTG-deckbuilder. Het is een PWA die vooral bestaat uit `index.html` (alle app-code in één bestand) en `sw.js` (de service worker), met daarnaast `version.json`, de servercode in `worker/` (Cloudflare Worker; die gebruikt ook `netlify/functions/judge.mjs` voor de AI-judge) en de Android-app in `deckhand-android.zip`.
 
-- **Live zetten:** elke push naar `main` gaat via Netlify meteen live (deckhandcompanion.netlify.app).
+- **Live zetten:** elke push naar `main` gaat via Cloudflare meteen live (deckhand.stefvandervelden.workers.dev). Het oude Netlify-adres stuurt door naar dit adres.
 - **Testen:** Stef test alleen op Android (Fairphone) en soms op een pc. Zijn screenshots en video's zijn de waarheid.
 - **Taal:** schrijf aan Stef in kort, gewoon Nederlands, zonder vakjargon. Stef is geen programmeur.
 
@@ -23,7 +23,8 @@ Zo gaat elke update:
    - wat er veranderd is, in gewone taal;
    - de bottom-up check (§5);
    - de changelog-bullets in EN en NL.
-   Geen uitleg over de pushregels en geen vraag om goedkeuring. Netlify zet het daarna binnen een paar minuten live.
+   Geen uitleg over de pushregels en geen vraag om goedkeuring. Cloudflare zet het daarna binnen een paar minuten live.
+5. Na de push draait op GitHub automatisch de controle (`check.yml`). Wacht tot die klaar is en meld in je bericht dat hij groen is. Is hij rood: repareren en opnieuw pushen.
 
 Dit doe je nooit:
 - force-pushen of de geschiedenis herschrijven;
@@ -127,6 +128,14 @@ Lukt dat ook niet, zeg het Stef dan eerlijk en vraag of hij toch wil pushen.
 - **Servercode en Android-app** (`worker/`, `deckhand-android.zip`): mogen aangepast worden, zie §1. Bij een nieuwe Android-app geldt de APK-volgorde uit §4.
 - **Scanner, bindervel (3x3):** draait op de basis van versie 4.28, de laatste die bij Stef werkte. Bouw voorzichtig verder vanaf daar. Gedraaide kaarten (split, fuse) worden met de hand toegevoegd; de app leest geen gedraaide beelden meer (vanaf Android-app 2.5).
 - **AI-judge:** Gemini en Groq zijn weg; alleen Claude.
+- **Pc-versie:** overal 6 kaarten per rij (op een smaller scherm minder, nooit kleinere kaarten). Tabbladen (Similar, Recommendations, Add a card enz.) openen van rechts. Rechtsklik op een lege plek = terug; rechtsklik sluit eerst wat open staat. Dubbelklik of de muis ingedrukt houden = lang indrukken.
+- **Live-lijsten** (elke lijst die meezoekt terwijl je typt): de prijs rechts naast elke naam; bij 2 of minder treffers de kaart zelf, met prijs; op de pc pijltjes, Enter en Escape.
+- **Uitleg in de app:** liever een i-knopje dan lange teksten. Houd teksten kort.
+- **Makerspaneel:** alles wat verborgen is of alleen voor Stef bedoeld, komt in het makerspaneel. Het paneel hoort bij Stefs profiel (ook op zijn gesynchroniseerde pc).
+- **Opslag:** de meeste gegevens in de grote opslag (IndexedDB); in de kleine opslag (localStorage) alleen wat echt nodig is.
+- **Scryfall zo weinig mogelijk:** eerst de kaartendatabase op het toestel. Wat niet verandert (tegelplaatjes, legaliteit van oude sets) één keer ophalen of hooguit één keer per week, en onthouden.
+- **Admiral:** een kaart is legaal als er ooit een printing in Standard of de voorganger (Type 2) zat, ook als de gebruikte printing een latere herdruk is. In Admiral bestaan geen Game Changers: toon daar nergens dat teken.
+- **Meldingen** (in de app en push): zeggen per soort waar ze over gaan, en een tik opent de juiste plek in de app.
 - **Testscripts** die je tijdens het werk maakt, staan alleen in een tijdelijke map en verdwijnen met de sessie. De vaste tests staan in `tests/core/` en in `deckhand-check.js`.
 
 ---
@@ -134,4 +143,4 @@ Lukt dat ook niet, zeg het Stef dan eerlijk en vraag of hij toch wil pushen.
 ## 8. Over deze werkwijze
 
 - De projectdocumenten in claude.ai (project "A&C MTG") zijn de uitgebreide achtergrond. Dit bestand vat de regels samen voor Claude Code-sessies.
-- Netlify zet ook dit bestand en `deckhand-check.js` online, omdat ze in de repo-root staan. Er staat niets geheims in.
+- Ook dit bestand en `deckhand-check.js` komen online, omdat ze in de repo-root staan. Er staat niets geheims in.
