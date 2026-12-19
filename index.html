@@ -11285,21 +11285,17 @@ lsBigReady();
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.29';
+const APP_VERSION = '4.30';
 const CHANGELOG_NOTES = {
   en: [
-    "Scanner: no double scans of one card",
-    "Scanner: rules text no longer a card",
-    "Binder page: rescan only the missing",
-    "Move menu: folders in the new style",
-    "AI judge: pick the format, Admiral too"
+    "Top commanders: price and deck count",
+    "Scanner: no false split cards",
+    "Scanner: labels go when you turn a page"
   ],
   nl: [
-    "Scanner: geen dubbele scans meer",
-    "Scanner: regeltekst is geen kaart meer",
-    "Bindervel: alleen ontbrekende erbij",
-    "Verplaatsmenu: mappen in nieuwe stijl",
-    "AI-judge: kies je format, ook Admiral"
+    "Top-commanders: prijs en aantal decks",
+    "Scanner: geen valse splitkaarten meer",
+    "Scanner: meldingen weg bij omslaan"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -11309,6 +11305,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-19';
 const CHANGELOG_HISTORY = [
+  { v: '4.29', d: '2026-12-19',
+    en: ["Scanner: no double scans of one card", "Scanner: rules text no longer a card", "Binder page: rescan only the missing", "Move menu: folders in the new style", "AI judge: pick the format, Admiral too"],
+    nl: ["Scanner: geen dubbele scans meer", "Scanner: regeltekst is geen kaart meer", "Bindervel: alleen ontbrekende erbij", "Verplaatsmenu: mappen in nieuwe stijl", "AI-judge: kies je format, ook Admiral"] },
   { v: '4.28', d: '2026-12-19',
     en: ["Inspiration search: only legal leaders", "Gold count button sits above the bar"],
     nl: ["Inspiratie-zoeken: alleen legale leiders", "Gouden telknop staat boven de balk"] },
@@ -19494,7 +19493,7 @@ function scanNameSpot(l, lines){
   for(const m of lines){
     if(m === l || String(m.t).trim().length < 2) continue;
     if(m.x1 < l.x0 - lh || m.x0 > l.x1 + lh) continue;
-    if(m.bot <= l.top + lh * 0.3 && l.top - m.bot < 2.5 * lh) return false;
+    if(m.bot <= l.top + lh * 0.3 && l.top - m.bot < 1.0 * lh) return false;   // 4.30: rules text has the line above close by
     if(m.top >= l.bot - lh * 0.3 && m.top - l.bot < 5 * lh) return false;
   }
   return true;
@@ -19614,13 +19613,29 @@ function scanReadCells(f, cells){
     L.push({ t, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys), cx: (xs[0] + xs[1] + xs[2] + xs[3]) / 4, cy: (ys[0] + ys[1] + ys[2] + ys[3]) / 4 });
   });
   if(f.r){   // turned a quarter: only split and fuse cards lie on their side
+    // 4.30: a lone word (Who, Never, Flesh, Return ...) is everyday rules
+    // text; a split card on its side shows two of its halves, close together
+    const hits = [];
+    L.forEach(l=>{ const key = scanSplitKey(l.t); if(key) hits.push({ key, h: scnNorm(l.t), l }); });
     const out = [];
-    L.forEach(l=>{ const key = scanNameOf(l.t); if(key && key.indexOf(' // ') > 0 && !out.some(o=>o.key === key && Math.hypot(o.x - l.cx, o.y - l.cy) < cw * 0.6)) out.push({ key, cn: null, toks: new Set(), rot: true, x: l.cx, y: l.cy, tx: l.cx, ty: l.cy }); });
+    hits.forEach(a=>{
+      const pair = hits.find(b=>b !== a && b.key === a.key && b.h !== a.h && Math.hypot(b.l.cx - a.l.cx, b.l.cy - a.l.cy) < Math.max(cw, ch) * 0.8);
+      if(!pair) return;
+      const x = (a.l.cx + pair.l.cx) / 2, y = (a.l.cy + pair.l.cy) / 2;
+      if(!out.some(o=>o.key === a.key && Math.hypot(o.x - x, o.y - y) < cw * 0.6)) out.push({ key: a.key, cn: null, toks: new Set(), rot: true, x, y, tx: x, ty: y });
+    });
     return out;
   }
   // 4.29: a name is a short line at a card's top with the picture below it
   // (no text there) -- words from the rules text or the type line are not
-  const spot = (l)=>!L.some(m=>m !== l && m.t.trim().length >= 3 && m.cx > l.x0 - 0.02 * cw && m.cx < l.x0 + 0.85 * cw && m.y0 > l.y1 + 0.05 * ch && m.y0 < l.y0 + 0.36 * ch);
+  const spot = (l)=>{ const lh = Math.max(3, l.y1 - l.y0);
+    return !L.some(m=>{
+      if(m === l || m.t.trim().length < 2) return false;
+      // below, within the card: the picture should be there, not text
+      if(m.t.trim().length >= 3 && m.cx > l.x0 - 0.02 * cw && m.cx < l.x0 + 0.85 * cw && m.y0 > l.y1 - 0.3 * lh && m.y0 - l.y1 < Math.min(0.28 * ch, 8 * lh)) return true;
+      // right above, on the same text column: a line of rules text
+      return m.x1 > l.x0 && m.x0 < l.x1 && m.y1 <= l.y0 + 0.3 * lh && l.y0 - m.y1 < 1.0 * lh;
+    }); };
   const flat = (l)=>(l.x1 - l.x0) >= (l.y1 - l.y0);
   const found = [];
   const take = (l, key, fz)=>{
@@ -19654,7 +19669,10 @@ function scanGridFrame(reads, now, turned){
   cnt.forEach((n, key)=>{ const c = sc.cand.get(key); if(c && now - c.last < 1600){ c.n++; c.last = now; } else sc.cand.set(key, { n: 1, last: now }); });
   if(!turned && sc.pg.add.size){
     const keys = Array.from(cnt.keys()), fresh = keys.filter(k=>!sc.pg.add.has(k) && sc.cand.get(k).n >= 2);
-    if(fresh.length >= 3 && !keys.some(k=>sc.pg.add.has(k))) sc.pg = { add: new Map(), items: new Map() };
+    if(fresh.length >= 3 && !keys.some(k=>sc.pg.add.has(k))){
+      sc.pg = { add: new Map(), items: new Map() };
+      cells.forEach((c, i)=>scanCellClear(i));   // 4.30: a new page: the old labels go
+    }
   }
   // the labels: each card read gets the pocket nearest to it
   const used = new Set();
@@ -19665,7 +19683,7 @@ function scanGridFrame(reads, now, turned){
   });
   reads.forEach(r=>{
     const key = r.key, c = sc.cand.get(key);
-    if(c.n < (r.rot ? 1 : 2)) return;
+    if(c.n < 2) return;   // 4.30: also a card on its side
     const have = sc.pg.add.get(key) || 0, want = cnt.get(key) || 0;
     let its = sc.pg.items.get(key) || [];
     if(want > have){
@@ -19695,8 +19713,10 @@ function scanGridFrame(reads, now, turned){
   cells.forEach((c, i)=>{
     if(!c.it) return;
     const el = scanToastEl(i); if(!el) return;
-    // a label from an earlier page stays, faded, until a new card takes its pocket
-    if((c.key && !sc.pg.add.has(c.key)) || now - c.seen > 1200) el.classList.add('dim');
+    // 4.30: a label fades when its card is not seen, and goes after a while
+    // (the page was turned) -- or at once when it belonged to an earlier page
+    if((c.key && !sc.pg.add.has(c.key)) || now - c.seen > 3000){ scanCellClear(i); return; }
+    if(now - c.seen > 1200) el.classList.add('dim');
   });
 }
 /* One card: a frame read turned a quarter only brings a name, and only a
@@ -19704,12 +19724,28 @@ function scanGridFrame(reads, now, turned){
 function scanReadTurned(f){
   const box = _sc && _sc.box; let vx = 500, vy = 500;
   if(box && f.fw && f.fh){ const k = Math.max(box.w / f.fw, box.h / f.fh); vx = Math.min(500, box.w / k / f.fw * 500); vy = Math.min(500, box.h / k / f.fh * 500); }
+  const seen = new Map();   // 4.30: key -> the halves read; a lone word is rules text
   for(const l of (f.L || [])){
     const c = l[1] || [0, 0, 0, 0, 0, 0, 0, 0], cx = (c[0] + c[2] + c[4] + c[6]) / 4, cy = (c[1] + c[3] + c[5] + c[7]) / 4;
     if(Math.abs(cx - 500) > vx || Math.abs(cy - 500) > vy) continue;
-    const key = scanNameOf(String(l[0] || '')); if(key) return { key, cn: null, toks: new Set(), rot: true };
+    const t = String(l[0] || ''), key = scanSplitKey(t); if(!key) continue;
+    const hs = seen.get(key) || new Set(); hs.add(scnNorm(t)); seen.set(key, hs);
+    if(hs.size >= 2) return { key, cn: null, toks: new Set(), rot: true };
   }
   return null;
+}
+/* 4.30: a half's name -> its split card ("Turn" is also found as a name of its own) */
+function scanSplitKey(t){
+  const k = scanNameOf(t); if(!k) return null;
+  if(k.indexOf(' // ') > 0) return k;
+  const c = _bulkIdx && _bulkIdx.byName && _bulkIdx.byName.get(k);
+  const n = c && String(c.n || '');
+  return n.indexOf(' // ') > 0 ? n.toLowerCase() : null;
+}
+function scanCellClear(i){
+  const c = _sc && _sc.cells && _sc.cells[i]; if(!c) return;
+  c.it = null; c.key = null;
+  const el = scanToastEl(i); if(el){ el.classList.remove('show', 'dim', 'hit'); el.innerHTML = ''; }
 }
 function scanToastEl(i){ const sc = _sc; return document.getElementById(sc.cells.length === 1 ? 'scToast' : 'scToast' + i); }
 function scanCellStep(i, r, now, turned){
@@ -40386,10 +40422,21 @@ async function _inspFeedNew(f, q, opts){
   cards.sort((a, b)=>{ const ca = cnt.get(a.name) || 0, cb = cnt.get(b.name) || 0; return (ca || cb) ? (cb - ca) : (pos.get(a.name) - pos.get(b.name)); });
   return cards;
 }
+/* 4.30: how many decks play each top commander (EDHREC's own count), for
+   the line under the tiles */
+const _inspFeedDecks = new Map();
 async function _inspFeedWinNames(win){
   if(win === 'new'){ try{ const cs = await _inspFeedNew('commander', 'is:commander', { format: 'commander' }); return cs.length ? cs.map(c=>c.name).slice(0, 60) : null; }catch(e){ return null; } }
   try{
     const page = await edhrecFetchJson(`/pages/commanders/${win}.json`);
+    try{
+      ((((page || {}).container || {}).json_dict || {}).cardlists || []).forEach(L=>(L.cardviews || []).forEach(cv=>{
+        if(!cv || !cv.name || typeof cv.num_decks !== 'number') return;
+        const m = { n: cv.num_decks, pot: typeof cv.potential_decks === 'number' ? cv.potential_decks : 0, k: 'leader' };
+        _inspFeedDecks.set(win + '|' + cv.name, m);
+        const cut = cv.name.indexOf(' // '); if(cut > 0) _inspFeedDecks.set(win + '|' + cv.name.slice(0, cut), m);
+      }));
+    }catch(e){}
     const secs = edhrecSectionsFrom(page);
     const names = (secs[0] && secs[0].names || []).slice(0, 60);
     return names.length ? names : null;
@@ -40399,6 +40446,9 @@ async function _inspFeedFetch(f, win, bg){
   const q = f === 'paupercommander' ? 't:creature r:uncommon' : f === 'admiral' ? 't:legendary t:creature' : f === 'duel' ? 'is:duelcommander' : 'is:commander';
   const opts = { format: f === 'paupercommander' ? 'any' : f, bg: !!bg };
   if(win === 'new' && f !== 'admiral'){
+    // 4.30: the newest commanders have no period list of their own; their
+    // deck counts come from this month's list
+    try{ if(![..._inspFeedDecks.keys()].some(k=>k.startsWith('month|'))) await _inspFeedWinNames('month'); }catch(e){}
     const cards = await _inspFeedNew(f, q, opts);
     return cards.length >= 4 ? { cards: cards.slice(0, 8), win } : null;
   }
@@ -40533,7 +40583,10 @@ async function _loadInspFeed(){
       maybePairThenReco(c);
     });
   }
-  const tile = (c, f, key, i)=>`<button type="button" class="sr-tile if-tile" data-iffmtc="${f}" data-ifkey="${key}" data-ifi="${i}" title="${escapeHtml(c.name)}"><img class="${wbClass(c)}" src="${cardImageMed(c)}" alt="${escapeHtml(c.name)}" loading="lazy">${cardBadgesHtml(c)}</button>`;
+  // 4.30: price and EDHREC's deck count under each tile, like everywhere else
+  const decksOf = (c, w)=>{ const cut = c.name.indexOf(' // '); const one = (x)=>_inspFeedDecks.get(x + '|' + c.name) || (cut > 0 ? _inspFeedDecks.get(x + '|' + c.name.slice(0, cut)) : null); return one(w) || (w === 'new' || w === 'popular' || w === 'all' ? one('month') || one('year') || one('cmd') : null); };
+  const tile = (c, f, key, i, w)=>{ const m = decksOf(c, w); const chip = m ? inclChipHtml(m).replace(/^<button type="button" /, '<span ').replace(/<\/button>$/, '</span>') : '';
+    return `<button type="button" class="sr-tile if-tile" data-iffmtc="${f}" data-ifkey="${key}" data-ifi="${i}" title="${escapeHtml(c.name)}"><img class="${wbClass(c)}" src="${cardImageMed(c)}" alt="${escapeHtml(c.name)}" loading="lazy">${cardBadgesHtml(c)}<span class="st-body"><span class="st-meta-row"><span class="st-price st-price-lg" data-pricecard="${encodeURIComponent(c.name)}">\u2026</span>${chip}</span></span></button>`; };
   const key = bf + '|' + win;
   let out = _inspFeed.data[key];
   if(!out){
@@ -40578,12 +40631,31 @@ async function _loadInspFeed(){
   }
   const _NL = appLang() === 'nl';
   grid.innerHTML = _got
-    ? out.cards.map((c,i)=>tile(c, bf, key, i)).join('')
+    ? out.cards.map((c,i)=>tile(c, bf, key, i, out.win)).join('')
     : `<div class="empty-note" data-ifretry="1" style="flex:1 1 100%;cursor:pointer;">${_retrying
         ? (_NL ? 'Scryfall antwoordt even niet \u2014 ik probeer het zo opnieuw. Tik om het nu te proberen.'
                : 'No answer from Scryfall just now \u2014 trying again shortly. Tap to retry now.')
         : (_NL ? 'Het lukt niet om deze op te halen. Tik om opnieuw te proberen.'
                : 'Could not load these. Tap to retry.')}</div>`;
+  if(_got){
+    try{ loadTilePrices(out.cards); }catch(e){}
+    // 4.30: a commander too new for the period lists: its own EDHREC page
+    // (kept a week) says how many decks play it
+    const miss = out.cards.filter(c=>!decksOf(c, out.win)).slice(0, 8);
+    if(miss.length) (async ()=>{
+      for(const c of miss){
+        let pg = null; try{ pg = await edhrecFetchJson('/pages/commanders/' + edhrecSlug(c.name) + '.json'); }catch(e){ pg = null; }
+        const n = pg && pg.container && pg.container.json_dict && pg.container.json_dict.card && pg.container.json_dict.card.num_decks;
+        if(typeof n !== 'number') continue;
+        _inspFeedDecks.set('cmd|' + c.name, { n, pot: 0, k: 'leader' });
+        if(!grid.isConnected) return;
+        grid.querySelectorAll('.if-tile').forEach(t=>{
+          const cc = out.cards[+t.dataset.ifi]; if(!cc || cc.name !== c.name || t.querySelector('.st-incl')) return;
+          const row = t.querySelector('.st-meta-row'); if(row) row.insertAdjacentHTML('beforeend', inclChipHtml({ n, k: 'leader' }).replace(/^<button type="button" /, '<span ').replace(/<\/button>$/, '</span>'));
+        });
+      }
+    })();
+  }
   const lab = box.querySelector('[data-iflab]');
   if(lab && out) lab.textContent = INSP_FEED_LABELS[bf] || bf;
   { const wb = box.querySelector('#ifWinBtn'); if(wb && out){ wb.innerHTML = `${trS(INSP_WIN_LABELS[out.win] || INSP_WIN_LABELS[win] || '')} <span class="cs-car">\u25B4</span>`; } }
