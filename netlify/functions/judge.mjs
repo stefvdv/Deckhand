@@ -19,6 +19,8 @@
    the instructions. */
 import crypto from 'node:crypto';
 
+const FMTS = ['commander', 'admiral', 'paupercommander', 'predh', 'duel', 'standard', 'pauper', 'modern', 'legacy'];
+const MAX_FMT_CHARS = 9000;
 const MAX_Q = 500, MAX_CARDS = 5, MAX_RULES = 40, MAX_RULE_CHARS = 18000, MAX_CARD_CHARS = 2500;
 
 // CLAUDE_MODEL overrides the model, CLAUDE_EFFORT the depth.
@@ -58,7 +60,8 @@ export function systemPrompt(lang){
   const nl = lang === 'nl';
   return [
     'You are a certified Magic: The Gathering rules judge answering a player at the table.',
-    'Use ONLY the Comprehensive Rules excerpts and card texts/rulings given in the user message. Do not rely on memory of other rules or cards.',
+    'Use ONLY the Comprehensive Rules excerpts, format rules and card texts/rulings given in the user message. Do not rely on memory of other rules or cards.',
+    'The question is about the format named under FORMAT. Its FORMAT RULES are the official rules of that format: where they differ from the Comprehensive Rules (starting life, deck building, a leader in the command zone, damage limits, special zones such as a shared Landing Zone), the FORMAT RULES win. Never answer with the rules of a different format.',
     'Card texts are the official Oracle text. Official rulings for a card outrank your own reading.',
     'Read every card text word for word. Words such as card, token, permanent, spell, creature and player have exact rules meanings (for example 108.2: a token is not a card). A trigger only happens when the event matches its wording exactly.',
     'Work it out in order: 1) what each card text says exactly, 2) what event happens in the question, 3) whether that event matches the wording, 4) the result.',
@@ -92,7 +95,11 @@ export function clean(body){
     room -= t.length;
     rules.push({ n, t });
   }
-  return { q, lang, cards, rules };
+  // 4.29: the format the player asks about, with that format's own rules
+  const fmt = FMTS.includes(body && body.fmt) ? body.fmt : 'commander';
+  const fmtName = String(body && body.fmtName || fmt).slice(0, 40);
+  const fmtRules = String(body && body.fmtRules || '').slice(0, MAX_FMT_CHARS);
+  return { q, lang, cards, rules, fmt, fmtName, fmtRules };
 }
 
 export function userMessage(c){
@@ -103,6 +110,8 @@ export function userMessage(c){
   }).join('\n\n');
   if(cardTxt.length > MAX_CARD_CHARS * MAX_CARDS) cardTxt = cardTxt.slice(0, MAX_CARD_CHARS * MAX_CARDS);
   return [
+    'FORMAT:', c.fmtName || c.fmt || 'Commander', '',
+    'FORMAT RULES:', c.fmtRules || '(none given)', '',
     'QUESTION:', c.q, '',
     'CARDS:', cardTxt || '(none tagged)', '',
     'COMPREHENSIVE RULES EXCERPTS:', c.rules.map(r=>r.n + ' ' + r.t).join('\n')
@@ -151,7 +160,7 @@ export async function handle(body, deps){
   const c = clean(body);
   if(c.q.length < 4) return { status: 400, json: { ok: false, error: 'empty' } };
   const dev = sha(String(body && body.device || '') + '|' + (deps.ip || '')).slice(0, 24);
-  const cacheKey = sha(JSON.stringify(['v2', c.lang, c.q.toLowerCase().replace(/\s+/g, ' '), c.cards.map(k=>k.name.toLowerCase()).sort()]));
+  const cacheKey = sha(JSON.stringify(['v3', c.fmt, sha(c.fmtRules || '').slice(0, 12), c.lang, c.q.toLowerCase().replace(/\s+/g, ' '), c.cards.map(k=>k.name.toLowerCase()).sort()]));
   const cache = deps.store ? deps.store('judge-cache') : null;
   const count = deps.store ? deps.store('judge-count') : null;
   // 1. asked before: free and instant
