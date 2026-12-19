@@ -1017,6 +1017,9 @@ html.scan-on body > *:not(#scanScreen):not(#toast):not(.deckpick-scrim):not(#til
 #scanScreen .sc-btn.on{background:var(--brass);color:var(--ink-2);}
 #scanScreen .sc-msg{position:absolute;left:14%;right:14%;top:50%;transform:translateY(-50%);text-align:center;color:var(--parchment);font-size:14px;line-height:1.4;}
 #scanScreen .sc-msg:empty{display:none;}
+/* 4.35: a word of help on a binder page, at the foot of the camera view */
+#scanScreen .sc-hint{position:absolute;left:8%;right:8%;bottom:10px;text-align:center;color:var(--parchment);background:color-mix(in srgb, var(--ink-2) 85%, transparent);border:1px solid color-mix(in srgb, var(--brass) 45%, transparent);border-radius:10px;padding:6px 10px;font-size:12.5px;line-height:1.35;pointer-events:none;z-index:3;}
+#scanScreen .sc-hint:empty, #scanScreen:not(.sc-g) .sc-hint{display:none;}
 #scanScreen .sc-toast{position:absolute;transform:translate(-50%, -50%) scale(.92);box-sizing:border-box;padding:7px 12px;border-radius:12px;background:color-mix(in srgb, var(--ink-2) 90%, transparent);border:1px solid color-mix(in srgb, var(--brass) 60%, transparent);color:var(--parchment);font-size:13.5px;line-height:1.3;text-align:center;opacity:0;transition:opacity .2s, transform .2s, border-color .2s;pointer-events:none;z-index:2;}
 #scanScreen .sc-toast b{color:var(--brass);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 #scanScreen .sc-toast span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
@@ -11337,31 +11340,21 @@ lsBigReady();
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.34';
+const APP_VERSION = '4.35';
 const CHANGELOG_NOTES = {
   en: [
-    "New deck: pick the format first",
-    "PC: double click = long press",
-    "PC: 6 cards per row everywhere",
-    "Live lists: price next to each name",
-    "Live lists: 2 or fewer as cards",
-    "Comments @ list: arrows and Enter",
-    "Scanner: rules text is no card",
-    "Scanner: old labels go on a new page",
-    "Scanner: misses fewer cards",
-    "Android app 2.5: faster scanning"
+    "Add to deck: new deck asks the format",
+    "Scanner: binder page reads all 9 again",
+    "Scanner: page may sit off the grid",
+    "Scanner: tilted page also works",
+    "Scanner: tip when it sees no card"
   ],
   nl: [
-    "Nieuw deck: eerst het format kiezen",
-    "Pc: dubbelklik = lang indrukken",
-    "Pc: overal 6 kaarten per rij",
-    "Live-lijsten: prijs naast elke naam",
-    "Live-lijsten: 2 of minder als kaart",
-    "Reactie-@-lijst: pijltjes en Enter",
-    "Scanner: regeltekst is geen kaart",
-    "Scanner: oude meldingen weg bij omslaan",
-    "Scanner: mist minder kaarten",
-    "Android-app 2.5: sneller scannen"
+    "Aan deck toevoegen: nieuw vraagt format",
+    "Scanner: bindervel leest weer alle 9",
+    "Scanner: vel mag naast het raster",
+    "Scanner: scheef vel werkt ook",
+    "Scanner: tip als hij niets ziet"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -11371,6 +11364,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-19';
 const CHANGELOG_HISTORY = [
+  { v: '4.34', d: '2026-12-19',
+    en: ["New deck: pick the format first", "PC: double click = long press", "PC: 6 cards per row everywhere", "Live lists: price next to each name", "Live lists: 2 or fewer as cards", "Comments @ list: arrows and Enter", "Scanner: rules text is no card", "Scanner: old labels go on a new page", "Scanner: misses fewer cards", "Android app 2.5: faster scanning"],
+    nl: ["Nieuw deck: eerst het format kiezen", "Pc: dubbelklik = lang indrukken", "Pc: overal 6 kaarten per rij", "Live-lijsten: prijs naast elke naam", "Live-lijsten: 2 of minder als kaart", "Reactie-@-lijst: pijltjes en Enter", "Scanner: regeltekst is geen kaart", "Scanner: oude meldingen weg bij omslaan", "Scanner: mist minder kaarten", "Android-app 2.5: sneller scannen"] },
   { v: '4.33', d: '2026-12-19',
     en: ["Scanner: binder page back as in 4.28", "Scanner: turned cards added by hand", "PC: cards in tabs at normal size", "PC: filter open, no cards behind tab"],
     nl: ["Scanner: bindervel weer als in 4.28", "Scanner: gedraaide kaarten met de hand", "Pc: kaarten in tabbladen normaal groot", "Pc: filter open, geen kaart achter tab"] },
@@ -19697,6 +19693,11 @@ function scanLayout(){
   for(let r = 0; r < n; r++) for(let c = 0; c < n; c++) cells.push({ x: rect.x + c * rect.w / n, y: rect.y + r * rect.h / n, w: rect.w / n, h: rect.h / n, lock: null, cand: null, seen: 0, it: null });
   sc.cells = cells;
   const box = document.getElementById('scCts');
+  // 4.35: on a binder page each card gets its own label where it is (made
+  // as it is read); a new size keeps the cards that are being followed
+  const hint = document.getElementById('scHint'); if(hint && !sc.grid) hint.textContent = '';
+  if(sc.grid){ if(box) box.querySelector('#scToast')?.remove(); return; }
+  (sc.tracks || []).forEach(scanPageToastOff); sc.tracks = [];
   if(box) box.innerHTML = cells.map((c, i)=>`<div class="sc-toast" id="${n === 1 ? 'scToast' : 'scToast' + i}" style="left:${(c.x + c.w / 2).toFixed(1)}px;top:${(c.y + c.h * (n === 1 ? 0.7 : 0.68)).toFixed(1)}px;max-width:${(c.w * (n === 1 ? 0.86 : 0.94)).toFixed(1)}px;"></div>`).join('');
 }
 function scanCellToast(i, it, hit){
@@ -19729,131 +19730,209 @@ function scanAdd(pk, i){
    press): the last few frames, their lines and what became a card */
 const _scanDbg = { frames: 0, turned: 0, errs: [], last: [] };
 function scanDbgErr(e){ try{ _scanDbg.errs.push(String(e && e.message || e).slice(0, 80)); if(_scanDbg.errs.length > 5) _scanDbg.errs.shift(); }catch(x){} }
-function scanDbgFrame(f, L, dbg, keys){
-  try{
-    _scanDbg.frames++;
-    const now = new Date(), hh = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0') + ':' + String(now.getSeconds()).padStart(2, '0');
-    const top = L.slice().sort((a, b)=>a.y0 - b.y0 || a.x0 - b.x0).slice(0, 14).map(l=>'"' + l.t.slice(0, 28) + '"@' + Math.round(l.x0) + ',' + Math.round(l.y0) + ' h' + Math.round(l.y1 - l.y0));
-    _scanDbg.last.push(hh + ' ' + f.fw + 'x' + f.fh + ' lines ' + dbg.lines + ' exact ' + dbg.exact + ' fuzzy ' + dbg.fuzzy + ' spot-weg ' + dbg.spot + ' -> [' + keys.join(', ') + ']\n    ' + top.join(' · '));
-    if(_scanDbg.last.length > 4) _scanDbg.last.shift();
-  }catch(e){}
-}
 function scanDbgText(){
   if(!_scanDbg.frames && !_scanDbg.turned) return '';
   const sc = _sc;
-  return '--- scanner 3x3 ---\nbeelden: ' + _scanDbg.frames + ' recht, ' + _scanDbg.turned + ' gedraaid · tussen beelden ~' + Math.round((sc && sc._dt) || 0) + 'ms · vak ' + (sc && sc.cells ? Math.round(sc.cells[0].w) + 'x' + Math.round(sc.cells[0].h) : '?') + ' · lijst ' + scanListGet().length
+  return '--- scanner 3x3 (4.35, vrij op het vel) ---\nbeelden: ' + _scanDbg.frames + ' · kaarten gevolgd ' + (sc && sc.tracks ? sc.tracks.filter(t=>t.k).length : 0) + ' · lijst ' + scanListGet().length
     + (_scanDbg.errs.length ? '\nfouten: ' + _scanDbg.errs.join(' | ') : '') + '\n' + _scanDbg.last.join('\n');
 }
-/* 4.33: the binder page reads as it did in 4.28 (the version that worked) */
-function scanReadCells(f, cells){
-  const box = _sc && _sc.box; if(!box || !f.fw || !f.fh) return cells.map(()=>null);
-  const k = Math.max(box.w / f.fw, box.h / f.fh), cw = cells[0].w, ch = cells[0].h;
-  const P = (x, y)=>[box.w / 2 + (x - 500) / 1000 * f.fw * k, box.h / 2 + (y - 500) / 1000 * f.fh * k];
+/* 4.35: a binder page without pockets. Card names are found anywhere in the
+   camera picture, and each card is followed by where its name is. The page
+   may sit anywhere in view, nearer or farther, a little off the grid: the
+   grid is only there to aim with. Every distance goes by the height of the
+   name itself, so the size of the page in the picture does not matter.
+   A card name is the top line of its card: no text right above it (the card
+   above is a few name-heights away) and the art right below it. A word from
+   the rules text ("Flash") or a piece of the type line ("Shapeshifter") has
+   text right above or below it. */
+/* rules words that are one letter away from a card name ("Flying" ~ Fling):
+   never taken as a slip of a name */
+const SCAN_KEYWORDS = new Set(['flying', 'trample', 'haste', 'vigilance', 'reach', 'deathtouch', 'lifelink', 'menace', 'defender', 'hexproof', 'indestructible', 'first strike', 'double strike', 'flash', 'ward', 'prowess', 'equip', 'enchant', 'scry', 'fight', 'flanking', 'shroud', 'intimidate', 'convoke', 'cycling', 'kicker', 'flashback', 'landfall', 'protection', 'regenerate', 'sacrifice', 'counter', 'destroy', 'exile', 'draw', 'discard', 'return', 'target', 'until end of turn', 'enchant creature']);
+const SCAN_TYPEISH = /\b(creature|instant|sorcery|artifact|enchantment|land|planeswalker|legendary|battle|kindred|tribal|token|basic|snow)\b|\u2014|\u2013/i;
+function scanPageRead(f){
+  const sc = _sc, box = sc && sc.box; if(!box || !f.fw || !f.fh) return null;
+  const ix = scanIndex(); if(!ix) return null;
+  const k = Math.max(box.w / f.fw, box.h / f.fh), hw = box.w / k / 2, hh = box.h / k / 2;
   const L = [];
   (f.L || []).forEach(l=>{
     const t = String(l[0] || ''); if(!t.trim()) return;
-    const c = l[1] || [0, 0, 0, 0, 0, 0, 0, 0], p = [0, 1, 2, 3].map(i=>P(c[2 * i], c[2 * i + 1]));
-    const xs = p.map(q=>q[0]), ys = p.map(q=>q[1]);
-    L.push({ t, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys), cx: (xs[0] + xs[1] + xs[2] + xs[3]) / 4, cy: (ys[0] + ys[1] + ys[2] + ys[3]) / 4 });
+    const c = l[1] || [0, 0, 0, 0, 0, 0, 0, 0];
+    const p = [0, 1, 2, 3].map(i=>[c[2 * i] / 1000 * f.fw, c[2 * i + 1] / 1000 * f.fh]);
+    const xs = p.map(q=>q[0]), ys = p.map(q=>q[1]), d = (a, b)=>Math.hypot(a[0] - b[0], a[1] - b[1]);
+    const o = { t, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys), cx: (xs[0] + xs[1] + xs[2] + xs[3]) / 4, cy: (ys[0] + ys[1] + ys[2] + ys[3]) / 4,
+      lh: (d(p[0], p[3]) + d(p[1], p[2])) / 2, lw: (d(p[0], p[1]) + d(p[3], p[2])) / 2, nx: p[0][0], ny: p[0][1], p };
+    if(Math.abs(o.cx - f.fw / 2) > hw || Math.abs(o.cy - f.fh / 2) > hh) return;   // outside what the screen shows
+    L.push(o);
   });
-  const cellAt = (x, y)=>cells.findIndex(q=>x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h);
-  const mid = (l)=>f.r ? [l.cx, l.cy] : [l.x0 + 0.44 * cw, l.y0 + 0.455 * ch];
-  const best = cells.map(()=>null);
-  /* 4.34: rules text is not a name. A keyword line ("Flash (You may cast
-     ...") sits right under the type line, or carries reminder text; a piece
-     of the type line ("Shapeshifter") has the type words on its left. A real
-     name is the top of its card: nothing like that around it. */
-  const TYPEISH = /\b(creature|instant|sorcery|artifact|enchantment|land|planeswalker|legendary|battle|kindred|tribal|token|basic|snow)\b|\u2014|\u2013/i;
-  const ovx = (a, b)=>Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 0.2 * Math.min(a.x1 - a.x0, b.x1 - b.x0);
-  const ovy = (a, b)=>Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 0.5 * Math.min(a.y1 - a.y0, b.y1 - b.y0);
-  const nameish = (l, key)=>{
-    if(f.r) return true;
-    const lw = scnNorm(l.t).split(' ').filter(Boolean).length, kw = String(key).split(/\s+/).length;
-    if(lw > kw && /^[^(]{1,40}\(/.test(l.t)) return false;          // "Flash (You may cast ..."
-    if(lw > kw && scnNorm(String(l.t).split(',')[0]) === scnNorm(key)) return false;   // "Flash, flying"
-    if(TYPEISH.test(l.t) && lw > kw) return false;
-    return !L.some(m=>m !== l && (
-      (ovx(m, l) && m.y1 <= l.y0 + 0.02 * ch && l.y0 - m.y1 < 0.07 * ch) ||   // text right above: the inside of a card
-      (ovy(m, l) && m.x1 <= l.x0 + 0.05 * cw && l.x0 - m.x1 < 0.5 * cw && TYPEISH.test(m.t))));
+  const dbg = { lines: L.length, names: 0, above: 0, below: 0, text: 0 };
+  // the other lines seen from a line itself: along it (u) and across it (v),
+  // so a page held a little turned measures the same as a straight one
+  const along = (l)=>{
+    const ax = l.p[1][0] - l.p[0][0], ay = l.p[1][1] - l.p[0][1], n = Math.hypot(ax, ay) || 1, ux = ax / n, uy = ay / n;
+    return L.filter(m=>m !== l).map(m=>{ const us = m.p.map(q=>(q[0] - l.p[0][0]) * ux + (q[1] - l.p[0][1]) * uy), vs = m.p.map(q=>-(q[0] - l.p[0][0]) * uy + (q[1] - l.p[0][1]) * ux);
+      return { m, u0: Math.min(...us), u1: Math.max(...us), v0: Math.min(...vs), v1: Math.max(...vs) }; });
   };
-  const take = (l, key)=>{ const [mx, my] = mid(l), i = cellAt(mx, my); if(i < 0) return; if(!best[i] || l.y0 < best[i].l.y0) best[i] = { l, key }; };
-  L.forEach(l=>{ if(!f.r && (l.x1 - l.x0) < (l.y1 - l.y0)) return; const key = scanNameOf(l.t); if(key && nameish(l, key)) take(l, key); });
-  // a name read with a slip: only for pockets still empty, short lines only
-  if(!f.r) L.forEach(l=>{ if((l.x1 - l.x0) < (l.y1 - l.y0) || l.t.split(/\s+/).length > 5) return; const [mx, my] = mid(l), i = cellAt(mx, my); if(i < 0 || (best[i] && !best[i].fz)) return; if(best[i] && best[i].l.y0 <= l.y0) return; const key = scanFuzzy(l.t); if(key && nameish(l, key)) best[i] = { l, key, fz: true }; });
-  return best.map(b=>{
-    if(!b) return null;
-    if(f.r) return { key: b.key, cn: null, toks: new Set(), rot: true };
-    const n = b.l, foot = L.filter(l=>l !== n && l.cy > n.y0 + 0.72 * ch && l.cy < n.y0 + 1.06 * ch && l.cx > n.x0 - 0.12 * cw && l.cx < n.x0 + 0.98 * cw).sort((a, c)=>a.y0 - c.y0).map(l=>l.t).join('\n');
-    return scanFoot(b.key, foot);
+  // the name, and the words read after it (a mana cost, or more rules text)
+  const nameOf = (t)=>{
+    const w = scnNorm(t).split(' ').filter(Boolean);
+    for(let cut = 0; cut <= Math.min(3, w.length - 1); cut++){ const x = w.slice(0, w.length - cut).join(' '); if(x.length >= 3 && ix.ex.has(x)) return { key: ix.ex.get(x), rest: w.slice(w.length - cut) }; }
+    if(w.length <= 5 && !SCAN_KEYWORDS.has(w.join(' '))){ const key = scanFuzzy(t); if(key) return { key, rest: [], fz: true }; }
+    return null;
+  };
+  const isName = (l, hit)=>{
+    if(l.lw < l.lh * 1.2) return false;   // on its side, or a lone letter
+    const lh = Math.max(3, l.lh);
+    if(hit.rest.length && (/\(\s*[a-z]{2,}\s+[a-z]{2,}/i.test(l.t)                       // "Flash (You may cast ..."
+      || scnNorm(String(l.t).split(',')[0]) === scnNorm(hit.key)                          // "Flash, flying"
+      || SCAN_TYPEISH.test(hit.rest.join(' ')))){ dbg.text++; return false; }
+    const A = along(l), W = l.lw;
+    const ovu = (o)=>Math.min(o.u1, W) - Math.max(o.u0, 0) > 0.2 * Math.min(o.u1 - o.u0, W);
+    const ovv = (o)=>Math.min(o.v1, lh) - Math.max(o.v0, 0) > 0.4 * Math.min(o.v1 - o.v0, lh);
+    // above a name: the card's edge, then the foot of the card above, some
+    // three name-heights away. Above rules text: more text, closer by.
+    if(A.some(o=>ovu(o) && o.v1 <= 0.3 * lh && -o.v1 < 1.8 * lh)){ dbg.above++; return false; }
+    // below a name: the art
+    if(A.some(o=>ovu(o) && o.v0 >= 0.7 * lh && o.v0 - lh < 1.5 * lh)){ dbg.below++; return false; }
+    // a piece of the type line has the type words on its left
+    if(A.some(o=>ovv(o) && o.u1 <= 0.5 * lh && -o.u1 < 4 * lh && SCAN_TYPEISH.test(o.m.t))){ dbg.text++; return false; }
+    return true;
+  };
+  let dets = [];
+  L.forEach(l=>{
+    const hit = nameOf(l.t); if(!hit) return;
+    dbg.names++;
+    if(isName(l, hit)) dets.push({ key: hit.key, l, fz: !!hit.fz, x: l.nx, y: l.ny });
   });
+  // one card, one name: of two reads of the same name close together, the top one
+  dets = dets.filter(a=>!dets.some(b=>b !== a && b.key === a.key && Math.abs(b.x - a.x) < 3 * a.l.lh && Math.abs(b.y - a.y) < 6 * a.l.lh && (b.y < a.y || (b.y === a.y && dets.indexOf(b) < dets.indexOf(a)))));
+  // the size of a card in the picture: from the distance between names, else
+  // from the height of the names (a name is about 1/24 of its card)
+  const lhs = dets.map(o=>o.l.lh).sort((a, b)=>a - b), lhM = lhs.length ? lhs[lhs.length >> 1] : 0;
+  const pit = [];
+  dets.forEach(a=>dets.forEach(b=>{
+    if(a === b) return; const dx = b.x - a.x, dy = b.y - a.y;
+    if(Math.abs(dy) < 1.5 * lhM && dx > 8 * lhM && dx < 30 * lhM) pit.push(dx * 88 / 63);
+    if(Math.abs(dx) < 3 * lhM && dy > 12 * lhM && dy < 40 * lhM) pit.push(dy);
+  }));
+  let ch = 0;
+  if(pit.length){ pit.sort((a, b)=>a - b); ch = pit[pit.length >> 1] * 0.97; sc._pch = sc._pch ? sc._pch * 0.7 + ch * 0.3 : ch; ch = sc._pch; }
+  else if(sc._pch && lhM && sc._pch > 14 * lhM && sc._pch < 40 * lhM) ch = sc._pch;
+  else if(lhM) ch = 24 * lhM;
+  else ch = sc._pch || (sc.cells && sc.cells[0] ? sc.cells[0].h / k : f.fh / 3);
+  const cw = ch * 63 / 88;
+  dets.forEach(o=>{
+    const n = o.l;
+    const foot = L.filter(m=>m !== n && m.cy > n.y0 + 0.72 * ch && m.cy < n.y0 + 1.06 * ch && m.cx > n.x0 - 0.12 * cw && m.cx < n.x0 + 0.98 * cw).sort((a, c)=>a.y0 - c.y0).map(m=>m.t).join('\n');
+    const r = scanFoot(o.key, foot); o.cn = r.cn; o.toks = r.toks;
+  });
+  return { dets, L, k, ch, cw, fw: f.fw, fh: f.fh, dbg };
 }
-function scanGridStep(i, r, now, turned){
-  const sc = _sc, cell = sc.cells[i];
-  if(!r){
-    if(turned) return;   // a frame read on its side says nothing about cards that are upright
-    // one card: gone for a moment = free for the next copy. A binder pocket
-    // keeps its card until another card shows there (a hand over the page
-    // or a shaky moment never counts a card twice)
-    if(!sc.grid && cell.lock && now - cell.lock.t > 900) cell.lock = null;
-    // 4.34: on a binder page a name that is read every other frame still
-    // counts -- the candidate waits a moment instead of starting over
-    if(!sc.grid || !cell.cand || now - cell.cand.t > 2500) cell.cand = null;
-    if(cell.it && now - cell.seen > 1200){ const el = scanToastEl(i); el && el.classList.add('dim'); }
-    return;
-  }
-  cell.seen = now;
-  if(cell.lock && cell.lock.key === r.key && (!sc.grid || cell.lock.gen === sc.gen)){
-    cell.lock.t = now;
-    const el = scanToastEl(i); el && el.classList.remove('dim');
-    if(el && !el.classList.contains('show') && cell.it) scanCellToast(i, cell.it, false);   // 4.34: back in view after its label was cleared
-    // the name came first; the set and number may follow a moment later
-    if(!cell.lock.exact && now - cell.lock.t0 < 5000 && (r.cn || r.toks.size)){
-      const pk = scanPick(r);
-      if(pk && pk.exact){ cell.lock.exact = true; const l = scanListGet(), it = l.find(x=>x.k === cell.lock.k);
-        if(it){ Object.assign(it, scanEntryOf(pk.card)); scanListSet(l); scanCellToast(i, it, false); scanPaintList(it.k); } }
+/* the label of a card on the page sits on its text box, wherever the card is */
+function scanPageToast(t, R, hit){
+  const sc = _sc, box = document.getElementById('scCts'); if(!sc || !box || !sc.box || !R) return;
+  let el = t.el;
+  if(!el || !el.isConnected){ el = document.createElement('div'); el.className = 'sc-toast'; box.appendChild(el); t.el = el; el._k = ''; }
+  const k = R.k, sx = sc.box.w / 2 + (t.x + 0.44 * R.cw - R.fw / 2) * k, sy = sc.box.h / 2 + (t.y + 0.62 * R.ch - R.fh / 2) * k;
+  el.style.left = sx.toFixed(1) + 'px'; el.style.top = sy.toFixed(1) + 'px'; el.style.maxWidth = Math.max(60, 0.94 * R.cw * k).toFixed(1) + 'px';
+  const it = t.it;
+  if(it){ const sig = it.k + '|' + it.s + '|' + it.cn; if(el._k !== sig){ el._k = sig; el.innerHTML = `<b>${escapeHtml(it.n)}</b><span>${escapeHtml(String(it.s || '').toUpperCase())}${it.cn ? ' #' + escapeHtml(it.cn) : ''}${it.eur != null ? ' \u00B7 ' + fmtEur(it.eur) : ''}</span>`; } }
+  el.classList.add('show'); el.classList.remove('dim');
+  if(hit){ el.classList.add('hit'); clearTimeout(el._h); el._h = setTimeout(()=>el.classList.remove('hit'), 600); try{ navigator.vibrate && navigator.vibrate(25); }catch(e){} }
+}
+function scanPageToastOff(t){ if(t && t.el){ t.el.remove(); t.el = null; } }
+/* Each name read goes to the card of that name nearest to it. A card is put
+   on the list once it is read twice within 2.5 s. A card that moved (the page
+   shifted, a hand went over it) follows along and is not counted again;
+   three new cards within a few seconds mean a new page. */
+function scanPageStep(R, now){
+  const sc = _sc; if(!sc) return;
+  const T = sc.tracks = sc.tracks || []; sc.gen = sc.gen || 0; sc._tid = sc._tid || 0;
+  const rad = 0.5 * R.cw, used = new Set(), dist = (a, b)=>Math.hypot(a.x - b.x, a.y - b.y);
+  const dets = R.dets;
+  dets.forEach(d=>{
+    let best = null, bd = rad;
+    T.forEach(t=>{ if(t.parked || t.key !== d.key || used.has(t)) return; const dd = dist(t, d); if(dd < bd){ bd = dd; best = t; } });
+    d.tr = best; if(best) used.add(best);
+  });
+  const cnt = {}; dets.forEach(d=>{ cnt[d.key] = (cnt[d.key] || 0) + 1; });
+  dets.forEach(d=>{
+    let t = d.tr;
+    if(!t){ t = { id: ++sc._tid, key: d.key, x: d.x, y: d.y, n: 0, t: now, t0: now, gen: sc.gen }; T.push(t); used.add(t); }
+    if(!t.k && now - t.t > 2500) t.n = 0;   // a candidate waits 2.5 s for its second read
+    t.n++; t.t = now; t.x = d.x; t.y = d.y;
+    if(t.k){
+      scanPageToast(t, R, false);
+      // the name came first; the set and number may follow a moment later
+      if(!t.exact && now - t.t0 < 5000 && (d.cn || d.toks.size)){
+        const pk = scanPick(d);
+        if(pk && pk.exact){ t.exact = true; const l = scanListGet(), it = l.find(x=>x.k === t.k);
+          if(it){ Object.assign(it, scanEntryOf(pk.card)); scanListSet(l); t.it = it; scanPageToast(t, R, false); scanPaintList(it.k); } }
+      }
+      return;
     }
-    return;
-  }
-  if(cell.cand && cell.cand.key === r.key && now - (cell.cand.t || now) <= 2500){ cell.cand.n++; cell.cand.t = now; } else cell.cand = { key: r.key, n: 1, t: now };
-  if(cell.cand.n < (r.rot ? 1 : 2)) return;
-  cell.cand = null;
-  if(sc.grid){
-    // the same card a pocket further (the page shifted): the card moves
-    // along, it is not counted again -- unless the page truly holds more
-    // (a card pushed out of its pocket by its neighbour waits in sc.float)
-    sc.float = (sc.float || []).filter(x=>x.lock.gen === sc.gen);
-    const now_ = sc._reads || {}, locked = sc.cells.filter(c=>c.lock && c.lock.key === r.key && c.lock.gen === sc.gen), fl = sc.float.filter(x=>x.lock.key === r.key);
-    if((locked.length + fl.length) && (now_[r.key] || 0) <= locked.length + fl.length){
-      const from = locked.find(c=>c !== cell && c._read !== r.key);
-      let lk = null, it = null;
-      if(fl.length){ const x = fl[0]; sc.float.splice(sc.float.indexOf(x), 1); lk = x.lock; it = x.it; }
-      else if(from){ const j = sc.cells.indexOf(from); lk = from.lock; it = from.it; from.lock = null; from.it = null; const fe = scanToastEl(j); if(fe){ fe.classList.remove('show', 'dim', 'hit'); fe.innerHTML = ''; } }
-      if(lk){
-        if(cell.lock && cell.lock.key !== r.key) sc.float.push({ lock: cell.lock, it: cell.it });
-        cell.lock = Object.assign(lk, { t: now }); if(it) scanCellToast(i, it, false);
+    if(t.n < 2) return;
+    // the same card that moved: it follows, it is not counted again --
+    // unless the page truly shows more of it at once
+    const same = T.filter(x=>x !== t && x.k && x.key === d.key && x.gen === sc.gen);
+    if(same.length >= cnt[d.key]){
+      const free = same.filter(x=>!used.has(x)).sort((a, b)=>(a.parked ? 1 : 0) - (b.parked ? 1 : 0) || dist(a, d) - dist(b, d))[0];
+      if(free){
+        T.splice(T.indexOf(t), 1); used.delete(t);
+        free.parked = false; free.x = d.x; free.y = d.y; free.t = now; used.add(free);
+        scanPageToast(free, R, false);
         return;
       }
     }
-    if(cell.lock && cell.lock.key !== r.key && cell.lock.gen === sc.gen) sc.float.push({ lock: cell.lock, it: cell.it });
-  }
-  const pk = scanPick(r); if(!pk) return;
-  const it = scanAdd(pk, i);
-  cell.lock = { key: r.key, t: now, t0: now, exact: pk.exact, k: it.k, gen: sc.gen || 0 };
-  if(sc.grid){
-    // three new cards within a few seconds: a new page -- what the old page
-    // held may be counted again where it shows up
-    sc._adds = (sc._adds || []).filter(t=>now - t < 2500); sc._adds.push(now);
-    // 4.34: a new card shows up = the page was turned: labels of cards no
-    // longer read (faded) go away instead of staying on the new page
-    sc.cells.forEach((c, j)=>{
-      if(j === i || !c.it || !c.lock || now - (c.seen || 0) <= 1200) return;
-      const el = scanToastEl(j); if(el){ el.classList.remove('show', 'dim', 'hit'); el.innerHTML = ''; }
-    });
+    // a different card where another one was: that one steps aside, and
+    // follows along if it shows up somewhere else
+    T.forEach(x=>{ if(x !== t && x.k && !x.parked && !used.has(x) && dist(x, d) < rad){ x.parked = true; scanPageToastOff(x); } });
+    const pk = scanPick(d); if(!pk) return;
+    const l = scanListGet();
+    const it = Object.assign({ k: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), q: 1, t: Date.now() }, scanEntryOf(pk.card));
+    l.push(it); scanListSet(l); scanPaintList(it.k);
+    t.k = it.k; t.it = it; t.exact = pk.exact; t.t0 = now; t.gen = sc.gen;
+    scanPageToast(t, R, true);
+    // a new card shows up: labels of cards no longer read go away
+    T.forEach(x=>{ if(x.k && x !== t && now - x.t > 1200) scanPageToastOff(x); });
+    sc._adds = (sc._adds || []).filter(x=>now - x < 2500); sc._adds.push(now);
     if(sc._adds.length >= 3 && now - (sc._genAt || 0) > 2500){
-      sc.gen = (sc.gen || 0) + 1; sc._genAt = now;
-      sc.cells.forEach(c=>{ if(c.lock && now - c.lock.t0 < 2500) c.lock.gen = sc.gen; });
+      sc.gen++; sc._genAt = now;
+      T.forEach(x=>{ if(x.k && (now - x.t0 < 2500 || now - x.t < 600)) x.gen = sc.gen; });
     }
+  });
+  // tidy up: candidates that were not read again, cards of an earlier page
+  for(let i = T.length - 1; i >= 0; i--){
+    const x = T[i];
+    if((!x.k && now - x.t > 2500) || (x.k && x.gen !== sc.gen && now - x.t > 1200)){ scanPageToastOff(x); T.splice(i, 1); continue; }
+    if(x.k && x.el && now - x.t > 1200) x.el.classList.add('dim');
   }
+  if(T.length > 80) T.splice(0, T.length - 80).forEach(scanPageToastOff);
+}
+/* a word of help when the page gives nothing for a while */
+function scanPageHint(R, now){
+  const sc = _sc, el = document.getElementById('scHint'); if(!sc || !el) return;
+  const nl = appLang() === 'nl', T = (a, b)=>nl ? a : b;
+  sc._pgT0 = sc._pgT0 || now;
+  if(R && R.L.length >= 3) sc._pgTxt = now;
+  if(R && R.dets.length) sc._pgName = now;
+  let msg = '';
+  if(now - (sc._pgName || sc._pgT0) > 4000) msg = now - (sc._pgTxt || sc._pgT0) > 3000
+    ? T('Ik zie geen tekst. Kom iets dichterbij of zet de lamp aan.', 'I see no text. Come a little closer or turn on the light.')
+    : T('Ik zie tekst, maar nog geen kaartnaam. Houd de telefoon stil, recht boven het vel.', 'I see text, but no card name yet. Hold the phone still, straight above the page.');
+  if(el.textContent !== msg) el.textContent = msg;
+}
+function scanDbgPage(f, R){
+  try{
+    _scanDbg.frames++;
+    const hh = new Date().toTimeString().slice(0, 8);
+    if(!R){ _scanDbg.last.push(hh + ' ' + f.fw + 'x' + f.fh + ' geen lezing'); }
+    else {
+      const d = R.dbg, lhM = R.dets.length ? R.dets[0].l.lh : 0;
+      const top = R.L.slice().sort((a, b)=>a.y0 - b.y0 || a.x0 - b.x0).slice(0, 12).map(l=>'"' + l.t.slice(0, 26) + '"@' + Math.round(l.nx) + ',' + Math.round(l.ny) + ' h' + Math.round(l.lh));
+      _scanDbg.last.push(hh + ' ' + f.fw + 'x' + f.fh + ' regels ' + d.lines + ' namen ' + d.names + ' (weg: boven ' + d.above + ', onder ' + d.below + ', tekst ' + d.text + ') kaart ' + Math.round(R.ch) + 'px' + (lhM ? ' =' + (R.ch / lhM).toFixed(0) + 'x naam' : '') + ' -> [' + R.dets.map(x=>x.key).join(', ') + ']\n    ' + top.join(' · '));
+    }
+    if(_scanDbg.last.length > 4) _scanDbg.last.shift();
+  }catch(e){}
 }
 /* One card: a frame read turned a quarter only brings a name, and only a
    name inside the frame. */
@@ -19951,10 +20030,12 @@ function scanOnFrame(f){
   let rs = null;
   if(turned) return;   // 4.33: cards on their side (split, fuse) are added by hand
   if(sc.grid){
-    try{ rs = scanReadCells(f, sc.cells); }catch(e){ rs = sc.cells.map(()=>null); scanDbgErr(e); }
-    const m = {}; rs.forEach((r, i)=>{ sc.cells[i]._read = r ? r.key : null; if(r) m[r.key] = (m[r.key] || 0) + 1; }); sc._reads = m;
-    try{ _scanDbg.frames++; _scanDbg.last.push(new Date().toTimeString().slice(0, 8) + ' ' + f.fw + 'x' + f.fh + ' regels ' + (f.L || []).length + ' -> [' + rs.filter(Boolean).map(r=>r.key).join(', ') + ']'); if(_scanDbg.last.length > 4) _scanDbg.last.shift(); }catch(e){}
-    sc.cells.forEach((c, i)=>{ try{ scanGridStep(i, rs[i] || null, now, false); }catch(e){ scanDbgErr(e); } });
+    // 4.35: names anywhere on the page, no pockets
+    let R = null;
+    try{ R = scanPageRead(f); }catch(e){ scanDbgErr(e); }
+    if(R){ try{ scanPageStep(R, now); }catch(e){ scanDbgErr(e); } }
+    try{ scanPageHint(R, now); }catch(e){}
+    scanDbgPage(f, R);
     return;
   }
   try{ rs = [scanRead(f)]; }catch(e){ rs = [null]; }
@@ -19991,7 +20072,7 @@ function scanPaintList(fresh){
       ${it.img ? `<img src="${escapeHtml(it.img)}" alt="" loading="lazy">` : ''}
       <div class="sc-tx" data-sp="${it.k}"><b>${escapeHtml(it.n)}</b><span>${escapeHtml(String(it.s || '').toUpperCase())}${it.cn ? ' #' + escapeHtml(it.cn) : ''}${it.eur != null ? ' \u00B7 ' + fmtEur(it.eur) : ''}</span></div>
       <div class="sc-q"><button type="button" data-sm="${it.k}">\u2212</button><i>${it.q || 1}</i><button type="button" data-sa="${it.k}">\uFF0B</button></div>
-    </div>`).join('') : `<div class="sc-empty">${T('Houd een kaart in het kader.', 'Hold a card inside the frame.')}</div>`;
+    </div>`).join('') : `<div class="sc-empty">${_sc && _sc.grid ? T('Houd een bindervel in beeld.', 'Hold a binder page in view.') : T('Houd een kaart in het kader.', 'Hold a card inside the frame.')}</div>`;
   const c = document.getElementById('scCount'); if(c) c.textContent = n ? `${n} \u00B7 ` : '';
   const tt = document.getElementById('scTot'); if(tt) tt.textContent = n ? fmtEur(eur) : '';
   const d = document.getElementById('scDone'); if(d){ d.disabled = !n; d.textContent = T('Klaar', 'Done') + (n ? ` (${n})` : ''); }
@@ -20019,12 +20100,12 @@ async function openScanner(opts){
   const native = !!(window.DeckhandScan && window.DeckhandScan.start);
   const el = document.createElement('div');
   el.id = 'scanScreen'; if(!native) el.className = 'sc-web';
-  el.innerHTML = `<div class="sc-cam" id="scCam"><div class="sc-frame"></div><div class="sc-grid" id="scGridBox"><i class="v" style="left:33.333%"></i><i class="v" style="left:66.667%"></i><i class="h" style="top:33.333%"></i><i class="h" style="top:66.667%"></i></div><div class="sc-msg" id="scMsg"></div><div class="sc-cts" id="scCts"></div>
+  el.innerHTML = `<div class="sc-cam" id="scCam"><div class="sc-frame"></div><div class="sc-grid" id="scGridBox"><i class="v" style="left:33.333%"></i><i class="v" style="left:66.667%"></i><i class="h" style="top:33.333%"></i><i class="h" style="top:66.667%"></i></div><div class="sc-msg" id="scMsg"></div><div class="sc-cts" id="scCts"></div><div class="sc-hint" id="scHint"></div>
       <div class="sc-top"><button type="button" class="sc-btn" id="scGrid" title="${T('Bindervel 3×3', 'Binder page 3×3')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M9.2 3.5v17M14.8 3.5v17M3.5 9.2h17M3.5 14.8h17"/></svg></button><button type="button" class="sc-btn" id="scTorch" hidden title="${T('Lamp', 'Light')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2h6l-1 7h3l-7 13 1-9H7z"/></svg></button><button type="button" class="sc-btn" id="scClose" title="${T('Sluiten', 'Close')}">\u2715</button></div></div>
     <div class="sc-panel">
       <div class="sc-foot"><button type="button" class="ghost-btn" id="scClear">${T('Wis lijst', 'Clear list')}</button><button type="button" class="primary-btn" id="scDone">${T('Klaar', 'Done')}</button></div>
       <div class="sc-list" id="scList"></div>
-      <div class="sc-head"><b>${T('Scanlijst', 'Scan list')}</b>${infoBtnHtml(T('Elke herkende kaart komt hier. Tik een kaart voor een andere versie. Met Klaar kies je waar ze heen gaan. Met het rasterknopje bovenin scan je een heel bindervel van 9 kaarten.', 'Every card recognised lands here. Tap a card for another printing. Done lets you choose where they go. The grid button at the top scans a whole binder page of 9 cards.'))}<span class="sc-tot"><span id="scCount"></span><span id="scTot"></span></span><button type="button" class="sc-fold" id="scFold" title="${T('Hele lijst', 'Whole list')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button></div>
+      <div class="sc-head"><b>${T('Scanlijst', 'Scan list')}</b>${infoBtnHtml(T('Elke herkende kaart komt hier. Tik een kaart voor een andere versie. Met Klaar kies je waar ze heen gaan. Met het rasterknopje bovenin scan je een heel bindervel: elke kaart in beeld telt, ook als het vel niet precies in het raster valt.', 'Every card recognised lands here. Tap a card for another printing. Done lets you choose where they go. The grid button at the top scans a whole binder page: every card in view counts, even when the page is not exactly in the grid.'))}<span class="sc-tot"><span id="scCount"></span><span id="scTot"></span></span><button type="button" class="sc-fold" id="scFold" title="${T('Hele lijst', 'Whole list')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button></div>
     </div>`;
   document.body.appendChild(el);
   document.documentElement.classList.add('scan-on');
@@ -32204,27 +32285,39 @@ function openDeckPickPopup(card, mode, refreshFn, pairWith, withCollection, pinn
       }
       if(row.dataset.newdeck){
         closeDeckPickPopup();
-        openInAppPrompt('New deck', 'Deck name', '', name=>{
-          if(name === null) return;   // cancelled
-          // Born with its format stamped, so it lands in its own format folder.
-          const nd = { id: uid(), name: (name||'').trim() || 'Untitled deck', format: 'commander', admiral: null, cards: [], maybeboard: [], tags: {}, primer: '', folderId: null, createdAt: Date.now(), updatedAt: Date.now() };
-          // A deck can't take cards without a leader, so appoint one right
-          // away, then offer a folder, then the card goes in. Backing
-          // out of the appoint step leaves no empty deck husk behind.
-          openAppointSearch(nd, (leader)=>{
-            nd.admiral = leader;
-            logDeckChange(nd, {type:'admiral', name: leader.name, card: leader});
+        // 4.35: like the New deck button, the format comes first. Inside a
+        // format folder that folder's format is taken without asking.
+        const startNew = (fmtNew)=>{
+          openInAppPrompt(nlL ? 'Nieuw deck' : 'New deck', nlL ? 'Decknaam' : 'Deck name', '', name=>{
+            if(name === null) return;   // cancelled
+            // Born with its format stamped, so it lands in its own format folder.
+            const nd = { id: uid(), name: (name||'').trim() || 'Untitled deck', format: fmtNew, admiral: null, cards: [], maybeboard: [], tags: {}, primer: '', folderId: null, createdAt: Date.now(), updatedAt: Date.now() };
             const commit = (folderId)=>{
               nd.folderId = folderId || null;
               state.decksIndex.unshift(nd);
               persistDeck(nd);
-              toast(`${leader.name} takes command of ${nd.name}.`);
+              if(nd.admiral) toast(`${nd.admiral.name} takes command of ${nd.name}.`);
+              else toast(nlL ? `${nd.name} staat klaar.` : `${nd.name} is ready.`);
               act(nd);
             };
-            const flds = (state.folders||[]).filter(f=>folderFormat(f)===deckFormat(nd));
-            if(flds.length) openFolderPickPopup(nd, commit); else commit(null);
+            const toFolder = ()=>{
+              const flds = (state.folders||[]).filter(f=>folderFormat(f)===deckFormat(nd));
+              if(flds.length) openFolderPickPopup(nd, commit); else commit(null);
+            };
+            // A leader format can't take cards without its leader, so appoint
+            // one right away, then offer a folder, then the card goes in.
+            // Backing out of the appoint step leaves no empty deck behind.
+            if(!fmtLeaderWord(fmtNew)){ toFolder(); return; }
+            openAppointSearch(nd, (leader)=>{
+              nd.admiral = leader;
+              logDeckChange(nd, {type:'admiral', name: leader.name, card: leader});
+              toFolder();
+            });
           });
-        });
+        };
+        const _ff = fmtAncestorOf(state.screen === 'decks' ? state.folderNav : null);
+        if(_ff && FMT_LABELS[_ff]) startNew(_ff);
+        else openNewDeckFmtPopup(card, startNew);
         return;
       }
       const anyColors = !!row.dataset.anycolors;
@@ -32237,6 +32330,37 @@ function openDeckPickPopup(card, mode, refreshFn, pairWith, withCollection, pinn
   });
 }
 function closeDeckPickPopup(){ document.getElementById('deckPickScrim')?.remove(); }
+/* 4.35: "Which format?" for a new deck made from the add-to list. Same sheet
+   as the deck picker. A format where Scryfall says the card is not legal
+   says so under its name; you can still pick it. */
+function openNewDeckFmtPopup(card, onPick){
+  closeDeckPickPopup();
+  const nlF = appLang() === 'nl';
+  const leg = (card && card.legalities) || null;
+  const notLegal = (f)=>{
+    if(!leg || f === 'admiral') return false;
+    const v = leg[f];
+    return v === 'not_legal' || v === 'banned';
+  };
+  const el = document.createElement('div');
+  el.className = 'deckpick-scrim'; el.id = 'deckPickScrim';
+  el.innerHTML = `<div class="deckpick">
+    <h4>${nlF ? 'Welk format?' : 'Which format?'}</h4>
+    <p class="dp-sub">${nlF ? 'Nieuw deck met ' : 'New deck with '}${escapeHtml(card ? card.name : '')}</p>
+    <div class="deckpick-list">
+      ${FMT_ORDER.map(f=>`<button class="dp-row" data-ndfmtpick="${f}"><span style="color:var(--brass);display:inline-flex;flex:none;">${fmtFolderGlyph(f, 18)}</span><div class="dp-txt">${escapeHtml(FMT_LABELS[f])}${f === 'admiral' ? newAdmiralPill('newAdmiralDecks') : ''}${notLegal(f) ? `<div class="dp-meta">${escapeHtml(card.name)} ${nlF ? 'is hier niet legaal' : 'is not legal here'}</div>` : ''}</div></button>`).join('')}
+    </div>
+    <button class="dp-cancel" id="dpCancel">${nlF ? 'Annuleer' : 'Cancel'}</button>
+  </div>`;
+  document.body.appendChild(el);
+  el.addEventListener('click', e=>{ if(e.target===el) closeDeckPickPopup(); });
+  document.getElementById('dpCancel').addEventListener('click', closeDeckPickPopup);
+  el.querySelectorAll('[data-ndfmtpick]').forEach(b=>b.addEventListener('click', ()=>{
+    const f = b.dataset.ndfmtpick;
+    closeDeckPickPopup();
+    onPick(f);
+  }));
+}
 
 /* ---- read-only card info sheet ----
    Same details as the decklist card sheet (printing, price, Oracle text,
