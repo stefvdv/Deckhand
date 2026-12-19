@@ -28,7 +28,7 @@ Zo gaat elke update:
 Dit doe je nooit:
 - force-pushen of de geschiedenis herschrijven;
 - branches of bestanden verwijderen;
-- andere bestanden aanraken dan de drie hierboven zonder Stefs akkoord (ook `CLAUDE.md`, `deckhand-check.js` en `netlify/`);
+- andere bestanden aanraken dan de drie hierboven zonder Stefs akkoord (ook `CLAUDE.md`, `deckhand-check.js` en `netlify/`). Uitzondering: `worker/` (de servercode) en `deckhand-android.zip` (de Android-app) mag je aanpassen als een wens daarom vraagt. Noem het dan in je bericht aan Stef;
 - iets doen zonder dat Stef erom vraagt;
 - geplande taken maken zonder dat Stef erom vraagt.
 
@@ -121,7 +121,17 @@ Lukt dat ook niet, zeg het Stef dan eerlijk en vraag of hij toch wil pushen.
 
 ---
 
-## 7. Over deze werkwijze
+## 7. Vaste afspraken uit eerdere gesprekken
+
+- **Consistent blijven.** Vraagt Stef een verandering (bijv. aantal kaartkolommen, een live-lijst met prijs, pijltjes in een lijst), kijk dan zelf of dezelfde verandering op vergelijkbare plekken hoort. Doe het waar het duidelijk hetzelfde is, en stel de twijfelgevallen voor in je bericht. Stef wil dit niet zelf hoeven vragen.
+- **Servercode en Android-app** (`worker/`, `deckhand-android.zip`): mogen aangepast worden, zie §1. Bij een nieuwe Android-app geldt de APK-volgorde uit §4.
+- **Scanner, bindervel (3x3):** draait op de basis van versie 4.28, de laatste die bij Stef werkte. Bouw voorzichtig verder vanaf daar. Gedraaide kaarten (split, fuse) worden met de hand toegevoegd; de app leest geen gedraaide beelden meer (vanaf Android-app 2.5).
+- **AI-judge:** Gemini en Groq zijn weg; alleen Claude.
+- **Testscripts** die je tijdens het werk maakt, staan alleen in een tijdelijke map en verdwijnen met de sessie. De vaste tests staan in `tests/core/` en in `deckhand-check.js`.
+
+---
+
+## 8. Over deze werkwijze
 
 - De projectdocumenten in claude.ai (project "A&C MTG") zijn de uitgebreide achtergrond. Dit bestand vat de regels samen voor Claude Code-sessies.
 - Netlify zet ook dit bestand en `deckhand-check.js` online, omdat ze in de repo-root staan. Er staat niets geheims in.
