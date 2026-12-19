@@ -5274,6 +5274,10 @@ html.desk .dk-tab .sc-hero img{width:min(44%,180px);}
 html.desk .app > main.col-main .col-grid > *{flex:0 0 max(200px, calc((100% - 50px) / 6)) !important;max-width:max(200px, calc((100% - 50px) / 6)) !important;}   /* 4.15: like the deck list */
 html.desk .app > main .sr-grid > *{flex:0 0 max(200px, calc((100% - 60px) / 6)) !important;max-width:max(200px, calc((100% - 60px) / 6)) !important;}   /* 4.16: Inspiration, Search, spoilers -- at most six across */
 html.desk .app > main .sp-feed .sc-grid > *{flex:0 0 max(200px, calc((100% - 40px) / 6)) !important;max-width:max(200px, calc((100% - 40px) / 6)) !important;}
+/* 4.33: in a tab the cards are as big as the deck's own cards (the tab's grid sets the width) */
+html.desk .app > main .dk-tab :is(.sr-grid, .sc-grid, .visual-grid) > *{flex:none !important;width:auto !important;max-width:none !important;}
+/* 4.33: the filter opened over a tab: the deck list keeps clear of the tab */
+html.desk.dk-tab-on:not(.dk-tab-min) .app > main.has-dock:has(> #advSlot > .adv-panel){padding-right:max(16px, calc(100vw - var(--dl) - var(--dk-tab-left) + 18px)) !important;}
 html.desk #decklistBox .cat-group .visual-grid:not(.vg-stack):not(.vg-text) > *{flex:0 0 max(200px, calc((100% - 35px) / 6));max-width:max(200px, calc((100% - 35px) / 6));}
 /* the big card shows its price, left of the cross */
 #cardZoomBox .cz-price{position:absolute;top:-12px;right:-12px;height:36px;display:flex;align-items:center;padding:0 12px;border-radius:18px;border:2px solid var(--brass);background:var(--panel);color:var(--brass);font-family:'JetBrains Mono',monospace;font-size:15px;font-weight:700;white-space:nowrap;box-shadow:0 4px 12px rgba(0,0,0,0.5);box-sizing:border-box;}
@@ -11312,29 +11316,19 @@ lsBigReady();
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.32';
+const APP_VERSION = '4.33';
 const CHANGELOG_NOTES = {
   en: [
-    "Scanner: binder page reads more names",
-    "Scan log in the diagnostics",
-    "PC: loading circle inside the tab",
-    "PC: filter opens over the tab",
-    "PC: filter button in the tab",
-    "PC: right click on empty page = back",
-    "PC: AI judge as a small window",
-    "Judge @ list: arrow keys and Enter",
-    "Judge @ list: 2 or fewer as cards"
+    "Scanner: binder page back as in 4.28",
+    "Scanner: turned cards added by hand",
+    "PC: cards in tabs at normal size",
+    "PC: filter open, no cards behind tab"
   ],
   nl: [
-    "Scanner: bindervel leest meer namen",
-    "Scanlog in de diagnose",
-    "Pc: laadrondje in het tabblad",
-    "Pc: filter opent over het tabblad",
-    "Pc: filterknop in het tabblad",
-    "Pc: rechtsklik op lege pagina = terug",
-    "Pc: AI-judge als klein venster",
-    "Judge @-lijst: pijltjes en Enter",
-    "Judge @-lijst: 2 of minder als kaart"
+    "Scanner: bindervel weer als in 4.28",
+    "Scanner: gedraaide kaarten met de hand",
+    "Pc: kaarten in tabbladen normaal groot",
+    "Pc: filter open, geen kaart achter tab"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -11344,6 +11338,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-19';
 const CHANGELOG_HISTORY = [
+  { v: '4.32', d: '2026-12-19',
+    en: ["Scanner: binder page reads more names", "Scan log in the diagnostics", "PC: loading circle inside the tab", "PC: filter opens over the tab", "PC: filter button in the tab", "PC: right click on empty page = back", "PC: AI judge as a small window", "Judge @ list: arrow keys and Enter", "Judge @ list: 2 or fewer as cards"],
+    nl: ["Scanner: bindervel leest meer namen", "Scanlog in de diagnose", "Pc: laadrondje in het tabblad", "Pc: filter opent over het tabblad", "Pc: filterknop in het tabblad", "Pc: rechtsklik op lege pagina = terug", "Pc: AI-judge als klein venster", "Judge @-lijst: pijltjes en Enter", "Judge @-lijst: 2 of minder als kaart"] },
   { v: '4.31', d: '2026-12-19',
     en: ["Scanner: binder page works again", "Scanner: also on a slow camera", "PC: 6 bigger tiles per row"],
     nl: ["Scanner: bindervel werkt weer", "Scanner: ook bij een trage camera", "Pc: 6 grotere tegels per rij"] },
@@ -19705,8 +19702,9 @@ function scanDbgText(){
   return '--- scanner 3x3 ---\nbeelden: ' + _scanDbg.frames + ' recht, ' + _scanDbg.turned + ' gedraaid · tussen beelden ~' + Math.round((sc && sc._dt) || 0) + 'ms · vak ' + (sc && sc.cells ? Math.round(sc.cells[0].w) + 'x' + Math.round(sc.cells[0].h) : '?') + ' · lijst ' + scanListGet().length
     + (_scanDbg.errs.length ? '\nfouten: ' + _scanDbg.errs.join(' | ') : '') + '\n' + _scanDbg.last.join('\n');
 }
+/* 4.33: the binder page reads as it did in 4.28 (the version that worked) */
 function scanReadCells(f, cells){
-  const box = _sc && _sc.box; if(!box || !f.fw || !f.fh) return [];
+  const box = _sc && _sc.box; if(!box || !f.fw || !f.fh) return cells.map(()=>null);
   const k = Math.max(box.w / f.fw, box.h / f.fh), cw = cells[0].w, ch = cells[0].h;
   const P = (x, y)=>[box.w / 2 + (x - 500) / 1000 * f.fw * k, box.h / 2 + (y - 500) / 1000 * f.fh * k];
   const L = [];
@@ -19714,144 +19712,80 @@ function scanReadCells(f, cells){
     const t = String(l[0] || ''); if(!t.trim()) return;
     const c = l[1] || [0, 0, 0, 0, 0, 0, 0, 0], p = [0, 1, 2, 3].map(i=>P(c[2 * i], c[2 * i + 1]));
     const xs = p.map(q=>q[0]), ys = p.map(q=>q[1]);
-    const W = (l[2] || []).map(e=>{ const q = e[1] || [0, 0, 0, 0, 0, 0, 0, 0], pp = [0, 1, 2, 3].map(i=>P(q[2 * i], q[2 * i + 1])), ex = pp.map(z=>z[0]), ey = pp.map(z=>z[1]); return { t: String(e[0] || ''), x0: Math.min(...ex), x1: Math.max(...ex), y0: Math.min(...ey), y1: Math.max(...ey) }; });
-    L.push({ t, w: W, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys), cx: (xs[0] + xs[1] + xs[2] + xs[3]) / 4, cy: (ys[0] + ys[1] + ys[2] + ys[3]) / 4 });
+    L.push({ t, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys), cx: (xs[0] + xs[1] + xs[2] + xs[3]) / 4, cy: (ys[0] + ys[1] + ys[2] + ys[3]) / 4 });
   });
-  // 4.32: the camera can read the names of cards side by side as one long
-  // line -- look for a whole card name (two words or more) inside such a line
-  if(!f.r){ const extra = [];
-    L.forEach(l=>{ try{ const ws = l.w || []; if(ws.length < 3 || scanNameOf(l.t)) return;
-      let i = 0;
-      while(i < ws.length){ let hit = 0;
-        for(let n = Math.min(6, ws.length - i); n >= 2; n--){ const part = ws.slice(i, i + n), t = part.map(e=>e.t).join(' '), kk = scanNameOf(t); if(!kk || scnNorm(kk) !== scnNorm(t)) continue;
-          const xs = part.flatMap(e=>[e.x0, e.x1]), ys = part.flatMap(e=>[e.y0, e.y1]);
-          extra.push({ t, sub: true, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys), cx: (Math.min(...xs) + Math.max(...xs)) / 2, cy: (Math.min(...ys) + Math.max(...ys)) / 2 }); hit = n; break; }
-        i += hit || 1; }
-    }catch(e){ scanDbgErr(e); } });
-    extra.forEach(x=>L.push(x)); }
-  if(f.r){   // turned a quarter: only split and fuse cards lie on their side
-    _scanDbg.turned++;
-    // 4.30: a lone word (Who, Never, Flesh, Return ...) is everyday rules
-    // text; a split card on its side shows two of its halves, close together
-    const hits = [];
-    L.forEach(l=>{ const key = scanSplitKey(l.t); if(key) hits.push({ key, h: scnNorm(l.t), l }); });
-    const out = [];
-    hits.forEach(a=>{
-      const pair = hits.find(b=>b !== a && b.key === a.key && b.h !== a.h && Math.hypot(b.l.cx - a.l.cx, b.l.cy - a.l.cy) < Math.max(cw, ch) * 0.8);
-      if(!pair) return;
-      const x = (a.l.cx + pair.l.cx) / 2, y = (a.l.cy + pair.l.cy) / 2;
-      if(!out.some(o=>o.key === a.key && Math.hypot(o.x - x, o.y - y) < cw * 0.6)) out.push({ key: a.key, cn: null, toks: new Set(), rot: true, x, y, tx: x, ty: y });
-    });
-    return out;
-  }
-  // 4.29: a name is a short line at a card's top with the picture below it
-  // (no text there) -- words from the rules text or the type line are not
-  const spot = (l)=>{ const lh = Math.max(3, l.y1 - l.y0);
-    return !L.some(m=>{
-      if(m === l || m.t.trim().length < 2) return false;
-      // below, within the card: the picture should be there, not text
-      if(m.t.trim().length >= 3 && m.cx > l.x0 - 0.02 * cw && m.cx < l.x0 + 0.85 * cw && m.y0 > l.y1 + Math.min(0.02 * ch, lh) && m.y0 - l.y1 < Math.min(0.28 * ch, 8 * lh)) return true;
-      // right above, on the same text column: a line of rules text
-      return m.x1 > l.x0 && m.x0 < l.x1 && m.y1 <= l.y0 + 0.3 * lh && l.y0 - m.y1 < 0.8 * lh;
-    }); };
-  const flat = (l)=>(l.x1 - l.x0) >= (l.y1 - l.y0);
-  const found = [];
-  const take = (l, key, fz)=>{
-    const x = l.x0 + 0.44 * cw, y = l.y0 + 0.455 * ch;
-    const near = found.find(o=>Math.abs(o.x - x) < cw * 0.5 && Math.abs(o.y - y) < ch * 0.5);
-    if(near){ if(near.fz && !fz || l.y0 < near.l.y0 && near.fz === fz) Object.assign(near, { l, key, fz, x, y }); return; }
-    found.push({ l, key, fz, x, y });
-  };
-  // 4.32: a name of two words or more read exactly is a name wherever it
-  // sits (rules text and type lines never spell a whole card name); only a
-  // one-word name and a guessed (fuzzy) one need the empty band below
-  const dbg = { lines: L.length, exact: 0, fuzzy: 0, spot: 0 };
-  L.forEach(l=>{ try{ if(!flat(l)) return; const key = scanNameOf(l.t); if(!key) return;
-    const nw = scnNorm(key).split(' ').length, multi = nw >= 2 && scnNorm(l.t).split(' ').length - nw <= 2;   // the line is (nearly) only the name
-    if(!multi && !spot(l)){ dbg.spot++; return; }
-    dbg.exact++; take(l, key, false); }catch(e){ scanDbgErr(e); } });
-  L.forEach(l=>{ try{ if(!flat(l) || l.t.split(/\s+/).length > 5) return; const x = l.x0 + 0.44 * cw, y = l.y0 + 0.455 * ch; if(found.some(o=>Math.abs(o.x - x) < cw * 0.5 && Math.abs(o.y - y) < ch * 0.5)) return; const key = scanFuzzy(l.t); if(!key) return; if(!spot(l)){ dbg.spot++; return; } dbg.fuzzy++; take(l, key, true); }catch(e){ scanDbgErr(e); } });
-  scanDbgFrame(f, L, dbg, found.map(b=>b.key));
-  return found.map(b=>{
+  const cellAt = (x, y)=>cells.findIndex(q=>x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h);
+  const mid = (l)=>f.r ? [l.cx, l.cy] : [l.x0 + 0.44 * cw, l.y0 + 0.455 * ch];
+  const best = cells.map(()=>null);
+  const take = (l, key)=>{ const [mx, my] = mid(l), i = cellAt(mx, my); if(i < 0) return; if(!best[i] || l.y0 < best[i].l.y0) best[i] = { l, key }; };
+  L.forEach(l=>{ if(!f.r && (l.x1 - l.x0) < (l.y1 - l.y0)) return; const key = scanNameOf(l.t); if(key) take(l, key); });
+  // a name read with a slip: only for pockets still empty, short lines only
+  if(!f.r) L.forEach(l=>{ if((l.x1 - l.x0) < (l.y1 - l.y0) || l.t.split(/\s+/).length > 5) return; const [mx, my] = mid(l), i = cellAt(mx, my); if(i < 0 || (best[i] && !best[i].fz)) return; if(best[i] && best[i].l.y0 <= l.y0) return; const key = scanFuzzy(l.t); if(key) best[i] = { l, key, fz: true }; });
+  return best.map(b=>{
+    if(!b) return null;
+    if(f.r) return { key: b.key, cn: null, toks: new Set(), rot: true };
     const n = b.l, foot = L.filter(l=>l !== n && l.cy > n.y0 + 0.72 * ch && l.cy < n.y0 + 1.06 * ch && l.cx > n.x0 - 0.12 * cw && l.cx < n.x0 + 0.98 * cw).sort((a, c)=>a.y0 - c.y0).map(l=>l.t).join('\n');
-    return Object.assign(scanFoot(b.key, foot), { x: b.x, y: b.y, tx: n.x0 + 0.44 * cw, ty: n.y0 + 0.64 * ch });
+    return scanFoot(b.key, foot);
   });
 }
-/* 4.29: a binder page is counted per CARD, not per pocket: every name read
-   is counted once per page -- a card that was read (it has its label) is
-   never counted again while the page is in view, however often it is read
-   again or wherever the page shifts; the cards still missing simply get
-   their turn. Two of the same card on one page count as two. A new page
-   starts when the view was empty a moment (the page is turned) or when
-   three new cards show while none of the old ones does. */
-function scanGridFrame(reads, now, turned){
-  const sc = _sc, cells = sc.cells;
-  if(!sc.pg) sc.pg = { add: new Map(), items: new Map() };
-  if(!sc.cand) sc.cand = new Map();
-  // 4.31: a sharp binder frame can take a second or two on a phone, so a
-  // card counts as seen twice by FRAMES (two of the last three of its kind),
-  // not by the clock
-  const fk = turned ? 'rotN' : 'upN';
-  sc[fk] = (sc[fk] || 0) + 1;
-  if(!turned){
-    if(sc._upAt) sc._dt = sc._dt ? sc._dt * 0.7 + (now - sc._upAt) * 0.3 : now - sc._upAt;
-    sc._upAt = now;
+function scanGridStep(i, r, now, turned){
+  const sc = _sc, cell = sc.cells[i];
+  if(!r){
+    if(turned) return;   // a frame read on its side says nothing about cards that are upright
+    // one card: gone for a moment = free for the next copy. A binder pocket
+    // keeps its card until another card shows there (a hand over the page
+    // or a shaky moment never counts a card twice)
+    if(!sc.grid && cell.lock && now - cell.lock.t > 900) cell.lock = null;
+    cell.cand = null;
+    if(cell.it && now - cell.seen > 1200){ const el = scanToastEl(i); el && el.classList.add('dim'); }
+    return;
   }
-  const cnt = new Map(); reads.forEach(r=>cnt.set(r.key, (cnt.get(r.key) || 0) + 1));
-  cnt.forEach((n, key)=>{ const ck = (turned ? 'r|' : 'u|') + key, c = sc.cand.get(ck); if(c && sc[fk] - c.f <= 2){ c.n++; c.f = sc[fk]; } else sc.cand.set(ck, { n: 1, f: sc[fk] }); });
-  const candN = (key)=>Math.max((sc.cand.get('u|' + key) || {}).n || 0, (sc.cand.get('r|' + key) || {}).n || 0);
-  if(!turned && sc.pg.add.size){
-    const keys = Array.from(cnt.keys()), fresh = keys.filter(k=>!sc.pg.add.has(k) && candN(k) >= 2);
-    if(fresh.length >= 3 && !keys.some(k=>sc.pg.add.has(k))){
-      sc.pg = { add: new Map(), items: new Map() };
-      cells.forEach((c, i)=>scanCellClear(i));   // 4.30: a new page: the old labels go
-    }
-  }
-  // the labels: each card read gets the pocket nearest to it
-  const used = new Set();
-  reads.forEach(r=>{
-    let bi = -1, bd = Infinity;
-    cells.forEach((c, i)=>{ if(used.has(i)) return; const d = Math.hypot(c.x + c.w / 2 - r.x, c.y + c.h / 2 - r.y); if(d < bd){ bd = d; bi = i; } });
-    r.slot = bi; if(bi >= 0) used.add(bi);
-  });
-  reads.forEach(r=>{
-    const key = r.key;
-    if(candN(key) < 2) return;   // 4.30: also a card on its side
-    const have = sc.pg.add.get(key) || 0, want = cnt.get(key) || 0;
-    let its = sc.pg.items.get(key) || [];
-    if(want > have){
+  cell.seen = now;
+  if(cell.lock && cell.lock.key === r.key && (!sc.grid || cell.lock.gen === sc.gen)){
+    cell.lock.t = now;
+    const el = scanToastEl(i); el && el.classList.remove('dim');
+    // the name came first; the set and number may follow a moment later
+    if(!cell.lock.exact && now - cell.lock.t0 < 5000 && (r.cn || r.toks.size)){
       const pk = scanPick(r);
-      if(pk){
-        for(let j = have; j < want; j++){ const it = scanAdd(pk, r.slot >= 0 ? r.slot : 0); its.push({ k: it.k, exact: pk.exact, t0: now }); }
-        sc.pg.add.set(key, want); sc.pg.items.set(key, its);
-      }
-    } else if(its.length && (r.cn || r.toks.size)){
-      // the name came first; the set and number may follow a moment later
-      const x = its.find(o=>!o.exact && now - o.t0 < 5000);
-      if(x){ const pk = scanPick(r); if(pk && pk.exact){ x.exact = true; const l = scanListGet(), it = l.find(q=>q.k === x.k); if(it){ Object.assign(it, scanEntryOf(pk.card)); scanListSet(l); scanPaintList(it.k); } } }
+      if(pk && pk.exact){ cell.lock.exact = true; const l = scanListGet(), it = l.find(x=>x.k === cell.lock.k);
+        if(it){ Object.assign(it, scanEntryOf(pk.card)); scanListSet(l); scanCellToast(i, it, false); scanPaintList(it.k); } }
     }
-    // the label sits on the card itself
-    its = sc.pg.items.get(key) || [];
-    if(r.slot >= 0 && its.length){
-      const l = scanListGet(), it = l.find(q=>q.k === its[Math.min(its.length - 1, reads.filter(q=>q.key === key).indexOf(r))].k) || l.find(q=>q.k === its[0].k);
-      const cell = cells[r.slot], el = scanToastEl(r.slot);
-      if(it && el){
-        cell.seen = now; cell.key = key;
-        el.style.left = r.tx.toFixed(1) + 'px'; el.style.top = r.ty.toFixed(1) + 'px';
-        if(cell.it !== it || !el.classList.contains('show')) scanCellToast(r.slot, it, false);
-        el.classList.remove('dim');
+    return;
+  }
+  if(cell.cand && cell.cand.key === r.key) cell.cand.n++; else cell.cand = { key: r.key, n: 1 };
+  if(cell.cand.n < (r.rot ? 1 : 2)) return;
+  cell.cand = null;
+  if(sc.grid){
+    // the same card a pocket further (the page shifted): the card moves
+    // along, it is not counted again -- unless the page truly holds more
+    // (a card pushed out of its pocket by its neighbour waits in sc.float)
+    sc.float = (sc.float || []).filter(x=>x.lock.gen === sc.gen);
+    const now_ = sc._reads || {}, locked = sc.cells.filter(c=>c.lock && c.lock.key === r.key && c.lock.gen === sc.gen), fl = sc.float.filter(x=>x.lock.key === r.key);
+    if((locked.length + fl.length) && (now_[r.key] || 0) <= locked.length + fl.length){
+      const from = locked.find(c=>c !== cell && c._read !== r.key);
+      let lk = null, it = null;
+      if(fl.length){ const x = fl[0]; sc.float.splice(sc.float.indexOf(x), 1); lk = x.lock; it = x.it; }
+      else if(from){ const j = sc.cells.indexOf(from); lk = from.lock; it = from.it; from.lock = null; from.it = null; const fe = scanToastEl(j); if(fe){ fe.classList.remove('show', 'dim', 'hit'); fe.innerHTML = ''; } }
+      if(lk){
+        if(cell.lock && cell.lock.key !== r.key) sc.float.push({ lock: cell.lock, it: cell.it });
+        cell.lock = Object.assign(lk, { t: now }); if(it) scanCellToast(i, it, false);
+        return;
       }
     }
-  });
-  cells.forEach((c, i)=>{
-    if(!c.it) return;
-    const el = scanToastEl(i); if(!el) return;
-    // 4.30: a label fades when its card is not seen, and goes after a while
-    // (the page was turned) -- or at once when it belonged to an earlier page
-    const dt = sc._dt || 0;
-    if((c.key && !sc.pg.add.has(c.key)) || now - c.seen > Math.max(3000, dt * 3.5)){ scanCellClear(i); return; }
-    if(now - c.seen > Math.max(1200, dt * 1.5)) el.classList.add('dim');
-  });
+    if(cell.lock && cell.lock.key !== r.key && cell.lock.gen === sc.gen) sc.float.push({ lock: cell.lock, it: cell.it });
+  }
+  const pk = scanPick(r); if(!pk) return;
+  const it = scanAdd(pk, i);
+  cell.lock = { key: r.key, t: now, t0: now, exact: pk.exact, k: it.k, gen: sc.gen || 0 };
+  if(sc.grid){
+    // three new cards within a few seconds: a new page -- what the old page
+    // held may be counted again where it shows up
+    sc._adds = (sc._adds || []).filter(t=>now - t < 2500); sc._adds.push(now);
+    if(sc._adds.length >= 3 && now - (sc._genAt || 0) > 2500){
+      sc.gen = (sc.gen || 0) + 1; sc._genAt = now;
+      sc.cells.forEach(c=>{ if(c.lock && now - c.lock.t0 < 2500) c.lock.gen = sc.gen; });
+    }
+  }
 }
 /* One card: a frame read turned a quarter only brings a name, and only a
    name inside the frame. */
@@ -19947,8 +19881,15 @@ function scanOnFrame(f){
   if(!sc.cells) return;
   const now = Date.now(), turned = !!f.r;
   let rs = null;
-  if(sc.grid){ let reads = []; try{ reads = scanReadCells(f, sc.cells); }catch(e){ reads = []; scanDbgErr(e); } try{ scanGridFrame(reads, now, turned); }catch(e){ scanDbgErr(e); } return; }   // 4.29
-  try{ rs = [turned ? scanReadTurned(f) : scanRead(f)]; }catch(e){ rs = [null]; }
+  if(turned) return;   // 4.33: cards on their side (split, fuse) are added by hand
+  if(sc.grid){
+    try{ rs = scanReadCells(f, sc.cells); }catch(e){ rs = sc.cells.map(()=>null); scanDbgErr(e); }
+    const m = {}; rs.forEach((r, i)=>{ sc.cells[i]._read = r ? r.key : null; if(r) m[r.key] = (m[r.key] || 0) + 1; }); sc._reads = m;
+    try{ _scanDbg.frames++; _scanDbg.last.push(new Date().toTimeString().slice(0, 8) + ' ' + f.fw + 'x' + f.fh + ' regels ' + (f.L || []).length + ' -> [' + rs.filter(Boolean).map(r=>r.key).join(', ') + ']'); if(_scanDbg.last.length > 4) _scanDbg.last.shift(); }catch(e){}
+    sc.cells.forEach((c, i)=>{ try{ scanGridStep(i, rs[i] || null, now, false); }catch(e){ scanDbgErr(e); } });
+    return;
+  }
+  try{ rs = [scanRead(f)]; }catch(e){ rs = [null]; }
   sc.cells.forEach((c, i)=>scanCellStep(i, rs[i] || null, now, turned));
 }
 /* APK 2.3: a binder page is read sharper (more pixels for nine small names) */
