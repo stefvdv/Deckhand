@@ -3859,6 +3859,11 @@ html.desk .app > main:has(> #twResults){padding-top:calc(var(--top-h) + 80px) !i
 
 /* ---- tiles: as many as fit, centred ---- */
 html.desk :is(.sr-grid, .sc-grid, .visual-grid:not(.vg-stack):not(.vg-text), .col-grid, .deck-grid:not(.as-list)) > *{flex:0 0 200px;max-width:200px;}
+/* 4.31: PC -- folder, binder and deck tiles: always 6 in a row, over the
+   whole width of the page (the tiles grow a little with the screen) */
+html.desk .deck-grid:not(.as-list):not([style*="1fr"]) > *{flex:0 0 calc((100% - 60px) / 6);max-width:calc((100% - 60px) / 6);min-width:0;}
+@media (max-width: 1339px){ html.desk .deck-grid:not(.as-list):not([style*="1fr"]) > *{flex-basis:calc((100% - 48px) / 5);max-width:calc((100% - 48px) / 5);} }
+@media (max-width: 1149px){ html.desk .deck-grid:not(.as-list):not([style*="1fr"]) > *{flex-basis:calc((100% - 36px) / 4);max-width:calc((100% - 36px) / 4);} }
 html.desk :is(.sr-grid, .sc-grid, .visual-grid, .col-grid, .deck-grid){justify-content:center;}
 /* ===== 1.77 PC ===== */
 /* folder and binder tiles start at the left, under their heading */
@@ -11285,17 +11290,17 @@ lsBigReady();
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.30';
+const APP_VERSION = '4.31';
 const CHANGELOG_NOTES = {
   en: [
-    "Top commanders: price and deck count",
-    "Scanner: no false split cards",
-    "Scanner: labels go when you turn a page"
+    "Scanner: binder page works again",
+    "Scanner: also on a slow camera",
+    "PC: 6 bigger tiles per row"
   ],
   nl: [
-    "Top-commanders: prijs en aantal decks",
-    "Scanner: geen valse splitkaarten meer",
-    "Scanner: meldingen weg bij omslaan"
+    "Scanner: bindervel werkt weer",
+    "Scanner: ook bij een trage camera",
+    "Pc: 6 grotere tegels per rij"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -11305,6 +11310,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-19';
 const CHANGELOG_HISTORY = [
+  { v: '4.30', d: '2026-12-19',
+    en: ["Top commanders: price and deck count", "Scanner: no false split cards", "Scanner: labels go when you turn a page"],
+    nl: ["Top-commanders: prijs en aantal decks", "Scanner: geen valse splitkaarten meer", "Scanner: meldingen weg bij omslaan"] },
   { v: '4.29', d: '2026-12-19',
     en: ["Scanner: no double scans of one card", "Scanner: rules text no longer a card", "Binder page: rescan only the missing", "Move menu: folders in the new style", "AI judge: pick the format, Admiral too"],
     nl: ["Scanner: geen dubbele scans meer", "Scanner: regeltekst is geen kaart meer", "Bindervel: alleen ontbrekende erbij", "Verplaatsmenu: mappen in nieuwe stijl", "AI-judge: kies je format, ook Admiral"] },
@@ -19632,9 +19640,9 @@ function scanReadCells(f, cells){
     return !L.some(m=>{
       if(m === l || m.t.trim().length < 2) return false;
       // below, within the card: the picture should be there, not text
-      if(m.t.trim().length >= 3 && m.cx > l.x0 - 0.02 * cw && m.cx < l.x0 + 0.85 * cw && m.y0 > l.y1 - 0.3 * lh && m.y0 - l.y1 < Math.min(0.28 * ch, 8 * lh)) return true;
+      if(m.t.trim().length >= 3 && m.cx > l.x0 - 0.02 * cw && m.cx < l.x0 + 0.85 * cw && m.y0 > l.y1 + Math.min(0.02 * ch, lh) && m.y0 - l.y1 < Math.min(0.28 * ch, 8 * lh)) return true;
       // right above, on the same text column: a line of rules text
-      return m.x1 > l.x0 && m.x0 < l.x1 && m.y1 <= l.y0 + 0.3 * lh && l.y0 - m.y1 < 1.0 * lh;
+      return m.x1 > l.x0 && m.x0 < l.x1 && m.y1 <= l.y0 + 0.3 * lh && l.y0 - m.y1 < 0.8 * lh;
     }); };
   const flat = (l)=>(l.x1 - l.x0) >= (l.y1 - l.y0);
   const found = [];
@@ -19662,13 +19670,20 @@ function scanGridFrame(reads, now, turned){
   const sc = _sc, cells = sc.cells;
   if(!sc.pg) sc.pg = { add: new Map(), items: new Map() };
   if(!sc.cand) sc.cand = new Map();
+  // 4.31: a sharp binder frame can take a second or two on a phone, so a
+  // card counts as seen twice by FRAMES (two of the last three of its kind),
+  // not by the clock
+  const fk = turned ? 'rotN' : 'upN';
+  sc[fk] = (sc[fk] || 0) + 1;
   if(!turned){
-    if(reads.length) sc._lastRead = now;   // 4.29: an empty moment (a hand, a shaky phone) no longer starts a new page
+    if(sc._upAt) sc._dt = sc._dt ? sc._dt * 0.7 + (now - sc._upAt) * 0.3 : now - sc._upAt;
+    sc._upAt = now;
   }
   const cnt = new Map(); reads.forEach(r=>cnt.set(r.key, (cnt.get(r.key) || 0) + 1));
-  cnt.forEach((n, key)=>{ const c = sc.cand.get(key); if(c && now - c.last < 1600){ c.n++; c.last = now; } else sc.cand.set(key, { n: 1, last: now }); });
+  cnt.forEach((n, key)=>{ const ck = (turned ? 'r|' : 'u|') + key, c = sc.cand.get(ck); if(c && sc[fk] - c.f <= 2){ c.n++; c.f = sc[fk]; } else sc.cand.set(ck, { n: 1, f: sc[fk] }); });
+  const candN = (key)=>Math.max((sc.cand.get('u|' + key) || {}).n || 0, (sc.cand.get('r|' + key) || {}).n || 0);
   if(!turned && sc.pg.add.size){
-    const keys = Array.from(cnt.keys()), fresh = keys.filter(k=>!sc.pg.add.has(k) && sc.cand.get(k).n >= 2);
+    const keys = Array.from(cnt.keys()), fresh = keys.filter(k=>!sc.pg.add.has(k) && candN(k) >= 2);
     if(fresh.length >= 3 && !keys.some(k=>sc.pg.add.has(k))){
       sc.pg = { add: new Map(), items: new Map() };
       cells.forEach((c, i)=>scanCellClear(i));   // 4.30: a new page: the old labels go
@@ -19682,8 +19697,8 @@ function scanGridFrame(reads, now, turned){
     r.slot = bi; if(bi >= 0) used.add(bi);
   });
   reads.forEach(r=>{
-    const key = r.key, c = sc.cand.get(key);
-    if(c.n < 2) return;   // 4.30: also a card on its side
+    const key = r.key;
+    if(candN(key) < 2) return;   // 4.30: also a card on its side
     const have = sc.pg.add.get(key) || 0, want = cnt.get(key) || 0;
     let its = sc.pg.items.get(key) || [];
     if(want > have){
@@ -19715,8 +19730,9 @@ function scanGridFrame(reads, now, turned){
     const el = scanToastEl(i); if(!el) return;
     // 4.30: a label fades when its card is not seen, and goes after a while
     // (the page was turned) -- or at once when it belonged to an earlier page
-    if((c.key && !sc.pg.add.has(c.key)) || now - c.seen > 3000){ scanCellClear(i); return; }
-    if(now - c.seen > 1200) el.classList.add('dim');
+    const dt = sc._dt || 0;
+    if((c.key && !sc.pg.add.has(c.key)) || now - c.seen > Math.max(3000, dt * 3.5)){ scanCellClear(i); return; }
+    if(now - c.seen > Math.max(1200, dt * 1.5)) el.classList.add('dim');
   });
 }
 /* One card: a frame read turned a quarter only brings a name, and only a
