@@ -293,7 +293,7 @@ export async function onProfileApi(req, env, json, underLimit){
     const nameOf = async (x)=>{ if(names[x] == null){ const p = x === pid ? me : await getP(x); names[x] = (p && p.name) || ''; } return names[x]; };
     const likers = []; for(const x of so.likes || []) likers.push(await nameOf(x));
     const comments = [];
-    for(const c of so.cm || []) comments.push({ id: c.id, name: c.name || await nameOf(c.by), x: c.x, t: c.t, card: c.card || '', mine: c.by === pid, del: c.by === pid || fp === pid });
+    for(const c of so.cm || []) comments.push({ id: c.id, name: c.name || await nameOf(c.by), x: c.x, t: c.t, card: c.card || '', re: c.re || '', mine: c.by === pid, del: c.by === pid || fp === pid });   // 4.45: re = the comment it answers
     const sg = [];   // 4.1: the shared list of suggested cuts and adds
     for(const x of so.sg || []) sg.push({ id: x.id, k: x.k, card: x.card, n: x.n || 1, x: x.x || '', name: x.name || await nameOf(x.by), t: x.t, upd: x.upd || 0, ename: x.ename || '', mine: x.by === pid, edit: x.by === pid || fp === pid });
     return json({ ok: true, likes: (so.likes || []).length, liked: (so.likes || []).includes(pid), likers, comments, sg, owner: fp === pid });
@@ -326,13 +326,15 @@ export async function onProfileApi(req, env, json, underLimit){
     const card = str(String(body.card || '').trim(), 120);
     const c = { id: newCode(), by: pid, name: (me && me.name) || '', x, t: Date.now() };
     if(card) c.card = card;
+    const re = str(String(body.re || '').trim(), 40);   // 4.45: a reply names the comment it answers (one level)
+    if(re){ const par = so.cm.find(o=>o.id === re && !o.re); if(par){ c.re = re; if(!card && par.card) c.card = par.card; } }
     so.cm = so.cm.concat([c]).slice(-MAX_COMMENTS);
     await st.setJSON('ps:' + fp + ':' + id, so);
     const snip0 = x.length > 90 ? x.slice(0, 88) + '\u2026' : x, snip = card ? card + ': ' + snip0 : snip0;
     if(fp !== pid) await pushEvent(fp, acc.p, { k: 'cmt', owner: fp, deck: id, dn: acc.entry.n, x: snip });
     const others = [...new Set(so.cm.map(o=>o.by))].filter(o=>o !== pid && o !== fp).slice(0, 20);
     for(const o of others){ const p = await getP(o); if(p) await pushEvent(o, p, { k: 're', owner: fp, deck: id, dn: acc.entry.n, x: snip }); }
-    return json({ ok: true, comment: { id: c.id, name: c.name, x: c.x, t: c.t, card: c.card || '', mine: true, del: true } });
+    return json({ ok: true, comment: { id: c.id, name: c.name, x: c.x, t: c.t, card: c.card || '', re: c.re || '', mine: true, del: true } });
   }
   if(a === 'uncomment'){
     const fp = String(body.pid || ''), id = String(body.id || ''), cid = String(body.cid || '');
