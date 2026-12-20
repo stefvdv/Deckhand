@@ -11343,15 +11343,15 @@ lsBigReady();
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.40';
+const APP_VERSION = '4.41';
 const CHANGELOG_NOTES = {
   en: [
-    "Price chart: exact values on the side",
-    "One printing: today's price everywhere"
+    "Search: same price as the live list",
+    "Budget: goes by today's price"
   ],
   nl: [
-    "Prijsgrafiek: zijkant klopt nu precies",
-    "Eén versie: overal de prijs van vandaag"
+    "Zoeken: zelfde prijs als live-lijst",
+    "Budget: kijkt naar prijs van vandaag"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -11361,6 +11361,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-20';
 const CHANGELOG_HISTORY = [
+  { v: '4.40', d: '2026-12-20',
+    en: ["Price chart: exact values on the side", "One printing: today's price everywhere"],
+    nl: ["Prijsgrafiek: zijkant klopt nu precies", "Eén versie: overal de prijs van vandaag"] },
   { v: '4.39', d: '2026-12-20',
     en: ["Scanner: binder page button put away", "Scanner: pauses while list is open"],
     nl: ["Scanner: bindervel-knop weggehaald", "Scanner: pauzeert als lijst open is"] },
@@ -36800,6 +36803,13 @@ function cmpSimilarity(a, b){
 }
 /* A slim local-database card dressed as a Scryfall card, so tiles, prices,
    and card sheets treat it like any search result. */
+/* 4.41: a card from the phone's database is priced at TODAY's number (the
+   daily file: its cheapest printing), the same number the live list, the
+   deck and the price chart show; the weekly one is only the fallback */
+function bulkDayEur(c){
+  try{ if(_dPrices){ const d = _dPrices.get(String(c.n).toLowerCase()); if(typeof d === 'number' && isFinite(d)) return d; } }catch(e){}
+  return c.eur != null ? c.eur : null;
+}
 function bulkToCardish(c){
   if(!c || !c.id) return null;
   const img = (size)=>'https://cards.scryfall.io/' + size + '/front/' + c.id[0] + '/' + c.id[1] + '/' + c.id + '.jpg';
@@ -36811,7 +36821,7 @@ function bulkToCardish(c){
     keywords: c.kw || [], layout: c.ly, set: c.st, set_name: c.sn,
     collector_number: c.cn, rarity: c.r, edhrec_rank: c.rk,
     power: c.pw, toughness: c.tg,
-    prices: { eur: c.eur != null ? String(c.eur) : null, eur_foil: c.eurf != null ? String(c.eurf) : null },
+    prices: { eur: bulkDayEur(c) != null ? String(bulkDayEur(c)) : null, eur_foil: c.eurf != null ? String(c.eurf) : null },
     legalities: Object.assign({ commander: c.lg || 'legal' }, c.lx ? LX_FORMATS.reduce((o, f, i)=>{ o[f] = LX_WORD[c.lx[i]] || 'not_legal'; return o; }, {}) : {}),
     image_uris: { small: img('small'), normal: img('normal'), large: img('large') },
     card_faces: (c.f && c.f.length) ? c.f.map(fc=>({ name: fc.name, mana_cost: fc.mc || '', type_line: fc.tl || '',
@@ -36827,7 +36837,7 @@ function _bulkSweep(ix, src, srcWords, ciSet, maxEur, skipName){
   if(!ix || !ix.cards || !srcWords.size) return out;
   for(const bc of ix.cards){
     if(bc.lg !== 'legal' || bc.n === skipName) continue;
-    if(maxEur != null && (bc.eur == null || bc.eur > maxEur)) continue;
+    if(maxEur != null){ const be = bulkDayEur(bc); if(be == null || be > maxEur) continue; }
     if(ciSet && ![...(bc.ci || '')].every(ch=>ciSet.has(ch))) continue;
     if(/\bLand\b/.test(String(bc.tl || '').split('//')[0])) continue;
     const cw = magicWordSet(bc);
@@ -37125,7 +37135,7 @@ function simLocalPools(ix, card, feats, tags, ciSet, ceiling){
   const tg = tagOk ? tags.map(t=>[t, out['otag:' + t]]) : [];
   for(const bc of ix.cards){
     if(bc.lg !== 'legal' || bc.n === card.name) continue;
-    if(ceiling != null && (bc.eur == null || bc.eur > ceiling)) continue;   // 2.74: Budget's price line
+    if(ceiling != null){ const be = bulkDayEur(bc); if(be == null || be > ceiling) continue; }   // 2.74: Budget's price line
     if(/\bLand\b/.test(String(bc.tl || '').split('//')[0])) continue;
     if(ciSet && ![...(bc.ci || '')].every(ch=>ciSet.has(ch))) continue;
     if(txt.length){
@@ -42911,7 +42921,7 @@ function localBudgetPools(tags, ident, ceiling, inDeck){
   const ciSet = new Set((ident || []).map(x=>String(x).toUpperCase()));
   for(const bc of ix.cards){
     if(bc.lg !== 'legal') continue;
-    if(bc.eur == null || bc.eur > ceiling) continue;
+    { const be = bulkDayEur(bc); if(be == null || be > ceiling) continue; }
     if(ciSet.size && ![...(bc.ci || '')].every(ch=>ciSet.has(ch))) continue;
     if(inDeck && inDeck.has(bc.n)) continue;
     const isLand = /\bLand\b/.test(String(bc.tl || '').split('//')[0]);
