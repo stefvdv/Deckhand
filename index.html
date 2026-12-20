@@ -11343,21 +11343,15 @@ lsBigReady();
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.38';
+const APP_VERSION = '4.39';
 const CHANGELOG_NOTES = {
   en: [
-    "Scanner: set and number read first",
-    "Scanner: two proofs = counted at once",
-    "Scan list: ✨ makes one copy foil",
-    "Scan list: same card is one row",
-    "Inspire me: sharp pet card pictures"
+    "Scanner: binder page button put away",
+    "Scanner: pauses while list is open"
   ],
   nl: [
-    "Scanner: eerst set en nummer",
-    "Scanner: twee bewijzen = meteen raak",
-    "Scanlijst: ✨ maakt één exemplaar foil",
-    "Scanlijst: zelfde kaart is één rij",
-    "Inspireer mij: scherpe kaartplaatjes"
+    "Scanner: bindervel-knop weggehaald",
+    "Scanner: pauzeert als lijst open is"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -11367,6 +11361,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-20';
 const CHANGELOG_HISTORY = [
+  { v: '4.38', d: '2026-12-20',
+    en: ["Scanner: set and number read first", "Scanner: two proofs = counted at once", "Scan list: ✨ makes one copy foil", "Scan list: same card is one row", "Inspire me: sharp pet card pictures"],
+    nl: ["Scanner: eerst set en nummer", "Scanner: twee bewijzen = meteen raak", "Scanlijst: ✨ maakt één exemplaar foil", "Scanlijst: zelfde kaart is één rij", "Inspireer mij: scherpe kaartplaatjes"] },
   { v: '4.37', d: '2026-12-20',
     en: ["Scanner: one card known by its art", "Scanner: name unreadable? art works", "Scanner: right printing from the art", "Scanner: frame now has card shape"],
     nl: ["Scanner: losse kaart herkend op art", "Scanner: naam onleesbaar? art werkt", "Scanner: juiste versie via de art", "Scanner: kader heeft nu kaartvorm"] },
@@ -20354,8 +20351,19 @@ function scanCellStep(i, r, now, turned){
     }
   }
 }
-function scanOnFrame(f){
+/* 4.39: the whole scan list open = scanning stops (the camera too);
+   folded away again, it carries on */
+function scanPause(on){
   const sc = _sc; if(!sc) return;
+  sc.paused = !!on;
+  if(!sc.native || !sc.ready) return;
+  try{
+    if(on) window.DeckhandScan.stop();
+    else { window.DeckhandScan.start(scanPlace()); scanTellMode(); }
+  }catch(e){}
+}
+function scanOnFrame(f){
+  const sc = _sc; if(!sc || sc.paused) return;
   if(!sc.cells) scanLayout();
   if(!sc.cells) return;
   const now = Date.now(), turned = !!f.r;
@@ -20435,15 +20443,15 @@ async function openScanner(opts){
   const el = document.createElement('div');
   el.id = 'scanScreen'; if(!native) el.className = 'sc-web';
   el.innerHTML = `<div class="sc-cam" id="scCam"><div class="sc-frame"></div><div class="sc-grid" id="scGridBox"><i class="v" style="left:33.333%"></i><i class="v" style="left:66.667%"></i><i class="h" style="top:33.333%"></i><i class="h" style="top:66.667%"></i></div><div class="sc-msg" id="scMsg"></div><div class="sc-cts" id="scCts"></div><div class="sc-hint" id="scHint"></div>
-      <div class="sc-top"><button type="button" class="sc-btn" id="scGrid" title="${T('Bindervel 3×3', 'Binder page 3×3')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M9.2 3.5v17M14.8 3.5v17M3.5 9.2h17M3.5 14.8h17"/></svg></button><button type="button" class="sc-btn" id="scTorch" hidden title="${T('Lamp', 'Light')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2h6l-1 7h3l-7 13 1-9H7z"/></svg></button><button type="button" class="sc-btn" id="scClose" title="${T('Sluiten', 'Close')}">\u2715</button></div></div>
+      <div class="sc-top"><button type="button" class="sc-btn" id="scTorch" hidden title="${T('Lamp', 'Light')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2h6l-1 7h3l-7 13 1-9H7z"/></svg></button><button type="button" class="sc-btn" id="scClose" title="${T('Sluiten', 'Close')}">\u2715</button></div></div>
     <div class="sc-panel">
       <div class="sc-foot"><button type="button" class="ghost-btn" id="scClear">${T('Wis lijst', 'Clear list')}</button><button type="button" class="primary-btn" id="scDone">${T('Klaar', 'Done')}</button></div>
       <div class="sc-list" id="scList"></div>
-      <div class="sc-head"><b>${T('Scanlijst', 'Scan list')}</b>${infoBtnHtml(T('Elke herkende kaart komt hier. Tik een kaart voor een andere versie. Met Klaar kies je waar ze heen gaan. Eén kaart herkent hij aan set en nummer, naam of art. Met \u2728 wordt één exemplaar foil. Met het rasterknopje bovenin scan je een heel bindervel: elke kaart in beeld telt, ook als het vel niet precies in het raster valt.', 'Every card recognised lands here. Tap a card for another printing. Done lets you choose where they go. One card is known by its set and number, name or art. \u2728 makes one copy foil. The grid button at the top scans a whole binder page: every card in view counts, even when the page is not exactly in the grid.'))}<span class="sc-tot"><span id="scCount"></span><span id="scTot"></span></span><button type="button" class="sc-fold" id="scFold" title="${T('Hele lijst', 'Whole list')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button></div>
+      <div class="sc-head"><b>${T('Scanlijst', 'Scan list')}</b>${infoBtnHtml(T('Elke herkende kaart komt hier. Tik een kaart voor een andere versie. Met Klaar kies je waar ze heen gaan. Eén kaart herkent hij aan set en nummer, naam of art. Met \u2728 wordt één exemplaar foil. Zolang de hele lijst open is, scant hij niet.', 'Every card recognised lands here. Tap a card for another printing. Done lets you choose where they go. One card is known by its set and number, name or art. \u2728 makes one copy foil. While the whole list is open, scanning stops.'))}<span class="sc-tot"><span id="scCount"></span><span id="scTot"></span></span><button type="button" class="sc-fold" id="scFold" title="${T('Hele lijst', 'Whole list')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button></div>
     </div>`;
   document.body.appendChild(el);
   document.documentElement.classList.add('scan-on');
-  _sc = { deckId: opts.deckId || null, native, box: null, cells: null, grid: scanGridOn(), torch: false, lit: false, gen: 0 };
+  _sc = { deckId: opts.deckId || null, native, box: null, cells: null, grid: false, torch: false, lit: false, gen: 0 };
   scanLayout();
   const close = ()=>{
     try{ if(native) window.DeckhandScan.stop(); }catch(e){}
@@ -20461,13 +20469,14 @@ async function openScanner(opts){
   pushOverlay('scanScreen', close);
   scanPaintList();
   el.querySelector('#scClose').addEventListener('click', ()=>closeTopOverlay());
-  el.querySelector('#scGrid').addEventListener('click', ()=>{
+  // 4.39: the binder page button is put away for later; its code stays
+  el.querySelector('#scGrid')?.addEventListener('click', ()=>{
     const sc = _sc; if(!sc) return;
     sc.grid = !sc.grid; try{ localStorage.setItem(SCAN_GRID_LS, sc.grid ? '1' : '0'); }catch(e){}
     scanLayout(); scanTellMode();
     toast(sc.grid ? T('Bindervel: 9 kaarten tegelijk', 'Binder page: 9 cards at once') : T('Eén kaart tegelijk', 'One card at a time'), 1600);
   });
-  el.querySelector('#scFold').addEventListener('click', ()=>{ const open = el.classList.toggle('sc-open'); const b = el.querySelector('#scFold'); b.title = open ? T('Inklappen', 'Fold away') : T('Hele lijst', 'Whole list'); const l = el.querySelector('#scList'); if(l) l.scrollTop = 0; });
+  el.querySelector('#scFold').addEventListener('click', ()=>{ const open = el.classList.toggle('sc-open'); scanPause(open); const b = el.querySelector('#scFold'); b.title = open ? T('Inklappen', 'Fold away') : T('Hele lijst', 'Whole list'); const l = el.querySelector('#scList'); if(l) l.scrollTop = 0; });
   el.querySelector('#scTorch').addEventListener('click', (e)=>{ const sc = _sc; if(!sc) return; sc.lit = !sc.lit; e.currentTarget.classList.toggle('on', sc.lit); try{ window.DeckhandScan.torch(sc.lit); }catch(err){} });
   el.querySelector('#scCam').addEventListener('click', (e)=>{ if(!native || e.target.closest('button')) return; const r = e.currentTarget.getBoundingClientRect(); try{ window.DeckhandScan.focus((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); }catch(err){} });
   el.querySelector('#scList').addEventListener('click', (e)=>{
@@ -20492,6 +20501,8 @@ async function openScanner(opts){
   ahReady().then(()=>ahUpdate()).catch(()=>{});
   setTimeout(()=>{ try{ scanSetCnIndex(); }catch(e){} }, 300);
   scanMsg('');
+  _sc.ready = true;
+  if(_sc.paused) return;   // the list was opened while the database loaded: the camera starts when it folds away
   try{ window.DeckhandScan.start(scanPlace()); scanTellMode(); }catch(err){ scanMsg(T('De camera start niet.', 'The camera does not start.')); }
 }
 /* Done: where the scanned cards go */
