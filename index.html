@@ -11340,19 +11340,19 @@ lsBigReady();
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.36';
+const APP_VERSION = '4.37';
 const CHANGELOG_NOTES = {
   en: [
-    "Scanner: binder page on slow phones",
-    "Scanner: reads names again as in 4.28",
-    "Scanner: rules text drops off the list",
-    "Scanner: page turn without doubles"
+    "Scanner: one card known by its art",
+    "Scanner: name unreadable? art works",
+    "Scanner: right printing from the art",
+    "Scanner: frame now has card shape"
   ],
   nl: [
-    "Scanner: bindervel ook op trage telefoon",
-    "Scanner: leest namen weer als in 4.28",
-    "Scanner: regeltekst gaat van de lijst",
-    "Scanner: omslaan zonder dubbele"
+    "Scanner: losse kaart herkend op art",
+    "Scanner: naam onleesbaar? art werkt",
+    "Scanner: juiste versie via de art",
+    "Scanner: kader heeft nu kaartvorm"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -11362,6 +11362,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-20';
 const CHANGELOG_HISTORY = [
+  { v: '4.36', d: '2026-12-20',
+    en: ["Scanner: binder page on slow phones", "Scanner: reads names again as in 4.28", "Scanner: rules text drops off the list", "Scanner: page turn without doubles"],
+    nl: ["Scanner: bindervel ook op trage telefoon", "Scanner: leest namen weer als in 4.28", "Scanner: regeltekst gaat van de lijst", "Scanner: omslaan zonder dubbele"] },
   { v: '4.35', d: '2026-12-19',
     en: ["Add to deck: new deck asks the format", "Scanner: binder page reads all 9 again", "Scanner: page may sit off the grid", "Scanner: tilted page also works", "Scanner: tip when it sees no card"],
     nl: ["Aan deck toevoegen: nieuw vraagt format", "Scanner: bindervel leest weer alle 9", "Scanner: vel mag naast het raster", "Scanner: scheef vel werkt ook", "Scanner: tip als hij niets ziet"] },
@@ -19648,6 +19651,196 @@ function scanRead(f){
   }
   return scanMatch(lines);
 }
+/* 4.37: one card is also known by its ART. The weekly art file
+   (arthash.tsv.gz: "name<TAB>set<TAB>cn<TAB>hash" per printing, made by
+   scripts/build-arthash.mjs) holds a 64-bit fingerprint of every printing's
+   art. The Android app sends a small grey copy of each camera picture (g);
+   the card is found in it, its art fingerprinted the same way, and the
+   nearest printing named. A card whose name cannot be read (another
+   language, a worn name bar) is still known, and a name read without its
+   set and number gets its exact printing. The hash functions are a copy
+   of the ones in build-arthash.mjs: they must give the same bits. */
+const AH_FILE = './arthash.tsv.gz';
+let _ahLoadP = null, _ahFetchP = null, _ahBuilt = '', _ahLast = '';
+const AH_REGION = [0.12, 0.14, 0.88, 0.52];
+let _ah = null;
+function ahParse(text){
+  let n = 1; for(let i = 0; i < text.length; i++) if(text.charCodeAt(i) === 10) n++;
+  const H = new Uint32Array(n * 2), O = new Int32Array(n); let c = 0, i = 0;
+  while(i < text.length){
+    let j = text.indexOf('\n', i); if(j < 0) j = text.length;
+    const t = text.lastIndexOf('\t', j - 1);
+    if(t > i && j - t === 17){ H[c * 2] = parseInt(text.slice(t + 1, t + 9), 16) >>> 0; H[c * 2 + 1] = parseInt(text.slice(t + 9, j), 16) >>> 0; O[c] = i; c++; }
+    i = j + 1;
+  }
+  _ah = { text, H, O, n: c, byName: null };
+  return _ah;
+}
+function ahRow(i){ const a = _ah, s = a.O[i], e = a.text.indexOf('\n', s); const p = a.text.slice(s, e < 0 ? a.text.length : e).split('\t'); return { name: p[0], set: p[1], cn: p[2] }; }
+function ahName(i){ const a = _ah, s = a.O[i]; return a.text.slice(s, a.text.indexOf('\t', s)); }
+function ahPop(x){ x -= (x >>> 1) & 0x55555555; x = (x & 0x33333333) + ((x >>> 2) & 0x33333333); return Math.imul((x + (x >>> 4)) & 0x0F0F0F0F, 0x01010101) >>> 24; }
+/* the nearest printing to a hash: best distance, and the best distance of a
+   card with ANOTHER name (the margin says how sure) */
+function ahNearest(h, list){
+  const a = _ah, H = a.H, h0 = h[0], h1 = h[1];
+  let b1 = 99, bi = -1, b2 = 99, bn = null;
+  const one = (i)=>{
+    const d = ahPop(H[i * 2] ^ h0) + ahPop(H[i * 2 + 1] ^ h1);
+    if(d >= b2) return;
+    if(d < b1){ const nm = ahName(i); if(bi < 0 || nm !== bn) b2 = b1; b1 = d; bi = i; bn = nm; }
+    else { if(ahName(i) !== bn) b2 = d; }
+  };
+  if(list) for(const i of list) one(i); else for(let i = 0; i < a.n; i++) one(i);
+  return { i: bi, d: b1, d2: b2 };
+}
+let _ahCos = null;
+function ahHash(g){
+  if(!_ahCos){ _ahCos = new Float64Array(256); for(let u = 0; u < 8; u++) for(let x = 0; x < 32; x++) _ahCos[u * 32 + x] = Math.cos((2 * x + 1) * u * Math.PI / 64); }
+  const tmp = new Float64Array(256), d = new Float64Array(64);
+  for(let y = 0; y < 32; y++) for(let u = 0; u < 8; u++){ let s = 0; for(let x = 0; x < 32; x++) s += g[y * 32 + x] * _ahCos[u * 32 + x]; tmp[u * 32 + y] = s; }
+  for(let v = 0; v < 8; v++) for(let u = 0; u < 8; u++){ let s = 0; for(let y = 0; y < 32; y++) s += tmp[u * 32 + y] * _ahCos[v * 32 + y]; d[v * 8 + u] = s; }
+  const med = Array.from(d).slice(1).sort((a, b)=>a - b)[31];
+  let hi = 0, lo = 0;
+  for(let i = 0; i < 64; i++) if(d[i] > med){ if(i < 32) hi |= (1 << i); else lo |= (1 << (i - 32)); }
+  return [hi >>> 0, lo >>> 0];
+}
+/* the art of a card that lies in the grey picture as rect r {x, y, w, h, a}
+   (pixels of the picture, a = turn in radians): 32x32 averages */
+function ahGrayAt(px, pw, ph, r){
+  const out = new Float64Array(1024), S = 4, ca = Math.cos(r.a || 0), sa = Math.sin(r.a || 0), cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+  const U0 = AH_REGION[0], V0 = AH_REGION[1], UW = AH_REGION[2] - U0, VH = AH_REGION[3] - V0;
+  for(let gy = 0; gy < 32; gy++) for(let gx = 0; gx < 32; gx++){
+    let s = 0;
+    for(let sy = 0; sy < S; sy++) for(let sx = 0; sx < S; sx++){
+      const u = (U0 + (gx + (sx + 0.5) / S) / 32 * UW - 0.5) * r.w, v = (V0 + (gy + (sy + 0.5) / S) / 32 * VH - 0.5) * r.h;
+      let x = cx + u * ca - v * sa - 0.5, y = cy + u * sa + v * ca - 0.5;
+      if(x < 0) x = 0; else if(x > pw - 1.001) x = pw - 1.001;
+      if(y < 0) y = 0; else if(y > ph - 1.001) y = ph - 1.001;
+      const x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0, k = y0 * pw + x0;
+      s += (px[k] * (1 - fx) + px[k + 1] * fx) * (1 - fy) + (px[k + pw] * (1 - fx) + px[k + pw + 1] * fx) * fy;
+    }
+    out[gy * 32 + gx] = s / (S * S);
+  }
+  return out;
+}
+/* how well a card at (cx, cy), cw x ch, sits on the picture's edges: its
+   outline and its art box (no text there) */
+function ahFitter(px, pw, ph){
+  const RX = new Float32Array(pw * ph), CY = new Float32Array(pw * ph);
+  for(let y = 1; y < ph - 1; y++){ let s = 0; for(let x = 0; x < pw; x++){ const k = y * pw + x; s += Math.abs(px[k + pw] - px[k - pw]); RX[k] = s; } }
+  for(let x = 1; x < pw - 1; x++){ let s = 0; for(let y = 0; y < ph; y++){ const k = y * pw + x; s += Math.abs(px[k + 1] - px[k - 1]); CY[k] = s; } }
+  const hl = (y, a, b)=>{ y = Math.round(y); a = Math.max(0, Math.round(a)); b = Math.min(pw - 1, Math.round(b)); if(y < 1 || y > ph - 2 || b - a < 4) return 0; return (RX[y * pw + b] - RX[y * pw + a]) / (b - a); };
+  const vl = (x, a, b)=>{ x = Math.round(x); a = Math.max(0, Math.round(a)); b = Math.min(ph - 1, Math.round(b)); if(x < 1 || x > pw - 2 || b - a < 4) return 0; return (CY[b * pw + x] - CY[a * pw + x]) / (b - a); };
+  return (cx, cy, cw, ch)=>{
+    const X = (u)=>cx + u * cw, Y = (v)=>cy + v * ch;
+    return vl(X(0), Y(0.1), Y(0.9)) + vl(X(1), Y(0.1), Y(0.9)) + hl(Y(0), X(0.1), X(0.9)) + hl(Y(1), X(0.1), X(0.9))
+      + vl(X(0.08), Y(0.13), Y(0.54)) + vl(X(0.92), Y(0.13), Y(0.54)) + hl(Y(0.115), X(0.1), X(0.9)) + hl(Y(0.555), X(0.1), X(0.9));
+  };
+}
+function ahScale(r, k, dx, dy){ const cx = r.x + r.w / 2 + (dx || 0) * r.w, cy = r.y + r.h / 2 + (dy || 0) * r.h, w = r.w * k, h = r.h * k; return { x: cx - w / 2, y: cy - h / 2, w, h, a: r.a || 0 }; }
+/* the card in the picture: the guide frame is card-shaped and the card is
+   held in it -- a little smaller, a little off. The edges (outline, art
+   box) say where exactly; the closest art decides. fr = the frame in
+   picture pixels, ang = the turn read from the text lines */
+function ahLook(px, pw, ph, fr, ang, list){
+  const fit = ahFitter(px, pw, ph);
+  const all = [], R = Math.round(0.07 * fr.w);
+  for(let k = 0.8; k <= 1.081; k += 0.015){
+    const cw = fr.w * k, ch = cw * 88 / 63, cx0 = fr.x + (fr.w - cw) / 2, cy0 = fr.y + (fr.h - ch) / 2;
+    for(let dy = -R; dy <= R; dy++) for(let dx = -R; dx <= R; dx++) all.push({ x: cx0 + dx, y: cy0 + dy, w: cw, h: ch, s: fit(cx0 + dx, cy0 + dy, cw, ch) });
+  }
+  all.sort((a, b)=>b.s - a.s);
+  const hyps = [];
+  for(const r of all){ if(hyps.every(o=>Math.abs(o.x - r.x) + Math.abs(o.y - r.y) + Math.abs(o.w - r.w) > 0.04 * r.w)) hyps.push(r); if(hyps.length >= 10) break; }
+  let best = null, tries = 0;
+  const test = (r)=>{ tries++; r.a = ang || 0; const h = ahHash(ahGrayAt(px, pw, ph, r)); const m = ahNearest(h, list); if(!best || m.d < best.d || (m.d === best.d && m.d2 > best.d2)) best = Object.assign(m, { r, h }); };
+  hyps.forEach(test);
+  if(best && best.d <= 16){
+    const r0 = best.r;
+    for(const [k, dx, dy] of [[1, 0.012, 0], [1, -0.012, 0], [1, 0, 0.01], [1, 0, -0.01], [1.02, 0, 0], [0.98, 0, 0]]) test(ahScale(r0, k, dx, dy));
+  }
+  if(best) best.tries = tries;
+  return best;
+}
+async function ahReady(){
+  if(_ah) return _ah;
+  if(!_ahLoadP) _ahLoadP = (async ()=>{
+    try{
+      const t = await bulkKvGet('arthash');
+      if(typeof t === 'string' && t.length > 100000){ ahParse(t); const m = await bulkKvGet('arthashMeta'); _ahBuilt = (m && m.built) || ''; }
+    }catch(e){}
+    return _ah;
+  })();
+  return _ahLoadP;
+}
+/* fetched the first time the scanner opens, refreshed at most once a week */
+async function ahUpdate(){
+  if(_ahFetchP) return _ahFetchP;
+  _ahFetchP = (async ()=>{
+    try{
+      if(!('DecompressionStream' in window) || navigator.onLine === false) return false;
+      await ahReady();
+      let m = null; try{ m = await bulkKvGet('arthashMeta'); }catch(e){}
+      if(_ah && m && m.t && Date.now() - m.t < 7 * 864e5) return false;
+      const r = await fetch('arthash-meta.json', { cache: 'no-store' }); if(!r.ok) return false;
+      const meta = await r.json(); if(!meta || !meta.built) return false;
+      if(_ah && meta.built === _ahBuilt){ await bulkKvSet('arthashMeta', { built: _ahBuilt, t: Date.now() }); return false; }
+      const res = await dataFetch(AH_FILE, { cache: 'no-store' }); if(!res.ok || !res.body) return false;
+      const text = await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).text();
+      if(text.length < 100000) return false;          // a thin file is a broken file
+      ahParse(text); _ahBuilt = meta.built;
+      await bulkKvSet('arthash', text); await bulkKvSet('arthashMeta', { built: meta.built, t: Date.now() });
+      try{ sfJournal('arthash: ' + _ah.n + ' printings known by their art'); }catch(e){}
+      return true;
+    }catch(e){ return false; }
+    finally{ _ahFetchP = null; }
+  })();
+  return _ahFetchP;
+}
+function ahByName(key){
+  const a = _ah; if(!a) return null;
+  if(!a.byName){ const m = new Map(); for(let i = 0; i < a.n; i++){ const k = ahName(i).toLowerCase(); let l = m.get(k); if(!l) m.set(k, l = []); l.push(i); } a.byName = m; }
+  return a.byName.get(key) || a.byName.get(String(key).split(' // ')[0]) || null;
+}
+/* the camera's grey picture and the guide frame in its pixels */
+function ahPicture(f){
+  const sc = _sc, box = sc && sc.box, cell = sc && sc.cells && sc.cells[0];
+  if(!f.g || !f.tw || !f.th || !f.fw || !f.fh || !box || !cell) return null;
+  const b = atob(f.g); if(b.length < f.tw * f.th) return null;
+  const px = new Uint8Array(f.tw * f.th); for(let i = 0; i < px.length; i++) px[i] = b.charCodeAt(i);
+  const k = Math.max(box.w / f.fw, box.h / f.fh), sx = f.tw / f.fw, sy = f.th / f.fh;
+  const X = (x)=>(f.fw / 2 + (x - box.w / 2) / k) * sx, Y = (y)=>(f.fh / 2 + (y - box.h / 2) / k) * sy;
+  // the card's turn: the slope of the longer text lines
+  const ang = [];
+  (f.L || []).forEach(l=>{ const c = l[1]; if(!c) return; const dx = (c[2] - c[0]) / 1000 * f.fw, dy = (c[3] - c[1]) / 1000 * f.fh; if(dx > f.fw * 0.2) ang.push(Math.atan2(dy, dx)); });
+  ang.sort((p, q)=>p - q);
+  const a = ang.length ? Math.max(-0.17, Math.min(0.17, ang[ang.length >> 1])) : 0;
+  return { px, pw: f.tw, ph: f.th, fr: { x: X(cell.x), y: Y(cell.y), w: X(cell.x + cell.w) - X(cell.x), h: Y(cell.y + cell.h) - Y(cell.y) }, a };
+}
+/* one card: a name read without set and number gets the printing its art
+   shows; no name read at all -- the art names the card (only when it is
+   clearly closer to one card than to any other) */
+function scanArt(f, r){
+  if(!_ah || !f.g) return r;
+  if(r && scanPick(r)?.exact) return r;
+  const cell = _sc.cells[0];
+  if(r && cell.lock && cell.lock.key === r.key && (cell.lock.exact || cell.lock.artTried >= 6)) return r;
+  const P = ahPicture(f); if(!P) return r;
+  if(r){
+    const list = ahByName(r.key); if(!list || !list.length) return r;
+    if(cell.lock && cell.lock.key === r.key) cell.lock.artTried = (cell.lock.artTried || 0) + 1;
+    const m = ahLook(P.px, P.pw, P.ph, P.fr, P.a, list);
+    if(m && m.i >= 0 && m.d <= 12){ const row = ahRow(m.i); _ahLast = row.name + ' ' + row.set + ' #' + row.cn + ' (versie, ' + m.d + ')'; return Object.assign({}, r, { cn: String(row.cn).replace(/^0+/, ''), toks: new Set([String(row.set).toUpperCase()]) }); }
+    return r;
+  }
+  const m = ahLook(P.px, P.pw, P.ph, P.fr, P.a, null);
+  if(!m || m.i < 0) return null;
+  const row = ahRow(m.i), key = row.name.toLowerCase();
+  _ahLast = row.name + ' ' + row.set + ' #' + row.cn + ' (' + m.d + '/' + m.d2 + ')';
+  if(m.d > 6 || m.d2 - m.d < 4) return null;
+  if(!(_bulkIdx && _bulkIdx.byName && _bulkIdx.byName.has(key))) return null;
+  return { key, cn: String(row.cn).replace(/^0+/, ''), toks: new Set([String(row.set).toUpperCase()]), art: true };
+}
 /* the printing: the set code and number on the card, else the usual one */
 function scanPick(r){
   const base = _bulkIdx && _bulkIdx.byName.get(r.key); if(!base) return null;
@@ -19687,7 +19880,11 @@ function scanLayout(){
     rect = { x: (W - w) / 2, y: top + (ah - h) / 2, w, h };
     const g = document.getElementById('scGridBox'); if(g) Object.assign(g.style, { left: rect.x + 'px', top: rect.y + 'px', width: rect.w + 'px', height: rect.h + 'px' });
   } else {
-    const fr = cam.querySelector('.sc-frame').getBoundingClientRect(), cr = cam.getBoundingClientRect();
+    // 4.37: the frame is card-shaped, so the card held in it is found exactly (art)
+    const fe = cam.querySelector('.sc-frame'), ax = W * 0.09, ay = 64, aw = W * 0.82, ah = H * 0.94 - 64;
+    let fw = aw, fh = fw * 88 / 63; if(fh > ah){ fh = ah; fw = fh * 63 / 88; }
+    Object.assign(fe.style, { left: (ax + (aw - fw) / 2) + 'px', top: (ay + (ah - fh) / 2) + 'px', width: fw + 'px', height: fh + 'px', right: 'auto', bottom: 'auto' });
+    const fr = fe.getBoundingClientRect(), cr = cam.getBoundingClientRect();
     rect = { x: fr.left - cr.left, y: fr.top - cr.top, w: fr.width, h: fr.height };
   }
   const n = sc.grid ? 3 : 1, cells = [];
@@ -19732,10 +19929,11 @@ function scanAdd(pk, i){
 const _scanDbg = { frames: 0, turned: 0, errs: [], last: [] };
 function scanDbgErr(e){ try{ _scanDbg.errs.push(String(e && e.message || e).slice(0, 80)); if(_scanDbg.errs.length > 5) _scanDbg.errs.shift(); }catch(x){} }
 function scanDbgText(){
-  if(!_scanDbg.frames && !_scanDbg.turned) return '';
+  const art = 'art: ' + (_ah ? _ah.n + ' printings' + (_ahBuilt ? ' (' + String(_ahBuilt).slice(0, 10) + ')' : '') : 'nog niet geladen') + (_ahLast ? ' · laatst: ' + _ahLast : '');
+  if(!_scanDbg.frames && !_scanDbg.turned) return _ah || _ahLast ? '--- scanner ---\n' + art : '';
   const sc = _sc;
   return '--- scanner 3x3 (4.36, vrij op het vel) ---\nbeelden: ' + _scanDbg.frames + ' · kaarten gevolgd ' + (sc && sc.tracks ? sc.tracks.filter(t=>t.k).length : 0) + ' · lijst ' + scanListGet().length
-    + (_scanDbg.errs.length ? '\nfouten: ' + _scanDbg.errs.join(' | ') : '') + '\n' + _scanDbg.last.join('\n');
+    + (_scanDbg.errs.length ? '\nfouten: ' + _scanDbg.errs.join(' | ') : '') + '\n' + art + '\n' + _scanDbg.last.join('\n');
 }
 /* 4.35: a binder page without pockets. Card names are found anywhere in the
    camera picture, and each card is followed by where its name is. The page
@@ -20088,6 +20286,7 @@ function scanOnFrame(f){
     return;
   }
   try{ rs = [scanRead(f)]; }catch(e){ rs = [null]; }
+  try{ rs[0] = scanArt(f, rs[0]); }catch(e){ scanDbgErr(e); }
   sc.cells.forEach((c, i)=>scanCellStep(i, rs[i] || null, now, turned));
 }
 /* APK 2.3: a binder page is read sharper (more pixels for nine small names) */
@@ -20154,7 +20353,7 @@ async function openScanner(opts){
     <div class="sc-panel">
       <div class="sc-foot"><button type="button" class="ghost-btn" id="scClear">${T('Wis lijst', 'Clear list')}</button><button type="button" class="primary-btn" id="scDone">${T('Klaar', 'Done')}</button></div>
       <div class="sc-list" id="scList"></div>
-      <div class="sc-head"><b>${T('Scanlijst', 'Scan list')}</b>${infoBtnHtml(T('Elke herkende kaart komt hier. Tik een kaart voor een andere versie. Met Klaar kies je waar ze heen gaan. Met het rasterknopje bovenin scan je een heel bindervel: elke kaart in beeld telt, ook als het vel niet precies in het raster valt.', 'Every card recognised lands here. Tap a card for another printing. Done lets you choose where they go. The grid button at the top scans a whole binder page: every card in view counts, even when the page is not exactly in the grid.'))}<span class="sc-tot"><span id="scCount"></span><span id="scTot"></span></span><button type="button" class="sc-fold" id="scFold" title="${T('Hele lijst', 'Whole list')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button></div>
+      <div class="sc-head"><b>${T('Scanlijst', 'Scan list')}</b>${infoBtnHtml(T('Elke herkende kaart komt hier. Tik een kaart voor een andere versie. Met Klaar kies je waar ze heen gaan. Eén kaart herkent hij ook aan de art, als de naam niet te lezen is. Met het rasterknopje bovenin scan je een heel bindervel: elke kaart in beeld telt, ook als het vel niet precies in het raster valt.', 'Every card recognised lands here. Tap a card for another printing. Done lets you choose where they go. One card is also known by its art when the name cannot be read. The grid button at the top scans a whole binder page: every card in view counts, even when the page is not exactly in the grid.'))}<span class="sc-tot"><span id="scCount"></span><span id="scTot"></span></span><button type="button" class="sc-fold" id="scFold" title="${T('Hele lijst', 'Whole list')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button></div>
     </div>`;
   document.body.appendChild(el);
   document.documentElement.classList.add('scan-on');
@@ -20203,6 +20402,7 @@ async function openScanner(opts){
   if(!_sc) return;
   if(!scanIndex()){ scanMsg(T('De kaartdatabase staat nog niet op je telefoon. Open eerst Zoeken.', 'The card database is not on your phone yet. Open Search first.')); return; }
   if(!_lp) lpUpdate();
+  ahReady().then(()=>ahUpdate()).catch(()=>{});
   scanMsg('');
   try{ window.DeckhandScan.start(scanPlace()); scanTellMode(); }catch(err){ scanMsg(T('De camera start niet.', 'The camera does not start.')); }
 }
