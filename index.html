@@ -1057,6 +1057,9 @@ html.scan-on body > *:not(#scanScreen):not(#toast):not(.deckpick-scrim):not(#til
 #scanScreen .sc-q{display:flex;align-items:center;gap:4px;}
 #scanScreen .sc-q button{width:30px;height:30px;border-radius:8px;border:1px solid color-mix(in srgb, var(--brass) 45%, transparent);background:transparent;color:var(--brass);font-size:17px;padding:0;}
 #scanScreen .sc-q i{font-style:normal;min-width:20px;text-align:center;color:var(--parchment);font-weight:700;}
+#scanScreen .sc-q button.sc-fb{font-size:14px;}
+#scanScreen .sc-q button.sc-fb.on{background:var(--brass);color:var(--ink-2);}
+#scanScreen .sc-foil{font-style:normal;color:var(--brass);font-weight:700;}
 #scanScreen .sc-empty{color:var(--ink-text);opacity:.8;text-align:center;font-size:13.5px;padding:14px 6px;}
 html.desk #scanScreen{left:50%;right:auto;width:min(520px, 100vw);transform:translateX(-50%);}
 .as-list .deck-tile .tile-soc, .as-list .deck-tile .tile-likes{pointer-events:auto;cursor:pointer;}
@@ -11340,19 +11343,21 @@ lsBigReady();
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.37';
+const APP_VERSION = '4.38';
 const CHANGELOG_NOTES = {
   en: [
-    "Scanner: one card known by its art",
-    "Scanner: name unreadable? art works",
-    "Scanner: right printing from the art",
-    "Scanner: frame now has card shape"
+    "Scanner: set and number read first",
+    "Scanner: two proofs = counted at once",
+    "Scan list: ✨ makes one copy foil",
+    "Scan list: same card is one row",
+    "Inspire me: sharp pet card pictures"
   ],
   nl: [
-    "Scanner: losse kaart herkend op art",
-    "Scanner: naam onleesbaar? art werkt",
-    "Scanner: juiste versie via de art",
-    "Scanner: kader heeft nu kaartvorm"
+    "Scanner: eerst set en nummer",
+    "Scanner: twee bewijzen = meteen raak",
+    "Scanlijst: ✨ maakt één exemplaar foil",
+    "Scanlijst: zelfde kaart is één rij",
+    "Inspireer mij: scherpe kaartplaatjes"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -11362,6 +11367,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-20';
 const CHANGELOG_HISTORY = [
+  { v: '4.37', d: '2026-12-20',
+    en: ["Scanner: one card known by its art", "Scanner: name unreadable? art works", "Scanner: right printing from the art", "Scanner: frame now has card shape"],
+    nl: ["Scanner: losse kaart herkend op art", "Scanner: naam onleesbaar? art werkt", "Scanner: juiste versie via de art", "Scanner: kader heeft nu kaartvorm"] },
   { v: '4.36', d: '2026-12-20',
     en: ["Scanner: binder page on slow phones", "Scanner: reads names again as in 4.28", "Scanner: rules text drops off the list", "Scanner: page turn without doubles"],
     nl: ["Scanner: bindervel ook op trage telefoon", "Scanner: leest namen weer als in 4.28", "Scanner: regeltekst gaat van de lijst", "Scanner: omslaan zonder dubbele"] },
@@ -14574,6 +14582,8 @@ async function guideTypeList(){
 }
 // Pet-card candidates: the cards of the themes your answers lean on, in
 // colours you did not rule out; the generic staples every list shares drop out.
+/* 4.38: pet cards in the same sharp picture as every other card grid */
+function guidePetImg(bc){ try{ const c = bc ? bulkToCardish(bc) : null; return c ? cardImageMed(c) : ''; }catch(e){ return ''; } }
 async function guidePetCandidates(ans){
   const { W, P } = guideWeights(ans);
   const ix = await bulkIndexReady().catch(()=>null);
@@ -14841,13 +14851,13 @@ async function guidePickWire(main, q, g){
     items = (await guideTypeList()).map(t=>{ const a = art.get(t.w) || art.get(t.w + 's') || null; return { v: t.v, l: t.l, w: t.w, art: a ? guideArtUrl(a.id) : '', an: a ? a.n : '' }; });
   } else {
     const ix = await bulkIndexReady().catch(()=>null);
-    items = (await guidePetCandidates(g.ans)).map(x=>({ v: x.n, l: x.n, img: (bulkToCardish(x.bc) || {}).image_uris }));
+    items = (await guidePetCandidates(g.ans)).map(x=>({ v: x.n, l: x.n, img: guidePetImg(x.bc) }));
     // chosen earlier but no longer suggested: keep them in view
-    chosen.forEach(nm=>{ if(!items.some(i=>i.v === nm)){ const bc = ix && ix.byName && ix.byName.get(nm.toLowerCase()); items.unshift({ v: nm, l: nm, img: bc ? (bulkToCardish(bc) || {}).image_uris : null }); } });
+    chosen.forEach(nm=>{ if(!items.some(i=>i.v === nm)){ const bc = ix && ix.byName && ix.byName.get(nm.toLowerCase()); items.unshift({ v: nm, l: nm, img: guidePetImg(bc) }); } });
   }
   if(!document.body.contains(box)) return;
   const tile = (it)=> q.pets
-    ? `<button type="button" class="gd-pet ${chosen.has(it.v) ? 'on' : ''}" data-v="${escapeHtml(it.v)}" title="${escapeHtml(it.l)}">${it.img && it.img.small ? `<img loading="lazy" src="${escapeHtml(it.img.small)}" alt="${escapeHtml(it.l)}">` : `<span class="gd-pet-nm">${escapeHtml(it.l)}</span>`}<i>\u2713</i></button>`
+    ? `<button type="button" class="gd-pet ${chosen.has(it.v) ? 'on' : ''}" data-v="${escapeHtml(it.v)}" title="${escapeHtml(it.l)}">${it.img ? `<img loading="lazy" src="${escapeHtml(it.img)}" alt="${escapeHtml(it.l)}">` : `<span class="gd-pet-nm">${escapeHtml(it.l)}</span>`}<i>\u2713</i></button>`
     : `<button type="button" class="gd-typ ${chosen.has(it.v) ? 'on' : ''}" data-v="${escapeHtml(it.v)}" title="${escapeHtml(it.an || it.l)}">${it.art ? `<img loading="lazy" src="${escapeHtml(it.art)}" alt="">` : '<span class="gd-typ-noart"></span>'}<b>${escapeHtml(it.l)}</b><i>\u2713</i></button>`;
   const draw = (list)=>{
     box.innerHTML = list.length ? `<div class="${q.pets ? 'gd-pets' : 'gd-types'}">${list.map(tile).join('')}</div>` : `<div class="empty-note">${_gT('Niets gevonden.', 'Nothing found.')}</div>`;
@@ -14870,7 +14880,7 @@ async function guidePickWire(main, q, g){
         const ix = await bulkIndexReady().catch(()=>null);
         if(ix && ix.cards){
           const more = [];
-          for(const c of ix.cards){ if(more.length >= 24) break; if(c.n && c.n.toLowerCase().includes(qq) && !list.some(x=>x.v === c.n) && !more.some(x=>x.v === c.n) && !/^A-/.test(c.n)) more.push({ v: c.n, l: c.n, img: (bulkToCardish(c) || {}).image_uris }); }
+          for(const c of ix.cards){ if(more.length >= 24) break; if(c.n && c.n.toLowerCase().includes(qq) && !list.some(x=>x.v === c.n) && !more.some(x=>x.v === c.n) && !/^A-/.test(c.n)) more.push({ v: c.n, l: c.n, img: guidePetImg(c) }); }
           list = list.concat(more);
         }
       }
@@ -19530,7 +19540,7 @@ function openAddManyToCollection(cards, onDone, many){
     const memo = {};
     const foil = !!document.getElementById('acFoil')?.checked;
     for(const card of cards){
-      const slim = colFoilSlim(slimForCollection(card), card, foil);
+      const slim = colFoilSlim(slimForCollection(card), card, foil || !!card._scanFoil);
       if(binder0 === '__wants__'){
         state.collection.wantsExclude = state.collection.wantsExclude.filter(x=>x!==slim.name);
         if(!state.collection.wantsManual.some(w=>w.name===slim.name)) state.collection.wantsManual.push(slim);
@@ -19637,6 +19647,34 @@ function scanFoot(hit, foot){
   if(!cn){ m = foot.match(/(?:^|\s)[CURMSLTP]\s+0*(\d{1,4})(?=\s|$)/m) || foot.match(/(?:^|\s)0*(\d{1,4})\s+[CURMSLTP](?=\s|$)/m); if(m) cn = String(+m[1]); }
   return { key: hit, cn, toks: new Set(foot.toUpperCase().match(/[A-Z0-9]{2,5}/g) || []) };
 }
+/* 4.38: set code and number first. "M21 \u2022 EN" and "123/280" (or
+   "R 0123") at the card's foot name the exact printing in any language;
+   the name, when read too, only has to agree */
+let _scSetCn = null;
+function scanSetCnIndex(){
+  const src = _lp || _ah; if(!src) return null;
+  if(_scSetCn && _scSetCn.src === src) return _scSetCn;
+  const m = new Map(), sets = new Set();
+  const put = (set, cn, name)=>{ set = String(set).toUpperCase(); cn = String(cn).replace(/^0+(?=\d)/, '').toUpperCase(); sets.add(set); const k = set + '|' + cn; if(!m.has(k)) m.set(k, name); };
+  if(_lp) _lp.forEach((row, name)=>{ row.split(';').forEach(x=>{ const p = x.split(','); if(p[1] && p[2]) put(p[1], p[2], name); }); });
+  else for(let i = 0; i < _ah.n; i++){ const r = ahRow(i); put(r.set, r.cn, r.name.toLowerCase()); }
+  _scSetCn = { src, m, sets };
+  return _scSetCn;
+}
+function scanFootFirst(lines){
+  const ix = scanSetCnIndex(); if(!ix || !lines.length) return null;
+  const foot = lines.slice(-6).map(l=>l.t).join('\n');
+  const cn = scanFoot(null, foot).cn; if(!cn) return null;
+  const re = /(?:^|[^A-Z0-9])([A-Z0-9]{3,5})\s*[\u2022\u00B7.*+\-]?\s*(?:EN|DE|FR|IT|ES|SP|PT|JA|JP|KO|RU|ZH|CS|CT|PH)(?![A-Z])/g;
+  const U = foot.toUpperCase(); let m, hit = null;
+  while((m = re.exec(U))){
+    const st = m[1]; if(!ix.sets.has(st)) continue;
+    const nm = ix.m.get(st + '|' + cn); if(!nm || !(_bulkIdx && _bulkIdx.byName && _bulkIdx.byName.has(nm))) continue;
+    if(hit && hit.key !== nm) return null;   // two different readings: trust neither
+    hit = { key: nm, set: st, cn };
+  }
+  return hit;
+}
 function scanRead(f){
   const box = _sc && _sc.box; let vx = 500, vy = 500;
   if(box && f.fw && f.fh){ const k = Math.max(box.w / f.fw, box.h / f.fh); vx = Math.min(500, box.w / k / f.fw * 500); vy = Math.min(500, box.h / k / f.fh * 500); }
@@ -19649,7 +19687,13 @@ function scanRead(f){
     const k = Math.max(box.w / f.fw, box.h / f.fh), ny = (py)=>500 + (py - box.h / 2) / (f.fh * k) * 1000;
     lines._top = ny(cell.y - cell.h * 0.12); lines._nameBot = ny(cell.y + cell.h * 0.4);
   }
-  return scanMatch(lines);
+  const r = scanMatch(lines);
+  let ft = null; try{ ft = scanFootFirst(lines); }catch(e){}
+  const same = (a, b)=>a === b || (_bulkIdx && _bulkIdx.byName && _bulkIdx.byName.get(a) && _bulkIdx.byName.get(a) === _bulkIdx.byName.get(b));
+  if(r && ft && same(r.key, ft.key)) return Object.assign(r, { cn: ft.cn, toks: new Set([ft.set]), sure: true });   // name and foot agree
+  if(r) return r;
+  if(ft) return { key: ft.key, cn: ft.cn, toks: new Set([ft.set]), foot: true };   // another language: the foot alone
+  return null;
 }
 /* 4.37: one card is also known by its ART. The weekly art file
    (arthash.tsv.gz: "name<TAB>set<TAB>cn<TAB>hash" per printing, made by
@@ -19822,16 +19866,20 @@ function ahPicture(f){
    clearly closer to one card than to any other) */
 function scanArt(f, r){
   if(!_ah || !f.g) return r;
-  if(r && scanPick(r)?.exact) return r;
-  const cell = _sc.cells[0];
-  if(r && cell.lock && cell.lock.key === r.key && (cell.lock.exact || cell.lock.artTried >= 6)) return r;
+  if(r && r.sure) return r;   // 4.38: name and foot agree already
+  const cell = _sc.cells[0], locked = r && cell.lock && cell.lock.key === r.key;
+  if(locked && (cell.lock.exact || cell.lock.artTried >= 6)) return r;
   const P = ahPicture(f); if(!P) return r;
   if(r){
     const list = ahByName(r.key); if(!list || !list.length) return r;
-    if(cell.lock && cell.lock.key === r.key) cell.lock.artTried = (cell.lock.artTried || 0) + 1;
+    if(locked) cell.lock.artTried = (cell.lock.artTried || 0) + 1;
     const m = ahLook(P.px, P.pw, P.ph, P.fr, P.a, list);
-    if(m && m.i >= 0 && m.d <= 12){ const row = ahRow(m.i); _ahLast = row.name + ' ' + row.set + ' #' + row.cn + ' (versie, ' + m.d + ')'; return Object.assign({}, r, { cn: String(row.cn).replace(/^0+/, ''), toks: new Set([String(row.set).toUpperCase()]) }); }
-    return r;
+    if(!m || m.i < 0 || m.d > 12) return r;
+    const row = ahRow(m.i), out = Object.assign({}, r);
+    _ahLast = row.name + ' ' + row.set + ' #' + row.cn + ' (versie, ' + m.d + ')';
+    if(m.d <= 8) out.sure = true;   // 4.38: the art shows this very card -- a second proof
+    if(!scanPick(r)?.exact) Object.assign(out, { cn: String(row.cn).replace(/^0+/, ''), toks: new Set([String(row.set).toUpperCase()]) });
+    return out;
   }
   const m = ahLook(P.px, P.pw, P.ph, P.fr, P.a, null);
   if(!m || m.i < 0) return null;
@@ -19855,7 +19903,8 @@ function scanPick(r){
 function scanEntryOf(c){
   const iu = c.image_uris || (c.card_faces && c.card_faces[0] && c.card_faces[0].image_uris) || {};
   const eur = c.prices && c.prices.eur != null && c.prices.eur !== '' ? +c.prices.eur : null;
-  return { n: c.name, s: c.set || '', cn: c.collector_number || '', id: c.id || '', eur: isNaN(eur) ? null : eur, img: iu.small || iu.normal || cardImageMed(c) || '' };
+  const ef = c.prices && c.prices.eur_foil != null && c.prices.eur_foil !== '' ? +c.prices.eur_foil : null;
+  return { n: c.name, s: c.set || '', cn: c.collector_number || '', id: c.id || '', eur: isNaN(eur) ? null : eur, ef: ef == null || isNaN(ef) ? null : ef, img: iu.small || iu.normal || cardImageMed(c) || '' };
 }
 /* 4.22: the toast sits on the card's text box and stays there until that
    spot shows another card; it fades while the spot shows nothing (a page
@@ -19911,10 +19960,46 @@ function scanCellToast(i, it, hit){
     try{ navigator.vibrate && navigator.vibrate(25); }catch(e){}
   }
 }
+/* 4.38: the same printing scanned again is one row with one more copy;
+   a foil copy has its own row (f), with the foil price */
+function scanNewK(){ return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+function scanEur(it){ return it.f && it.ef != null ? it.ef : it.eur; }
+function scanListPut(l, e, foil){
+  const same = l.find(x=>x.id && x.id === e.id && !x.f === !foil);
+  if(same){ same.q = (same.q || 1) + 1; same.t = Date.now(); l.splice(l.indexOf(same), 1); l.push(same); return same; }
+  const it = Object.assign({ k: scanNewK(), q: 1, t: Date.now() }, e); if(foil) it.f = 1;
+  l.push(it); return it;
+}
+/* a copy turns out to be another printing (its set and number were read
+   later): only that copy moves, the others in its row stay */
+function scanRetarget(k, card){
+  const l = scanListGet(), it = l.find(x=>x.k === k); if(!it) return null;
+  const e = scanEntryOf(card);
+  if(it.id === e.id){ Object.assign(it, e); scanListSet(l); return it; }
+  if((it.q || 1) > 1) it.q--; else l.splice(l.indexOf(it), 1);
+  const out = scanListPut(l, e, !!it.f);
+  scanListSet(l); return out;
+}
+/* the foil button: one copy of a normal row becomes foil (its own row,
+   with the foil mark); on a foil row one copy goes back to normal */
+function scanFoilStep(k){
+  const l = scanListGet(), i = l.findIndex(x=>x.k === k); if(i < 0) return;
+  const it = l[i], to = !it.f;
+  if(it.ef == null){ try{ const p = (lpPrintsFor({ name: it.n }) || []).find(x=>x.id === it.id); const v = p && p.prices ? parseFloat(p.prices.eur_foil) : NaN; if(isFinite(v)) it.ef = v; }catch(e){} }
+  const gone = (it.q || 1) <= 1;
+  if(gone) l.splice(i, 1); else it.q--;
+  let tw = l.find(x=>x !== it && x.id === it.id && x.n === it.n && !x.f === !to);
+  if(tw) tw.q = (tw.q || 1) + 1;
+  else {
+    tw = Object.assign({}, it, { k: scanNewK(), q: 1, t: Date.now() }); if(to) tw.f = 1; else delete tw.f;
+    l.splice(gone ? i : i + 1, 0, tw);
+  }
+  scanListSet(l); scanPaintList();
+}
 function scanAdd(pk, i){
   const l = scanListGet();
-  const it = Object.assign({ k: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), q: 1, t: Date.now() }, scanEntryOf(pk.card));
-  l.push(it); scanListSet(l);
+  const it = scanListPut(l, scanEntryOf(pk.card));
+  scanListSet(l);
   scanCellToast(i || 0, it, true); scanPaintList(it.k);
   return it;
 }
@@ -20103,8 +20188,8 @@ function scanPageStep(R, now){
       // the name came first; the set and number may follow a moment later
       if(!t.exact && now - t.t0 < 5000 && (d.cn || d.toks.size)){
         const pk = scanPick(d);
-        if(pk && pk.exact){ t.exact = true; const l = scanListGet(), it = l.find(x=>x.k === t.k);
-          if(it){ Object.assign(it, scanEntryOf(pk.card)); scanListSet(l); t.it = it; scanPageToast(t, R, false); scanPaintList(it.k); } }
+        if(pk && pk.exact){ t.exact = true; const it = scanRetarget(t.k, pk.card);
+          if(it){ t.k = it.k; t.it = it; scanPageToast(t, R, false); scanPaintList(it.k); } }
       }
       return;
     }
@@ -20128,8 +20213,8 @@ function scanPageStep(R, now){
     T.forEach(x=>{ if(x !== t && x.k && !x.parked && !used.has(x) && dist(x, d) < rad){ x.parked = true; scanPageToastOff(x); } });
     const pk = scanPick(d); if(!pk) return;
     const l = scanListGet();
-    const it = Object.assign({ k: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), q: 1, t: Date.now() }, scanEntryOf(pk.card));
-    l.push(it); scanListSet(l); scanPaintList(it.k);
+    const it = scanListPut(l, scanEntryOf(pk.card));
+    scanListSet(l); scanPaintList(it.k);
     t.k = it.k; t.it = it; t.exact = pk.exact; t.t0 = now; t.gen = sc.gen;
     scanPageToast(t, R, true);
 
@@ -20229,13 +20314,13 @@ function scanCellStep(i, r, now, turned){
     // the name came first; the set and number may follow a moment later
     if(!cell.lock.exact && now - cell.lock.t0 < 5000 && (r.cn || r.toks.size)){
       const pk = scanPick(r);
-      if(pk && pk.exact){ cell.lock.exact = true; const l = scanListGet(), it = l.find(x=>x.k === cell.lock.k);
-        if(it){ Object.assign(it, scanEntryOf(pk.card)); scanListSet(l); scanCellToast(i, it, false); scanPaintList(it.k); } }
+      if(pk && pk.exact){ cell.lock.exact = true; const it = scanRetarget(cell.lock.k, pk.card);
+        if(it){ cell.lock.k = it.k; scanCellToast(i, it, false); scanPaintList(it.k); } }
     }
     return;
   }
   if(cell.cand && cell.cand.key === r.key) cell.cand.n++; else cell.cand = { key: r.key, n: 1 };
-  if(cell.cand.n < (r.rot ? 1 : 2)) return;
+  if(cell.cand.n < (r.rot || r.sure ? 1 : 2)) return;   // 4.38: two proofs in one picture count at once
   cell.cand = null;
   if(sc.grid){
     // the same card a pocket further (the page shifted): the card moves
@@ -20306,6 +20391,7 @@ function scanCards(list){
     let c = null;
     try{ c = (lpPrintsFor({ name: it.n }) || []).find(p=>p.id === it.id) || null; }catch(e){}
     if(!c){ const b = _bulkIdx && _bulkIdx.byName.get(String(it.n).toLowerCase()); if(b) c = bulkToCardish(b); }
+    if(c && it.f) c = Object.assign({}, c, { foil: true, _foilPick: true, _scanFoil: true, prices: Object.assign({}, c.prices, { eur: (c.prices && c.prices.eur_foil) || null, eur_foil: (c.prices && c.prices.eur_foil) || null }) });
     if(c) for(let i = 0; i < Math.max(1, it.q || 1); i++) out.push(c);
   });
   return out;
@@ -20314,12 +20400,12 @@ function scanPaintList(fresh){
   const box = document.getElementById('scList'); if(!box) return;
   const nl = appLang() === 'nl', T = (a, b)=>nl ? a : b;
   const l = scanListGet();
-  const n = l.reduce((a, x)=>a + (x.q || 1), 0), eur = l.reduce((a, x)=>a + (x.eur || 0) * (x.q || 1), 0);
+  const n = l.reduce((a, x)=>a + (x.q || 1), 0), eur = l.reduce((a, x)=>a + (scanEur(x) || 0) * (x.q || 1), 0);
   // column-reverse: the newest first in the code, so it sits lowest, by the buttons
   box.innerHTML = l.length ? l.slice().reverse().map(it=>`<div class="sc-row${it.k === fresh ? ' new' : ''}" data-sk="${it.k}">
       ${it.img ? `<img src="${escapeHtml(it.img)}" alt="" loading="lazy">` : ''}
-      <div class="sc-tx" data-sp="${it.k}"><b>${escapeHtml(it.n)}</b><span>${escapeHtml(String(it.s || '').toUpperCase())}${it.cn ? ' #' + escapeHtml(it.cn) : ''}${it.eur != null ? ' \u00B7 ' + fmtEur(it.eur) : ''}</span></div>
-      <div class="sc-q"><button type="button" data-sm="${it.k}">\u2212</button><i>${it.q || 1}</i><button type="button" data-sa="${it.k}">\uFF0B</button></div>
+      <div class="sc-tx" data-sp="${it.k}"><b>${escapeHtml(it.n)}</b><span>${it.f ? '<em class="sc-foil">\u2728 Foil</em> \u00B7 ' : ''}${escapeHtml(String(it.s || '').toUpperCase())}${it.cn ? ' #' + escapeHtml(it.cn) : ''}${scanEur(it) != null ? ' \u00B7 ' + fmtEur(scanEur(it)) : ''}</span></div>
+      <div class="sc-q"><button type="button" class="sc-fb${it.f ? ' on' : ''}" data-sf="${it.k}" title="${it.f ? T('Eén terug naar normaal', 'One back to normal') : T('Eén als foil', 'One as foil')}">\u2728</button><button type="button" data-sm="${it.k}">\u2212</button><i>${it.q || 1}</i><button type="button" data-sa="${it.k}">\uFF0B</button></div>
     </div>`).join('') : `<div class="sc-empty">${_sc && _sc.grid ? T('Houd een bindervel in beeld.', 'Hold a binder page in view.') : T('Houd een kaart in het kader.', 'Hold a card inside the frame.')}</div>`;
   const c = document.getElementById('scCount'); if(c) c.textContent = n ? `${n} \u00B7 ` : '';
   const tt = document.getElementById('scTot'); if(tt) tt.textContent = n ? fmtEur(eur) : '';
@@ -20353,7 +20439,7 @@ async function openScanner(opts){
     <div class="sc-panel">
       <div class="sc-foot"><button type="button" class="ghost-btn" id="scClear">${T('Wis lijst', 'Clear list')}</button><button type="button" class="primary-btn" id="scDone">${T('Klaar', 'Done')}</button></div>
       <div class="sc-list" id="scList"></div>
-      <div class="sc-head"><b>${T('Scanlijst', 'Scan list')}</b>${infoBtnHtml(T('Elke herkende kaart komt hier. Tik een kaart voor een andere versie. Met Klaar kies je waar ze heen gaan. Eén kaart herkent hij ook aan de art, als de naam niet te lezen is. Met het rasterknopje bovenin scan je een heel bindervel: elke kaart in beeld telt, ook als het vel niet precies in het raster valt.', 'Every card recognised lands here. Tap a card for another printing. Done lets you choose where they go. One card is also known by its art when the name cannot be read. The grid button at the top scans a whole binder page: every card in view counts, even when the page is not exactly in the grid.'))}<span class="sc-tot"><span id="scCount"></span><span id="scTot"></span></span><button type="button" class="sc-fold" id="scFold" title="${T('Hele lijst', 'Whole list')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button></div>
+      <div class="sc-head"><b>${T('Scanlijst', 'Scan list')}</b>${infoBtnHtml(T('Elke herkende kaart komt hier. Tik een kaart voor een andere versie. Met Klaar kies je waar ze heen gaan. Eén kaart herkent hij aan set en nummer, naam of art. Met \u2728 wordt één exemplaar foil. Met het rasterknopje bovenin scan je een heel bindervel: elke kaart in beeld telt, ook als het vel niet precies in het raster valt.', 'Every card recognised lands here. Tap a card for another printing. Done lets you choose where they go. One card is known by its set and number, name or art. \u2728 makes one copy foil. The grid button at the top scans a whole binder page: every card in view counts, even when the page is not exactly in the grid.'))}<span class="sc-tot"><span id="scCount"></span><span id="scTot"></span></span><button type="button" class="sc-fold" id="scFold" title="${T('Hele lijst', 'Whole list')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button></div>
     </div>`;
   document.body.appendChild(el);
   document.documentElement.classList.add('scan-on');
@@ -20385,7 +20471,8 @@ async function openScanner(opts){
   el.querySelector('#scTorch').addEventListener('click', (e)=>{ const sc = _sc; if(!sc) return; sc.lit = !sc.lit; e.currentTarget.classList.toggle('on', sc.lit); try{ window.DeckhandScan.torch(sc.lit); }catch(err){} });
   el.querySelector('#scCam').addEventListener('click', (e)=>{ if(!native || e.target.closest('button')) return; const r = e.currentTarget.getBoundingClientRect(); try{ window.DeckhandScan.focus((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); }catch(err){} });
   el.querySelector('#scList').addEventListener('click', (e)=>{
-    const t = e.target.closest('[data-sm],[data-sa],[data-sp]'); if(!t) return;
+    const t = e.target.closest('[data-sm],[data-sa],[data-sp],[data-sf]'); if(!t) return;
+    if(t.dataset.sf){ scanFoilStep(t.dataset.sf); return; }
     const l = scanListGet();
     if(t.dataset.sp){ scanChangePrint(t.dataset.sp, t); return; }
     const k = t.dataset.sm || t.dataset.sa, i = l.findIndex(x=>x.k === k); if(i < 0) return;
@@ -20403,6 +20490,7 @@ async function openScanner(opts){
   if(!scanIndex()){ scanMsg(T('De kaartdatabase staat nog niet op je telefoon. Open eerst Zoeken.', 'The card database is not on your phone yet. Open Search first.')); return; }
   if(!_lp) lpUpdate();
   ahReady().then(()=>ahUpdate()).catch(()=>{});
+  setTimeout(()=>{ try{ scanSetCnIndex(); }catch(e){} }, 300);
   scanMsg('');
   try{ window.DeckhandScan.start(scanPlace()); scanTellMode(); }catch(err){ scanMsg(T('De camera start niet.', 'The camera does not start.')); }
 }
@@ -20415,7 +20503,7 @@ function scanDestMenu(anchor, closeScanner){
   const cards = ()=>scanCards(list);
   const toTrade = (side)=>{
     loadTrade();
-    list.forEach(it=>state.trade[side].push({ name: it.n, set: it.s || '', set_name: '', cn: it.cn || '', img: it.img || '', wb: 0, eur: it.eur != null ? it.eur : null, qty: it.q || 1 }));
+    list.forEach(it=>state.trade[side].push({ name: it.n, set: it.s || '', set_name: '', cn: it.cn || '', img: it.img || '', wb: 0, eur: scanEur(it) != null ? scanEur(it) : null, qty: it.q || 1, ...(it.f ? { foil: true } : {}) }));
     saveTrade(); clear(); closeTopOverlay(); setTimeout(()=>switchPage('trade'), 250);
   };
   const d = _sc && _sc.deckId ? getDeck(_sc.deckId) : null;
