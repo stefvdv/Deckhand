@@ -11343,15 +11343,15 @@ lsBigReady();
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.39';
+const APP_VERSION = '4.40';
 const CHANGELOG_NOTES = {
   en: [
-    "Scanner: binder page button put away",
-    "Scanner: pauses while list is open"
+    "Price chart: exact values on the side",
+    "One printing: today's price everywhere"
   ],
   nl: [
-    "Scanner: bindervel-knop weggehaald",
-    "Scanner: pauzeert als lijst open is"
+    "Prijsgrafiek: zijkant klopt nu precies",
+    "Eén versie: overal de prijs van vandaag"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -11361,6 +11361,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-20';
 const CHANGELOG_HISTORY = [
+  { v: '4.39', d: '2026-12-20',
+    en: ["Scanner: binder page button put away", "Scanner: pauses while list is open"],
+    nl: ["Scanner: bindervel-knop weggehaald", "Scanner: pauzeert als lijst open is"] },
   { v: '4.38', d: '2026-12-20',
     en: ["Scanner: set and number read first", "Scanner: two proofs = counted at once", "Scan list: ✨ makes one copy foil", "Scan list: same card is one row", "Inspire me: sharp pet card pictures"],
     nl: ["Scanner: eerst set en nummer", "Scanner: twee bewijzen = meteen raak", "Scanlijst: ✨ maakt één exemplaar foil", "Scanlijst: zelfde kaart is één rij", "Inspireer mij: scherpe kaartplaatjes"] },
@@ -21895,13 +21898,17 @@ function lpPrintsFor(card){
   let base = null;
   try{ const b = _bulkIdx && _bulkIdx.byName && _bulkIdx.byName.get(key); if(b) base = bulkToCardish(b); }catch(e){}
   base = base || card;
-  return row.split(';').map(x=>{
+  // 4.40: a card with only one printing: today's price (the daily file) is
+  // that printing's price -- the weekly number here may be a week old
+  const parts = row.split(';'), only = parts.length === 1;
+  let dEur = null; if(only && _dPrices){ const d = _dPrices.get(key); if(typeof d === 'number' && isFinite(d)) dEur = d; }
+  return parts.map(x=>{
     const [id, set, cn, rel, eur, eurf, r, fl = ''] = x.split(',');
     if(!id || id.length < 8) return null;
     const img = (size, face)=>'https://cards.scryfall.io/' + size + '/' + (face || 'front') + '/' + id[0] + '/' + id[1] + '/' + id + '.jpg';
     const p = Object.assign({}, base, { id, set, set_name: (_lpSets && _lpSets.get(set)) || String(set).toUpperCase(), collector_number: cn,
       released_at: rel && rel.length === 8 ? rel.slice(0, 4) + '-' + rel.slice(4, 6) + '-' + rel.slice(6, 8) : '', rarity: LP_RAR[r] || base.rarity,
-      prices: { eur: eur || null, eur_foil: eurf || null },
+      prices: { eur: (only && dEur != null) ? String(dEur) : (eur || null), eur_foil: eurf || null },
       finishes: [].concat(fl.includes('n') ? ['nonfoil'] : [], fl.includes('f') ? ['foil'] : [], fl.includes('e') ? ['etched'] : []),
       image_uris: { small: img('small'), normal: img('normal'), large: img('large') }, _lp: 1 });
     ['pin', 'foil', '_foilPick', 'prints_search_uri', 'qty'].forEach(k=>{ delete p[k]; });
@@ -35518,7 +35525,12 @@ function openPriceHistory(card, key){
     const vs = pts.map(p=>p[1]);
     const lo = Math.min.apply(null, vs), hi = Math.max.apply(null, vs);
     const span = (hi - lo) || Math.max(0.05, hi * 0.1);
-    const y0 = lo - span * 0.15, y1 = hi + span * 0.15;
+    // 4.40: round steps (1, 2 or 5 cents, euros ...), so every value on the
+    // side is exact -- rounded in-between values read 0.13 / 0.10 / 0.08 / 0.05
+    let y0 = lo - span * 0.15, y1 = hi + span * 0.15;
+    const raw = (y1 - y0) / 4, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const step = Math.max(0.01, [1, 2, 5, 10].map(m=>m * mag).find(v=>v >= raw - 1e-12));   // never below a cent
+    y0 = Math.max(lo >= 0 ? 0 : -Infinity, Math.floor(y0 / step + 1e-9) * step); y1 = Math.ceil(y1 / step - 1e-9) * step;
     const W = 320, H = 180, Lp = 44, Rp = 10, Tp = 12, Bp = 24;
     const x = (i)=>Lp + (W - Lp - Rp) * (i / (pts.length - 1));
     const y = (v)=>Tp + (H - Tp - Bp) * (1 - (v - y0) / (y1 - y0));
@@ -35526,9 +35538,9 @@ function openPriceHistory(card, key){
     chart = { W, H, Tp, Bp, xs: pts.map((p, i)=>x(i)), ys: pts.map(p=>y(p[1])) };
     // 1.53: a real chart -- a framed box, four grid lines with their values,
     // the area under the line tinted, in the gold accent.
-    const ticks = [0, 1, 2, 3].map(k=>y0 + (y1 - y0) * (k / 3));
+    const ticks = []; for(let k = 0; y0 + k * step <= y1 + step * 1e-6; k++) ticks.push(y0 + k * step);
     const area = `${x(0).toFixed(1)},${(H - Bp).toFixed(1)} ${line} ${x(pts.length - 1).toFixed(1)},${(H - Bp).toFixed(1)}`;
-    const fmtT = (v)=>'€' + (v >= 1000 ? Math.round(v) : v >= 100 ? v.toFixed(0) : v.toFixed(2));
+    const fmtT = (v)=>'€' + (v >= 100 || step >= 1 ? Math.round(v) : v.toFixed(2));
     body = `<div id="phChart" class="ph-box" style="position:relative;max-width:520px;margin:0 auto;touch-action:pan-y;">
     <svg viewBox="0 0 ${W} ${H}" style="width:100%;display:block;">
       <defs><linearGradient id="phFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--gold)" stop-opacity="0.38"/><stop offset="1" stop-color="var(--gold)" stop-opacity="0.02"/></linearGradient></defs>
