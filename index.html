@@ -1649,6 +1649,8 @@ html:not(.desk) body.dl-searching .dl-bridge{min-height:0;margin-bottom:0;gap:0;
 
 
 .deck-fab{position:fixed;right:16px;bottom:calc(var(--nav-h) + 3px + env(safe-area-inset-bottom));z-index:41;width:54px;height:54px;border-radius:50%;background:var(--brass);color:#0A1A28;font-size:26px;font-weight:700;border:none;box-shadow:0 8px 22px rgba(0,0,0,0.45);cursor:pointer;}
+.deck-fab.col-sel-all{right:80px;width:44px;height:44px;bottom:calc(var(--nav-h) + 8px + env(safe-area-inset-bottom));font-size:21px;background:var(--ink-3);color:var(--brass);border:1.5px solid var(--brass);}   /* 4.52: Select all, beside the selection ＋ */
+html.desk .deck-fab.col-sel-all{right:calc(max(16px, calc(50vw - 600px + 20px)) + 64px);}
 #fabMenu{position:fixed;right:16px;bottom:calc(var(--nav-h) + 74px + env(safe-area-inset-bottom));z-index:42;background:var(--pop-bg);border:1.5px solid var(--pop-line);border-radius:12px;overflow:hidden;box-shadow:0 12px 30px rgba(0,0,0,0.5);display:flex;flex-direction:column;}
 #fabMenu button{background:none;border:none;color:var(--ink-text);padding:12px 18px;font-size:15px;text-align:left;cursor:pointer;border-bottom:2px solid var(--line);}
 #fabMenu button:last-child{border-bottom:none;}
@@ -2234,6 +2236,19 @@ main.card-detail .cs-actions-grid{width:100%;box-sizing:border-box;}
 
 
 /* ---------- stats ---------- */
+/* 4.52: a bar built from its cards' colours; card types as a ring with its list */
+.curve-bar.cb-mix{display:flex;flex-direction:column-reverse;background:none;overflow:hidden;gap:1px;}
+.curve-bar.cb-mix > i{display:block;flex:1 1 0;min-height:2px;}
+.tp-wrap{display:flex;align-items:center;gap:16px;margin-top:10px;}
+.tp-ring{flex:0 0 112px;width:112px;height:112px;transform:rotate(-90deg);}
+.tp-ring text{transform:rotate(90deg);transform-origin:21px 21px;}
+.tp-list{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px;}
+.tp-row{display:flex;align-items:center;gap:8px;width:100%;margin:0;padding:5px 6px;background:none;border:none;border-radius:8px;color:var(--parchment);font-size:13.5px;text-align:left;cursor:pointer;}
+.tp-row.on{background:color-mix(in srgb, var(--brass) 14%, transparent);}
+.tp-row > i{flex:none;width:10px;height:10px;border-radius:50%;}
+.tp-row > .tp-k{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.tp-row > b{font-family:'JetBrains Mono',monospace;color:var(--brass);font-weight:700;}
+html.desk .tp-ring{flex-basis:150px;width:150px;height:150px;}
 .curve-panel{display:flex;align-items:flex-end;justify-content:center;gap:3px;height:110px;}
 .curve-col{flex:0 1 34px;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;}
 .curve-bar{width:76%;background:linear-gradient(180deg,var(--brass),var(--brass-dim));border-radius:3px 3px 0 0;min-height:2px;}
@@ -8555,6 +8570,15 @@ function manaSymbolCounts(cards){
   });
   return { counts, total };
 }
+/* 4.52: the colour a card's cost makes it: W U B R G, M (more than one) or
+   C (none) -- the curve's bars are stacked from these */
+function cardColorKey(card){
+  let col = Array.isArray(card.colors) ? card.colors : null;
+  if(!col && card.card_faces && card.card_faces[0] && Array.isArray(card.card_faces[0].colors)) col = card.card_faces[0].colors;
+  col = (col || []).filter(k=>'WUBRG'.includes(k));
+  if(!col.length) return 'C';
+  return col.length > 1 ? 'M' : col[0];
+}
 function categoryOf(card, d){
   if(d && deckKind(d) !== 'admiral' && ((card.type_line||'').split('//')[0]).includes('Land')) return 'Lands';
   const t = frontFace(card).type_line || '';
@@ -11503,19 +11527,19 @@ lsBigReady();
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.51';
+const APP_VERSION = '4.52';
 const CHANGELOG_NOTES = {
   en: [
-    "Card page: nav bar always in view",
-    "Card page: comment button halfway",
-    "Deck ⋯ menu: Format and more on the tile",
-    "Bulk edit: three buttons on one row"
+    "Select all when picking cards",
+    "Bulk edit: a tap beside keeps it open",
+    "Stats: curve bars in card colours",
+    "Stats: card types as a ring with list"
   ],
   nl: [
-    "Kaartpagina: navigatie altijd in beeld",
-    "Kaartpagina: Reageer-knop halverwege",
-    "Deck ⋯-menu: Format e.a. op de tegel",
-    "Bulk edit: drie knoppen op één regel"
+    "Alles selecteren bij kaarten kiezen",
+    "Bulk edit: tik ernaast sluit niet meer",
+    "Stats: curve-balken in kaartkleuren",
+    "Stats: kaarttypen als ring met lijst"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -11525,6 +11549,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-21';
 const CHANGELOG_HISTORY = [
+  { v: '4.51', d: '2026-12-21',
+    en: ["Card page: nav bar always in view", "Card page: comment button halfway", "Deck ⋯ menu: Format and more on the tile", "Bulk edit: three buttons on one row"],
+    nl: ["Kaartpagina: navigatie altijd in beeld", "Kaartpagina: Reageer-knop halverwege", "Deck ⋯-menu: Format e.a. op de tegel", "Bulk edit: drie knoppen op één regel"] },
   { v: '4.50', d: '2026-12-21',
     en: ["Card page: comment button sits higher", "Deck ⋯ menu is shorter", "Bulk edit: Import and Export buttons", "Sort by: in the ≡ menu", "Collection: + menu above the +", "Extras: two groups, no sub lines", "Search: your last searches as chips", "Card tiles: bigger + and bell"],
     nl: ["Kaartpagina: Reageer-knop hoger", "Deck ⋯-menu is korter", "Bulk edit: knoppen Import en Export", "Sorteren: in het ≡-menu", "Collectie: + menu boven de +", "Extra's: twee groepen, geen bijregels", "Zoeken: laatste zoekopdrachten als chips", "Kaarttegels: grotere + en bel"] },
@@ -17985,7 +18012,7 @@ function collectionPageHtml(){
       </button>`)
     : `<div class="empty-note" style="margin-top:20px;">${wantsMode ? 'Nothing on the Wants list — every card in your decks is in your collection.' : (!f.binder && state.collection.items.length && !colFilterActive()) ? '' : state.collection.items.length?'Nothing matches these filters.':'Your collection is empty. Search above, or use "Add to collection" on any card in the app.'}</div>`}
     ${fbMode ? colFbFabHtml() : ''}
-    ${!fbMode && state.colSel && state.colSel.size ? `<button class="deck-fab col-sel-fab" id="colSelFab" title="Selected cards">${selFabLabel(Array.from(state.colSel).reduce((a,i)=>a + ((state.collection.items[i]||{}).qty||1), 0))}</button>` : ''}
+    ${!fbMode && state.colSel && state.colSel.size ? `<button class="deck-fab col-sel-fab" id="colSelFab" title="Selected cards">${selFabLabel(Array.from(state.colSel).reduce((a,i)=>a + ((state.collection.items[i]||{}).qty||1), 0))}</button><button class="deck-fab col-sel-fab col-sel-all" id="colSelAllFab" title="${trS('Select all')}">☑</button>` : ''}
   </main>`;
 }
 /* Binders as folders, My Stuff style: the tile's face is the first card
@@ -19158,10 +19185,16 @@ function wireCollectionPage(){
       openColSelMenu(anchor);
     });
   };
+  // 4.52: every card in view at once -- the button beside the ＋ and the menu's row
+  const colSelAll = ()=>{
+    colFlushRest();
+    state.colSel = new Set(Array.from(document.querySelectorAll('.col-tile[data-ci]')).map(t=>+t.dataset.ci));
+    const y = window.scrollY; render(); window.scrollTo(0, y);
+  };
   const updateColSelFab = ()=>{
-    let fab = document.getElementById('colSelFab');
+    let fab = document.getElementById('colSelFab'), all = document.getElementById('colSelAllFab');
     const n = state.colSel ? state.colSel.size : 0;
-    if(!n){ fab?.remove(); return; }
+    if(!n){ fab?.remove(); all?.remove(); return; }
     if(!fab){
       fab = document.createElement('button');
       fab.className = 'deck-fab col-sel-fab';
@@ -19169,6 +19202,14 @@ function wireCollectionPage(){
       fab.title = 'Selected cards';
       (document.querySelector('main')||document.body).appendChild(fab);
       wireColSelFab(fab);
+    }
+    if(!all){
+      all = document.createElement('button');
+      all.className = 'deck-fab col-sel-fab col-sel-all';
+      all.id = 'colSelAllFab';
+      all.title = trS('Select all'); all.textContent = '☑';
+      (document.querySelector('main')||document.body).appendChild(all);
+      all.addEventListener('click', colSelAll);
     }
     fab.innerHTML = selFabLabel(colSelQty());
   };
@@ -19208,14 +19249,11 @@ function wireCollectionPage(){
   colAppendRestSoon();
   const sf = document.getElementById('colSelFab');
   if(sf) wireColSelFab(sf);
+  document.getElementById('colSelAllFab')?.addEventListener('click', colSelAll);   // 4.52
   function openColSelMenu(anchor){
     const n = colSelQty();
     openTileMenu(anchor, [
-      {label:'☑ '+trS('Select all'), fn:()=>{
-        colFlushRest();
-        state.colSel = new Set(Array.from(document.querySelectorAll('.col-tile[data-ci]')).map(t=>+t.dataset.ci));
-        const y = window.scrollY; render(); window.scrollTo(0, y);
-      }},
+      {label:'☑ '+trS('Select all'), fn: colSelAll},
       {label:mIco('folder') + trS('Move to binder…'), fn:()=>{
         openBindersPop(anchor, (bid)=>{
           state.colSel.forEach(i=>{ const it = state.collection.items[i]; if(it) it.binder = bid || null; });
@@ -20798,6 +20836,7 @@ function colSelClear(){
   document.querySelectorAll('.col-tile.csel').forEach(t=>t.classList.remove('csel'));
   document.querySelectorAll('.col-tile .csel-mark').forEach(m=>m.remove());
   document.getElementById('colSelFab')?.remove();
+  document.getElementById('colSelAllFab')?.remove();   // 4.52
 }
 /* 1.99: Inspiration's results pick several cards too -- with or without a
    commander chosen. The same gestures as Search: a long press picks a card
@@ -21105,6 +21144,7 @@ function deckMeterHtml(d){
       // ＋ opens what to do with the picks: into the collection, or across
       // the main deck / maybeboard line (both ways when both are picked).
       mid = `<span style="flex:1;font-size:14px;">${state._dlSel.size} selected</span>
+        <button class="dk-tool" id="dlSelAll" title="${trS('Select all')}">☑</button>
         ${state._dlSel.size === 1 && !isDesk() ? `<button class="dk-tool" id="dlSelTags" title="Tags">${ICONS.tag}</button>` : ''}
         <button class="dk-tool" id="dlSelColl" title="${trS('Add to collection…')}">${ICONS.binder}</button>
         <button class="dk-tool" id="dlSelMaybe" title="${Array.from(state._dlSel).some(k=>k.startsWith('main:')) ? trS('Move to ' + sideName(d)) : trS('Move to main deck')}">${ICONS.maybe}</button>
@@ -26977,6 +27017,22 @@ function statsTabHtml(d){
   const { counts: symCounts, total: symTotal } = manaSymbolCounts(d.cards);
   const maxB=Math.max(1,...curve);
   const colorFill={W:'#F1E6C8',U:'#7CB8DB',B:'#8B7EA8',R:'#D98A6B',G:'#8FBD8F'};
+  // 4.52: each bar is built from its cards' colours (gold = more than one, grey = none)
+  const curveSeg = (cards)=>{
+    const n = { W:0, U:0, B:0, R:0, G:0, M:0, C:0 };
+    (cards || []).forEach(c=>{ const k = cardColorKey(c); n[k] = (n[k] || 0) + 1; });
+    return ['W','U','B','R','G','M','C'].filter(k=>n[k]).map(k=>`<i style="flex:${n[k]};background:${colorFill[k] || (k === 'M' ? 'var(--brass)' : '#8a8f98')}"></i>`).join('');
+  };
+  const TYPE_ORDER = ['Creatures','Instants','Sorceries','Artifacts','Enchantments','Planeswalkers','Battles','Lands','Other'];
+  const TYPE_TINT = ['var(--brass)','var(--m3)','var(--m1)','var(--m5)','var(--m4)','var(--brass-dim)','var(--m2)','var(--sub-text)','var(--line)'];   // light and dark take turns, so neighbours tell apart
+  const typeRows = TYPE_ORDER.filter(k=>typeCounts[k]).map((k, i)=>({ k, n: typeCounts[k], col: TYPE_TINT[TYPE_ORDER.indexOf(k)] }));
+  const typeTotal = typeRows.reduce((a, r)=>a + r.n, 0);
+  const typeRing = (()=>{
+    if(!typeTotal) return '';
+    let off = 25; const R = 15.915;
+    const segs = typeRows.map(r=>{ const p = r.n / typeTotal * 100; const o = off; off -= p; return `<circle r="${R}" cx="21" cy="21" fill="none" stroke="${r.col}" stroke-width="6" stroke-dasharray="${p.toFixed(2)} ${(100 - p).toFixed(2)}" stroke-dashoffset="${o.toFixed(2)}"></circle>`; }).join('');
+    return `<svg class="tp-ring" viewBox="0 0 42 42" aria-hidden="true"><circle r="${R}" cx="21" cy="21" fill="none" stroke="var(--line)" stroke-width="6"></circle>${segs}<text x="21" y="21" text-anchor="middle" dominant-baseline="central" font-size="9" font-weight="700" fill="var(--brass)" font-family="'JetBrains Mono',monospace">${typeTotal}</text></svg>`;
+  })();
 
   return `
     ${isDesk() ? '' : `<div class="panel-card" id="histPanel"><div class="panel-h hist-h"><span>Recent Changes</span><button type="button" class="ghost-btn hist-ver" id="histVersions">${appLang() === 'nl' ? 'Versies' : 'Versions'}</button></div>
@@ -26988,8 +27044,12 @@ function statsTabHtml(d){
     <div class="panel-card">
       <div class="panel-h" style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;"><span>Mana Curve</span><span id="avgMvBadge" style="text-transform:none;color:var(--brass);font-weight:700;white-space:nowrap;"></span></div>
       <div id="curveDetail" class="st-detail"></div>
-      <div class="curve-panel">${curve.map((n,i)=>`<div class="curve-col" data-cmc="${i}" style="cursor:${n?'pointer':'default'};"><div class="curve-bar cb-f" style="${n ? `--f:${(n/maxB).toFixed(3)}` : 'height:2px'}"></div><div class="curve-n">${n||''}</div><div class="curve-lbl">${curveLbl(i)}</div></div>`).join('')}</div>
+      <div class="curve-panel">${curve.map((n,i)=>`<div class="curve-col" data-cmc="${i}" style="cursor:${n?'pointer':'default'};"><div class="curve-bar cb-f${n ? ' cb-mix' : ''}" style="${n ? `--f:${(n/maxB).toFixed(3)}` : 'height:2px'}">${n ? curveSeg(curveCards[i]) : ''}</div><div class="curve-n">${n||''}</div><div class="curve-lbl">${curveLbl(i)}</div></div>`).join('')}</div>
     </div>
+    ${typeTotal ? `<div class="panel-card" id="typePanel"><div class="panel-h">${appLang() === 'nl' ? 'Kaarttypen' : 'Card types'}</div>
+      <div id="typeDetail" class="st-detail"></div>
+      <div class="tp-wrap">${typeRing}<div class="tp-list">${typeRows.map(r=>`<button type="button" class="tp-row" data-cat="${r.k}"><i style="background:${r.col}"></i><span class="tp-k">${escapeHtml(trS(r.k))}</span><b>${r.n}</b></button>`).join('')}</div></div>
+    </div>` : ''}
     ${deckKind(d) !== 'admiral' && d.cards.length ? `<div class="panel-card"><div class="panel-h">Cast-ability</div>
       ${castabilitySummaryHtml(d)}
       ${deckOddsHtml(d)}
@@ -27257,6 +27317,25 @@ function wireStatsTab(d){
       { const pn = col.closest('.panel-card'); const fit = ()=>stFitDetail(box, pn, [pn]); fit(); requestAnimationFrame(fit); }
     });
   });
+  // 4.52: a card-type row shows its cards, like a curve bar
+  { let selCat = null;
+    const td = document.getElementById('typeDetail'); if(td) td._clear = ()=>{ selCat = null; td.innerHTML = ''; document.querySelectorAll('.tp-row.on').forEach(r=>r.classList.remove('on')); };
+    document.querySelectorAll('.tp-row[data-cat]').forEach(row=>{
+      row.addEventListener('click', ()=>{
+        const cat = row.dataset.cat, box = document.getElementById('typeDetail'); if(!box) return;
+        document.querySelectorAll('.tp-row.on').forEach(r=>r.classList.remove('on'));
+        if(selCat === cat){ selCat = null; statKeepPlace(row, ()=>{ box.innerHTML = ''; }); return; }
+        selCat = cat; row.classList.add('on');
+        const cards = d.cards.filter(c=>categoryOf(c, d) === cat).slice().sort((a,b)=>a.name.localeCompare(b.name));
+        statKeepPlace(row, ()=>{ box.innerHTML = `<div class="chip-label">${escapeHtml(trS(cat))} (${cards.length})</div>
+          <div class="visual-grid">${cards.map(c=>`<div class="vg-card" data-name="${encodeURIComponent(c.name)}"><img src="${cardImage(c)}" alt="${escapeHtml(c.name)}">${cardBadgesHtml(c)}</div>`).join('')}</div>`; });
+        box.querySelectorAll('.vg-card img').forEach(img=>{
+          img.addEventListener('click', ()=>{ const nm = decodeURIComponent(img.closest('[data-name]').dataset.name); const card = cards.find(x=>x.name === nm); if(card) stOpenCard(d, card, cards); });
+        });
+        { const pn = row.closest('.panel-card'); const fit = ()=>stFitDetail(box, pn, [pn]); fit(); requestAnimationFrame(fit); }
+      });
+    });
+  }
   // Color Distribution taps — same pattern as the curve: tap a big symbol
   // for the cards whose costs feed that percentage, tap a production bar
   // for the cards that can make that color. Membership mirrors the exact
@@ -28811,6 +28890,15 @@ function dlSelToggle(d, key, tile){
   if(!state._dlSel.size) state._dlSel = null;
   const dd = getDeck(state.activeDeckId); if(dd) updateDeckMeter(dd);
 }
+/* 4.52: every main-deck and maybeboard card in the list at once */
+function dlSelAll(d){
+  state._dlSelTags = false;
+  const set = new Set();
+  document.querySelectorAll('#decklistBox .vg-card[data-idx][data-loc="main"], #decklistBox .vg-card[data-idx][data-loc="maybe"]').forEach(t=>{ set.add(t.dataset.loc + ':' + t.dataset.idx); t.classList.add('dl-msel'); });
+  if(!set.size) return;
+  state._dlSel = set;
+  updateDeckMeter(d);
+}
 function dlSelApply(d, mode){
   const es = Array.from(state._dlSel || []).map(k=>{ const [loc, i] = k.split(':'); return { loc, idx: parseInt(i, 10) }; });
   if(mode === 'maybe'){
@@ -29320,6 +29408,7 @@ function wireMeterRow(d){
   document.getElementById('dockTags')?.addEventListener('click', ()=>dlTagModeToggle(d));   // 2.7
   wireDeskAddField(d);
   document.getElementById('dlSelX')?.addEventListener('click', ()=>dlSelClear());
+  document.getElementById('dlSelAll')?.addEventListener('click', ()=>dlSelAll(d));   // 4.52
   // 1.138 phone: Tags for the one picked card, right in the bar
   document.getElementById('dlSelTags')?.addEventListener('click', ()=>{ state._dlSelTags = true; updateDeckMeter(d); });
   document.getElementById('dlSelTagsX')?.addEventListener('click', ()=>{ state._dlSelTags = false; try{ document.activeElement && document.activeElement.blur && document.activeElement.blur(); }catch(e){} updateDeckMeter(d); });
@@ -53680,8 +53769,9 @@ document.addEventListener('pointerdown', (e)=>{
 }, true);
 /* 1.103 PC: a click beside Bulk edit or Import / Export closes it. Bulk
    edit with changes not yet saved asks first: save them, or let them go. */
+const DL_PANEL_CLICK_AWAY = false;   // 4.52: too easy to lose the panel by accident -- the x and the back press close it
 document.addEventListener('pointerdown', (e)=>{
-  if(!isDesk() || !e.isTrusted || e.button !== 0) return;
+  if(!DL_PANEL_CLICK_AWAY || !isDesk() || !e.isTrusted || e.button !== 0) return;
   const p = state.dlPanel;
   if(state.screen !== 'decklist' || !(p === 'bulk' || p === 'impexp' || p === 'import' || p === 'export')) return;
   if(p === 'bulk' && document.querySelector('#dlPanelBox.dk-side')) return;   // 3.7: a tab now -- a click beside folds it, its x closes it
@@ -54237,7 +54327,7 @@ function appBackStep(viaHistory){
   // production bar) consume the back press first: one press sweeps them
   // all closed. The on-screen back button rides the same ladder.
   if(state.screen === 'decklist' && state.builderTab === 'stats'){
-    const open = ['curveDetail','msDetail'].map(id=>document.getElementById(id)).filter(b=>b && b.innerHTML.trim());
+    const open = ['curveDetail','msDetail','typeDetail'].map(id=>document.getElementById(id)).filter(b=>b && b.innerHTML.trim());
     if(open.length){
       open.forEach(b=>{ if(b._clear) b._clear(); else b.innerHTML = ''; });
       rearm({screen: state.screen}, '#'+state.screen);
