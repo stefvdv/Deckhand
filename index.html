@@ -11528,16 +11528,10 @@ lsBigReady();
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.54';
+const APP_VERSION = '4.55';
 const CHANGELOG_NOTES = {
-  en: [
-    "Select all: main deck with commander",
-    "Select all: maybeboard stays out"
-  ],
-  nl: [
-    "Alles selecteren: main deck + commander",
-    "Alles selecteren: zonder maybeboard"
-  ]
+  en: ['Binder: delete it with its cards too', 'Binder: delete asks what to do'],
+  nl: ['Map: ook met haar kaarten te wissen', 'Map: wissen vraagt wat je wilt']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -11546,6 +11540,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-21';
 const CHANGELOG_HISTORY = [
+  { v: '4.54', d: '2026-12-21', en: ["Select all: main deck with commander",
+    "Select all: maybeboard stays out"], nl: ["Alles selecteren: main deck + commander",
+    "Alles selecteren: zonder maybeboard"] },
   { v: '4.53', d: '2026-12-21',
     en: ["Select all: a proper icon button", "Deck tabs: swipe lands without a jolt"],
     nl: ["Alles selecteren: echte icoonknop", "Decktabs: swipe landt zonder schok"] },
@@ -18963,17 +18960,43 @@ function openBinderLongMenu(binder, x, y){
     binder.face = url; binder.faceManual = 1; saveCollection(); render();
   });
   pop.querySelector('[data-a="ren"]').addEventListener('click', ()=>{ pop.remove(); openBinderRules(binder); });   // 4.22: the settings, name included
-  pop.querySelector('[data-a="del"]').addEventListener('click', ()=>{
-    pop.remove();
-    const q = appLang()==='nl' ? `Verwijder map "${binder.name}"? Kaarten blijven in je collectie.` : `Delete the binder "${binder.name}"? Its cards stay in your collection, just unfiled.`;
-    openInAppConfirm(q, (ok)=>{
-      if(!ok) return;
-      state.collection.items.forEach(it=>{ if(it.binder===binder.id) it.binder = null; });
-      state.collection.binders = state.collection.binders.filter(b=>b.id!==binder.id);
-      saveCollection(); render();
-    }, { danger:true, ok: trS('Delete') });
-  });
+  pop.querySelector('[data-a="del"]').addEventListener('click', ()=>{ pop.remove(); openBinderDeleteChoice(binder); });   // 4.55: the binder alone, or with its cards
   setTimeout(()=>document.addEventListener('click', function once(ev){ if(lpHoldClick()) return; if(!pop.contains(ev.target)){ pop.remove(); document.removeEventListener('click', once); } }), 0);
+}
+/* 4.55: deleting a binder asks what to do with its cards: keep them in the
+   collection (unfiled), or delete them with the binder. */
+function openBinderDeleteChoice(binder){
+  const nl = appLang() === 'nl';
+  const items = state.collection.items.filter(it=>it.binder === binder.id);
+  const n = items.reduce((a, it)=>a + (it.qty || 1), 0);
+  const el = document.createElement('div'); el.className = 'deckpick-scrim'; el.id = 'inAppConfirm';
+  document.body.appendChild(el);
+  el.style.alignItems = 'center'; el.style.zIndex = 200;
+  const msg = nl ? `Map "${binder.name}" verwijderen?` + (n ? `\nEr ${n === 1 ? 'zit 1 kaart' : 'zitten ' + n + ' kaarten'} in.` : '') : `Delete the binder "${binder.name}"?` + (n ? `\nIt holds ${n === 1 ? '1 card' : n + ' cards'}.` : '');
+  const keep = nl ? 'Alleen de map' : 'Binder only', keepSub = nl ? 'de kaarten blijven in je collectie' : 'its cards stay in your collection';
+  const both = nl ? 'Map én kaarten' : 'Binder and cards', bothSub = nl ? 'de kaarten gaan uit je collectie' : 'the cards leave your collection';
+  el.innerHTML = `<div class="deckpick" style="border-radius:16px;margin:auto;max-width:320px;">
+    <div class="iac-msg">${escapeHtml(msg)}</div>
+    <div style="display:flex;flex-direction:column;gap:8px;margin-top:14px;">
+      <button type="button" class="primary-btn" id="bdKeep" style="margin:0;"><span style="display:block;">${escapeHtml(keep)}</span><span style="display:block;font-size:11.5px;font-weight:400;opacity:.8;">${escapeHtml(keepSub)}</span></button>
+      ${n ? `<button type="button" class="primary-btn" id="bdBoth" style="margin:0;background:var(--sub-fill) !important;color:var(--sub-ink) !important;border:1px solid var(--sub-line) !important;"><span style="display:block;">${escapeHtml(both)}</span><span style="display:block;font-size:11.5px;font-weight:400;opacity:.85;">${escapeHtml(bothSub)}</span></button>` : ''}
+      <button type="button" class="dp-cancel" id="bdCancel" style="margin:0;">${escapeHtml(trS('Cancel'))}</button>
+    </div>
+  </div>`;
+  let settled = false;
+  const finish = (mode)=>{
+    if(settled) return; settled = true; el.remove();
+    if(!mode) return;
+    if(mode === 'both') state.collection.items = state.collection.items.filter(it=>it.binder !== binder.id);
+    else state.collection.items.forEach(it=>{ if(it.binder === binder.id) it.binder = null; });
+    state.collection.binders = state.collection.binders.filter(b=>b.id !== binder.id);
+    saveCollection(); render();
+    if(mode === 'both' && n) toast(nl ? `Map en ${n} ${n === 1 ? 'kaart' : 'kaarten'} verwijderd.` : `Binder and ${n} ${n === 1 ? 'card' : 'cards'} deleted.`);
+  };
+  el.querySelector('#bdKeep').addEventListener('click', ()=>finish('keep'));
+  el.querySelector('#bdBoth')?.addEventListener('click', ()=>finish('both'));
+  el.querySelector('#bdCancel').addEventListener('click', ()=>finish(null));
+  el.addEventListener('click', ev=>{ if(ev.target === el) finish(null); });
 }
 /* Long collection lists skip drawing the tiles that are off screen, holding
    their place with a guessed height. The guess was a fixed 330px; the real
