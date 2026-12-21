@@ -11528,15 +11528,15 @@ lsBigReady();
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.53';
+const APP_VERSION = '4.54';
 const CHANGELOG_NOTES = {
   en: [
-    "Select all: a proper icon button",
-    "Deck tabs: swipe lands without a jolt"
+    "Select all: main deck with commander",
+    "Select all: maybeboard stays out"
   ],
   nl: [
-    "Alles selecteren: echte icoonknop",
-    "Decktabs: swipe landt zonder schok"
+    "Alles selecteren: main deck + commander",
+    "Alles selecteren: zonder maybeboard"
   ]
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
@@ -11546,6 +11546,9 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-21';
 const CHANGELOG_HISTORY = [
+  { v: '4.53', d: '2026-12-21',
+    en: ["Select all: a proper icon button", "Deck tabs: swipe lands without a jolt"],
+    nl: ["Alles selecteren: echte icoonknop", "Decktabs: swipe landt zonder schok"] },
   { v: '4.52', d: '2026-12-21',
     en: ["Select all when picking cards", "Bulk edit: a tap beside keeps it open", "Stats: curve bars in card colours", "Stats: card types as a ring with list"],
     nl: ["Alles selecteren bij kaarten kiezen", "Bulk edit: tik ernaast sluit niet meer", "Stats: curve-balken in kaartkleuren", "Stats: kaarttypen als ring met lijst"] },
@@ -20825,7 +20828,7 @@ function openMultiDeckChooser(cards, onDone){
 }
 /* ---- clearing a multi-select (back press, ✕, after an action) ---- */
 function dlSelCards(d){
-  return Array.from(state._dlSel || []).map(k=>{ const [loc, i] = k.split(':'); return loc === 'maybe' ? (d.maybeboard||[])[+i] : d.cards[+i]; }).filter(Boolean);
+  return Array.from(state._dlSel || []).map(k=>{ const [loc, i] = k.split(':'); return loc === 'admiral' ? d.admiral : loc === 'partner' ? d.partner : loc === 'maybe' ? (d.maybeboard||[])[+i] : d.cards[+i]; }).filter(Boolean);   // 4.54: leaders too (Select all)
 }
 function dlSelClear(){
   state._dlSel = null; state._dlSelTags = false;
@@ -28896,11 +28899,12 @@ function dlSelToggle(d, key, tile){
   if(!state._dlSel.size) state._dlSel = null;
   const dd = getDeck(state.activeDeckId); if(dd) updateDeckMeter(dd);
 }
-/* 4.52: every main-deck and maybeboard card in the list at once */
+/* 4.52: every card of the main deck at once -- 4.54: the commander (and
+   partner) included, the maybeboard left out */
 function dlSelAll(d){
   state._dlSelTags = false;
   const set = new Set();
-  document.querySelectorAll('#decklistBox .vg-card[data-idx][data-loc="main"], #decklistBox .vg-card[data-idx][data-loc="maybe"]').forEach(t=>{ set.add(t.dataset.loc + ':' + t.dataset.idx); t.classList.add('dl-msel'); });
+  document.querySelectorAll('#builderBody .vg-card[data-idx][data-loc="main"], #builderBody .vg-card[data-loc="admiral"], #builderBody .vg-card[data-loc="partner"]').forEach(t=>{ set.add(t.dataset.loc + ':' + (t.dataset.idx || '-1')); t.classList.add('dl-msel'); });
   if(!set.size) return;
   state._dlSel = set;
   updateDeckMeter(d);
@@ -29436,7 +29440,8 @@ function wireMeterRow(d){
     const keys = Array.from(state._dlSel || []);
     dlSelApply(d, keys.some(k=>k.startsWith('main:')) ? 'maybe' : 'main');
   });
-  document.getElementById('dlSelDel')?.addEventListener('click', ()=>openInAppConfirm(`Delete ${selN()} card${selN()===1?'':'s'} from the deck?`, (ok)=>{ if(ok) dlSelApply(d, 'del'); }));
+  const selNDel = ()=>Array.from(state._dlSel || []).filter(k=>!/^(admiral|partner):/.test(k)).length;   // 4.54: the commander is never deleted this way
+  document.getElementById('dlSelDel')?.addEventListener('click', ()=>{ if(!selNDel()) return; openInAppConfirm(`Delete ${selNDel()} card${selNDel()===1?'':'s'} from the deck?`, (ok)=>{ if(ok) dlSelApply(d, 'del'); }); });
   // Bracket chip: refine with 2-card combos when the fast lane answers
   (async ()=>{
     try{
