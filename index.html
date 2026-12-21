@@ -733,6 +733,8 @@ html.desk .st-detail > .visual-grid{flex-wrap:wrap;align-content:flex-start;}
 .detail-sec{display:flex;flex-direction:column;}
 .detail-h:has(> .dh-set){display:flex;align-items:baseline;gap:10px;}
 .detail-h > .dh-set{margin-left:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:'Inter',sans-serif;text-transform:none;letter-spacing:0;font-size:12px;}
+.detail-h > .dh-set-o[data-set]{cursor:pointer;padding:6px 0 6px 10px;text-decoration:underline dotted;text-underline-offset:3px;}   /* 4.58: a tap opens the set in Search */
+.detail-h > .dh-set-o[data-set]:active{opacity:.7;}
 .detail-h{order:99;font-family:'Cinzel',serif;color:var(--brass);font-size:12.5px;text-transform:uppercase;letter-spacing:0.7px;margin:10px 0 0;padding-bottom:5px;border-bottom:2px solid var(--line);}
 .oracle-face{background:var(--panel);border:2px solid var(--line);border-radius:8px;padding:12px;margin-bottom:8px;}
 .oracle-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;}
@@ -11528,10 +11530,10 @@ lsBigReady();
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.57';
+const APP_VERSION = '4.58';
 const CHANGELOG_NOTES = {
-  en: ['Scanner: reads only inside the frame', 'Scanner: card above no longer counted'],
-  nl: ['Scanner: leest alleen in het kader', 'Scanner: kaart erboven telt niet mee']
+  en: ['Card page: tap the set for all its cards'],
+  nl: ['Kaartpagina: tik de set = alle kaarten']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -11540,6 +11542,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-21';
 const CHANGELOG_HISTORY = [
+  { v: '4.57', d: '2026-12-21', en: ['Scanner: reads only inside the frame', 'Scanner: card above no longer counted'], nl: ['Scanner: leest alleen in het kader', 'Scanner: kaart erboven telt niet mee'] },
   { v: '4.56', d: '2026-12-21', en: ['Guide: card page, friends and trade', 'About: friends, likes and comments'], nl: ['Rondleiding: kaartpagina, vrienden', 'Over Deckhand: vrienden en reacties'] },
   { v: '4.55', d: '2026-12-21', en: ['Binder: delete it with its cards too', 'Binder: delete asks what to do'], nl: ['Map: ook met haar kaarten te wissen', 'Map: wissen vraagt wat je wilt'] },
   { v: '4.54', d: '2026-12-21', en: ["Select all: main deck with commander",
@@ -30065,8 +30068,28 @@ function rulingsHtmlFrom(rulings){
 function rulSetHtml(card, oracle){
   const f = card || {};
   const sn = f.set_name || (f.set ? String(f.set).toUpperCase() : '');
-  return sn ? `<span class="dh-set${oracle ? ' dh-set-o' : ''}">${escapeHtml(sn)}</span>` : '';   // 2.48: the PC popup shows it beside Oracle Text
+  // 4.58: beside Oracle Text the set is a button: every card of that set in Search
+  const code = oracle && f.set ? ` data-set="${escapeHtml(String(f.set).toLowerCase())}" role="button" tabindex="0" title="${appLang() === 'nl' ? 'Alle kaarten uit deze set' : 'All cards of this set'}"` : '';
+  return sn ? `<span class="dh-set${oracle ? ' dh-set-o' : ''}"${code}>${escapeHtml(sn)}</span>` : '';   // 2.48: the PC popup shows it beside Oracle Text
 }
+/* 4.58: Search, with one set as the only filter: all its cards */
+function openSetSearch(code){
+  code = String(code || '').toLowerCase().trim(); if(!code) return;
+  try{ resetSearchFilters(); }catch(e){}
+  state.searchName = ''; state.searchResults = []; state.searchRan = false; state.searchError = false;
+  state.searchSetCode = code; state.searchFormat = ''; state.advOpen = false;
+  switchPage('search');
+  setTimeout(()=>{ try{ runAdvancedSearch(); }catch(e){} }, 0);
+}
+document.addEventListener('click', (e)=>{
+  const el = e.target.closest && e.target.closest('.dh-set-o[data-set]'); if(!el) return;
+  e.preventDefault(); e.stopPropagation(); openSetSearch(el.dataset.set);
+}, true);
+document.addEventListener('keydown', (e)=>{
+  if(e.key !== 'Enter' && e.key !== ' ') return;
+  const el = e.target && e.target.closest && e.target.closest('.dh-set-o[data-set]'); if(!el) return;
+  e.preventDefault(); openSetSearch(el.dataset.set);
+});
 async function loadRulings(card){
   const gen = _cardSheetGen;
   const box = document.getElementById('csRulings');
