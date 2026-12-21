@@ -11528,10 +11528,10 @@ lsBigReady();
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.56';
+const APP_VERSION = '4.57';
 const CHANGELOG_NOTES = {
-  en: ['Guide: card page, friends and trade', 'About: friends, likes and comments'],
-  nl: ['Rondleiding: kaartpagina, vrienden', 'Over Deckhand: vrienden en reacties']
+  en: ['Scanner: reads only inside the frame', 'Scanner: card above no longer counted'],
+  nl: ['Scanner: leest alleen in het kader', 'Scanner: kaart erboven telt niet mee']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -11540,6 +11540,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-21';
 const CHANGELOG_HISTORY = [
+  { v: '4.56', d: '2026-12-21', en: ['Guide: card page, friends and trade', 'About: friends, likes and comments'], nl: ['Rondleiding: kaartpagina, vrienden', 'Over Deckhand: vrienden en reacties'] },
   { v: '4.55', d: '2026-12-21', en: ['Binder: delete it with its cards too', 'Binder: delete asks what to do'], nl: ['Map: ook met haar kaarten te wissen', 'Map: wissen vraagt wat je wilt'] },
   { v: '4.54', d: '2026-12-21', en: ["Select all: main deck with commander",
     "Select all: maybeboard stays out"], nl: ["Alles selecteren: main deck + commander",
@@ -19944,7 +19945,8 @@ function scanSetCnIndex(){
 }
 function scanFootFirst(lines){
   const ix = scanSetCnIndex(); if(!ix || !lines.length) return null;
-  const foot = lines.slice(-6).map(l=>l.t).join('\n');
+  const low = lines._footTop != null ? lines.filter(l=>l.cy >= lines._footTop) : lines;   // 4.57: the foot sits low in the frame
+  const foot = low.slice(-6).map(l=>l.t).join('\n');
   const cn = scanFoot(null, foot).cn; if(!cn) return null;
   const re = /(?:^|[^A-Z0-9])([A-Z0-9]{3,5})\s*[\u2022\u00B7.*+\-]?\s*(?:EN|DE|FR|IT|ES|SP|PT|JA|JP|KO|RU|ZH|CS|CT|PH)(?![A-Z])/g;
   const U = foot.toUpperCase(); let m, hit = null;
@@ -19959,15 +19961,21 @@ function scanFootFirst(lines){
 function scanRead(f){
   const box = _sc && _sc.box; let vx = 500, vy = 500;
   if(box && f.fw && f.fh){ const k = Math.max(box.w / f.fw, box.h / f.fh); vx = Math.min(500, box.w / k / f.fw * 500); vy = Math.min(500, box.h / k / f.fh * 500); }
-  const lines = (f.L || []).map(l=>{ const c = l[1] || [0, 0, 0, 0, 0, 0, 0, 0]; const top = Math.min(c[1], c[3]), bot = Math.max(c[5], c[7]); return { t: String(l[0] || ''), top, bot, x0: Math.min(c[0], c[6]), x1: Math.max(c[2], c[4]), cx: (c[0] + c[2] + c[4] + c[6]) / 4, cy: (top + bot) / 2 }; })
-    .filter(l=>l.t.trim() && Math.abs(l.cx - 500) <= vx && Math.abs(l.cy - 500) <= vy).sort((a, b)=>a.top - b.top);
+  const all = (f.L || []).map(l=>{ const c = l[1] || [0, 0, 0, 0, 0, 0, 0, 0]; const top = Math.min(c[1], c[3]), bot = Math.max(c[5], c[7]); return { t: String(l[0] || ''), top, bot, x0: Math.min(c[0], c[6]), x1: Math.max(c[2], c[4]), cx: (c[0] + c[2] + c[4] + c[6]) / 4, cy: (top + bot) / 2 }; })
+    .filter(l=>l.t.trim() && Math.abs(l.cx - 500) <= vx && Math.abs(l.cy - 500) <= vy);
+  // 4.57: only the text INSIDE the frame counts (a little room below and
+  // beside it, for a card held a bit off). On a binder page the card above
+  // ends right over the frame: its foot (set and number) named that card.
+  const cell = _sc && _sc.cells && _sc.cells[0];
+  let win = null;
+  if(box && cell && f.fw && f.fh){
+    const k = Math.max(box.w / f.fw, box.h / f.fh), nx = (px)=>500 + (px - box.w / 2) / (f.fw * k) * 1000, ny = (py)=>500 + (py - box.h / 2) / (f.fh * k) * 1000;
+    win = { x0: nx(cell.x - cell.w * 0.06), x1: nx(cell.x + cell.w * 1.06), y0: ny(cell.y - cell.h * 0.03), y1: ny(cell.y + cell.h * 1.12), nameBot: ny(cell.y + cell.h * 0.4), footTop: ny(cell.y + cell.h * 0.6) };
+  }
+  const lines = (win ? all.filter(l=>l.cx >= win.x0 && l.cx <= win.x1 && l.cy >= win.y0 && l.cy <= win.y1) : all).sort((a, b)=>a.top - b.top);
   if(_sc && lines.length >= 2) _sc._txtAt = Date.now();   // 4.29: a card is (still) in the frame
   // 4.29: the name sits in the top part of the guide frame, not in the text box
-  const cell = _sc && _sc.cells && _sc.cells[0];
-  if(box && cell && f.fw && f.fh){
-    const k = Math.max(box.w / f.fw, box.h / f.fh), ny = (py)=>500 + (py - box.h / 2) / (f.fh * k) * 1000;
-    lines._top = ny(cell.y - cell.h * 0.12); lines._nameBot = ny(cell.y + cell.h * 0.4);
-  }
+  if(win){ lines._top = win.y0; lines._nameBot = win.nameBot; lines._footTop = win.footTop; }
   const r = scanMatch(lines);
   let ft = null; try{ ft = scanFootFirst(lines); }catch(e){}
   const same = (a, b)=>a === b || (_bulkIdx && _bulkIdx.byName && _bulkIdx.byName.get(a) && _bulkIdx.byName.get(a) === _bulkIdx.byName.get(b));
