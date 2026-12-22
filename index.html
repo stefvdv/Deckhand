@@ -6198,6 +6198,7 @@ const SORT_MODES = [
   {key:'type-name', label:'Type → Name'},
   {key:'cmc-name', label:'Mana Value → Name'},
   {key:'name', label:'Name only'},
+  {key:'released', label:'Release date (newest first)'},   // 4.59
   {key:'tags', label:'Tags → Mana Value → Name'}
 ];
 
@@ -11047,7 +11048,7 @@ async function _searchAndVerifyLegal(baseClause, sortOrder, limit, opts){
   _searchBusy++;
   try{
   await resolveLegalSets();
-  const orderParam = sortOrder==='cmc' ? 'cmc' : sortOrder==='eur' ? 'eur' : (sortOrder==='edhrec' || sortOrder==='salt') ? 'edhrec' : 'name';
+  const orderParam = sortOrder==='cmc' ? 'cmc' : sortOrder==='eur' ? 'eur' : sortOrder==='released' ? 'released' : (sortOrder==='edhrec' || sortOrder==='salt') ? 'edhrec' : 'name';
   const dir = opts.dir === 'desc' ? 'desc' : 'auto';
   if(fmtWanted !== 'admiral'){
     // Scryfall's own format flag IS the legality engine — one query, all
@@ -11530,10 +11531,10 @@ lsBigReady();
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.58';
+const APP_VERSION = '4.59';
 const CHANGELOG_NOTES = {
-  en: ['Card page: tap the set for all its cards'],
-  nl: ['Kaartpagina: tik de set = alle kaarten']
+  en: ['Filters: drag the panel right to close', 'Sort by release date, everywhere'],
+  nl: ['Filters: sleep het paneel opzij = dicht', 'Sorteren op releasedatum, overal']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -11542,6 +11543,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-21';
 const CHANGELOG_HISTORY = [
+  { v: '4.58', d: '2026-12-21', en: ['Card page: tap the set for all its cards'], nl: ['Kaartpagina: tik de set = alle kaarten'] },
   { v: '4.57', d: '2026-12-21', en: ['Scanner: reads only inside the frame', 'Scanner: card above no longer counted'], nl: ['Scanner: leest alleen in het kader', 'Scanner: kaart erboven telt niet mee'] },
   { v: '4.56', d: '2026-12-21', en: ['Guide: card page, friends and trade', 'About: friends, likes and comments'], nl: ['Rondleiding: kaartpagina, vrienden', 'Over Deckhand: vrienden en reacties'] },
   { v: '4.55', d: '2026-12-21', en: ['Binder: delete it with its cards too', 'Binder: delete asks what to do'], nl: ['Map: ook met haar kaarten te wissen', 'Map: wissen vraagt wat je wilt'] },
@@ -18366,13 +18368,13 @@ function binderRulesList(b){
    card type, and sorted by name, mana value or price (b.view). The grid is
    bottom-up, so the first group and the first card sit at the foot. */
 const BR_GROUPS = ['none', 'color', 'rarity', 'finish', 'type'];
-const BR_SORTS = ['name', 'price', 'priceLow', 'mv', 'new', 'qty'];   // 4.14: more ways, and a sort button on the page
+const BR_SORTS = ['name', 'price', 'priceLow', 'mv', 'release', 'new', 'qty'];   // 4.59: release date   // 4.14: more ways, and a sort button on the page
 function brViewLabels(){
   const nl = appLang() === 'nl';
   return {
     group: { none: nl ? 'Geen groepen' : 'No groups', color: nl ? 'Kleur(en)' : 'Color(s)', rarity: 'Rarity', finish: nl ? 'Foil / geen foil' : 'Foil / non-foil', type: nl ? 'Kaarttype' : 'Card type' },
     sort: { name: nl ? 'Alfabetisch (A–Z)' : 'Alphabetical (A–Z)', mv: nl ? 'Mana value (laag–hoog)' : 'Mana value (low–high)', price: nl ? 'Prijs (hoog–laag)' : 'Price (high–low)',
-      priceLow: nl ? 'Prijs (laag–hoog)' : 'Price (low–high)', new: nl ? 'Nieuwst toegevoegd' : 'Newest added', qty: nl ? 'Meeste exemplaren' : 'Most copies' }
+      priceLow: nl ? 'Prijs (laag–hoog)' : 'Price (low–high)', release: nl ? 'Releasedatum (nieuwste eerst)' : 'Release date (newest first)', new: nl ? 'Nieuwst toegevoegd' : 'Newest added', qty: nl ? 'Meeste exemplaren' : 'Most copies' }
   };
 }
 /* 4.14: a Sort button on every collection list. Inside your own binder it
@@ -18419,6 +18421,7 @@ function binderSortItems(items, sort){
   if(sort === 'price') return items.sort((a, b2)=>{ const x = brItemEur(a), y = brItemEur(b2); return (y == null ? -1 : y) - (x == null ? -1 : x) || nm(a, b2); });
   if(sort === 'priceLow') return items.sort((a, b2)=>{ const x = brItemEur(a), y = brItemEur(b2); return (x == null ? 1e9 : x) - (y == null ? 1e9 : y) || nm(a, b2); });
   if(sort === 'new') return items.sort((a, b2)=>(b2.addedAt || 0) - (a.addedAt || 0) || nm(a, b2));
+  if(sort === 'release') return items.sort((a, b2)=>{ const x = setReleasedAt(a.set), y = setReleasedAt(b2.set); if(!x !== !y) return x ? -1 : 1; return y.localeCompare(x) || nm(a, b2); });   // 4.59
   if(sort === 'qty') return items.sort((a, b2)=>(b2.qty || 1) - (a.qty || 1) || nm(a, b2));
   return items.sort(nm);
 }
@@ -19111,6 +19114,7 @@ function wireCollectionPage(){
       ['fabView', folderViewToggleLabel('col'), ()=>{ setFolderView('col', folderView('col') === 'list' ? 'tiles' : 'list'); render(); scrollToPageFoot(); }]
     ]));
   });
+  try{ panelDragShut(document.getElementById('colAdvBox'), ()=>document.getElementById('colChev')?.click()); }catch(e){}   // 4.59
   document.getElementById('colChev')?.addEventListener('click', ()=>{
     // Toggle the panel in place — a full page render (thousands of grid
     // tiles) just to show or hide this box is what made it laggy.
@@ -25480,6 +25484,7 @@ async function wireSpoilersPage(){
   // changes repaint the body from the remembered streamed data -- the
   // panel itself is untouched, so typing never loses focus.
   const spRepaint = ()=>{ try{ if(state._spLoaded) renderSpoilerBody(state._spLoaded, state._spFailed || new Set()); }catch(e){} };
+  try{ panelDragShut(document.getElementById('spAdvBox'), ()=>document.getElementById('spAdvToggle')?.click()); }catch(e){}   // 4.59
   document.getElementById('spAdvToggle')?.addEventListener('click', ()=>{
     state.spAdvOpen = !state.spAdvOpen;
     const abox = document.getElementById('spAdvBox');
@@ -26579,6 +26584,10 @@ function buildExport(d, fmt){
 function exportExt(fmt){ return fmt==='cockatrice' ? 'cod' : 'txt'; }
 function sortIdxs(idxs, cards, mode){
   const byNameOnly = (mode==='type-name' || mode==='name');
+  if(mode === 'released'){   // 4.59: newest printing first; a card without a date at the end
+    const rel = (c)=>c.released_at || setReleasedAt(c.set) || '';
+    return idxs.sort((a, b)=>{ const ra = rel(cards[a]), rb = rel(cards[b]); if(!ra !== !rb) return ra ? -1 : 1; return rb.localeCompare(ra) || cards[a].name.localeCompare(cards[b].name); });
+  }
   return idxs.sort((a,b)=> byNameOnly
     ? cards[a].name.localeCompare(cards[b].name)
     : (cards[a].cmc||0)-(cards[b].cmc||0) || cards[a].name.localeCompare(cards[b].name));
@@ -31830,7 +31839,53 @@ function fitCotd(){
 }
 window.addEventListener('resize', ()=>requestAnimationFrame(fitCotd));
 try{ window.visualViewport && window.visualViewport.addEventListener('resize', ()=>requestAnimationFrame(fitCotd)); }catch(e){}
+/* 4.59: a filter panel is dragged shut to the RIGHT (the card page goes
+   down). The panel follows the finger; past a third of its width, or with a
+   flick, it slides off and closes; else it snaps back. */
+function panelDragShut(panel, close){
+  if(!panel || panel.dataset.drg || isDesk()) return;
+  panel.dataset.drg = '1';
+  let g = null;
+  const back = ()=>{ panel.style.transition = 'transform .2s cubic-bezier(.2,.8,.2,1)'; panel.style.transform = ''; setTimeout(()=>{ panel.style.transition = ''; }, 220); };
+  panel.addEventListener('touchstart', (e)=>{
+    if(e.touches.length !== 1){ g = null; return; }
+    const t = e.touches[0], tg = e.target;
+    let sideScroll = false;
+    try{ for(let n = tg; n && n !== panel; n = n.parentElement){ if(n.scrollWidth > n.clientWidth + 4 && /auto|scroll/.test(getComputedStyle(n).overflowX)){ sideScroll = true; break; } } }catch(err){}
+    g = { x: t.clientX, y: t.clientY, drag: false, dx: 0, pts: [[e.timeStamp, t.clientX]],
+      field: sideScroll || !!(tg.closest && tg.closest('input[type="range"], select, textarea, .cselect-panel')) };
+  }, { passive: true });
+  panel.addEventListener('touchmove', (e)=>{
+    if(!g || g.field) return;
+    const t = e.touches[0]; if(!t) return;
+    const dx = t.clientX - g.x, dy = t.clientY - g.y;
+    if(!g.drag){
+      if(dx < 12 || Math.abs(dx) < Math.abs(dy) * 1.2) return;   // to the right, clearly sideways
+      g.drag = true; panel.style.transition = 'none';
+    }
+    if(e.cancelable) e.preventDefault();
+    g.dx = Math.max(0, dx);
+    g.pts.push([e.timeStamp, t.clientX]); if(g.pts.length > 10) g.pts.shift();
+    panel.style.transform = `translateX(${g.dx}px)`;
+  }, { passive: false });
+  panel.addEventListener('touchend', ()=>{
+    const st = g; g = null; if(!st || !st.drag) return;
+    const last = st.pts[st.pts.length - 1], first = st.pts.find(p=>last[0] - p[0] < 110) || st.pts[0];
+    const dt = last[0] - first[0], v = dt >= 20 ? (last[1] - first[1]) / dt : 0;
+    const w = panel.getBoundingClientRect().width || innerWidth;
+    if(st.dx > w / 3 || v > 0.7){
+      panel.style.transition = 'transform .18s cubic-bezier(.4,0,1,1)';
+      panel.style.transform = `translateX(${w + 20}px)`;
+      setTimeout(()=>{ try{ panel.style.transition = ''; panel.style.transform = ''; close(); }catch(err){} }, 170);
+    } else back();
+  }, { passive: true });
+  panel.addEventListener('touchcancel', ()=>{ const st = g; g = null; if(st && st.drag) back(); }, { passive: true });
+}
 function wireAdvancedPanel(){
+  try{
+    const pn = document.querySelector('#advSlot > .adv-panel');
+    panelDragShut(pn, ()=>{ if(state.screen === 'decklist' && typeof dkAdvToggle === 'function') dkAdvToggle(false); else document.getElementById('qChev')?.click(); });
+  }catch(e){}
   document.getElementById('advHist')?.addEventListener('click', (e)=>{
     e.preventDefault(); e.stopPropagation();
     try{ document.activeElement && document.activeElement.blur && document.activeElement.blur(); }catch(err){}
@@ -32087,6 +32142,11 @@ function _lsCmp(sortKey, sortDir, acc){
   const nm = acc.nm, cmc = acc.cmc, rk = acc.rk;
   return (a, b)=>{
     if(sortKey === 'cmc') return ((cmc(a) || 0) - (cmc(b) || 0)) * dir || String(nm(a)).localeCompare(String(nm(b)));
+    if(sortKey === 'released'){   // 4.59: by release date; a card without a date sits at the end
+      const ra = (acc.rel && acc.rel(a)) || '', rb = (acc.rel && acc.rel(b)) || '';
+      if(!ra !== !rb) return ra ? -1 : 1;
+      return ra.localeCompare(rb) * dir || String(nm(a)).localeCompare(String(nm(b)));
+    }
     if(sortKey === 'edhrec'){
       const ra = rk(a) == null ? Infinity : rk(a), rb = rk(b) == null ? Infinity : rk(b);
       return (ra - rb) * dir || String(nm(a)).localeCompare(String(nm(b)));
@@ -32105,8 +32165,16 @@ function _lsCmp(sortKey, sortDir, acc){
     return String(nm(a)).localeCompare(String(nm(b))) * dir;
   };
 }
-const _LS_BULK = { nm: c=>c.n,    cmc: c=>c.mv,  rk: c=>c.rk, eur: c=>(c.eur != null ? +c.eur : null), salt: ()=>null };
-const _LS_CARD = { nm: c=>c.name, cmc: c=>c.cmc, rk: c=>c.edhrec_rank, eur: c=>printEur(c), salt: c=>(c._salt == null ? null : c._salt) };
+const _LS_BULK = { nm: c=>c.n,    cmc: c=>c.mv,  rk: c=>c.rk, eur: c=>(c.eur != null ? +c.eur : null), salt: ()=>null, rel: c=>setReleasedAt(c.st) };
+const _LS_CARD = { nm: c=>c.name, cmc: c=>c.cmc, rk: c=>c.edhrec_rank, eur: c=>printEur(c), salt: c=>(c._salt == null ? null : c._salt), rel: c=>c.released_at || setReleasedAt(c.set) };
+/* 4.59: the release date of a set (YYYY-MM-DD), from the set list on the device */
+let _setRel = null, _setRelN = -1;
+function setReleasedAt(code){
+  if(!code) return '';
+  const raw = state.allSetsRaw || [];
+  if(!_setRel || _setRelN !== raw.length){ _setRel = new Map(); raw.forEach(x=>{ if(x && x.code) _setRel.set(String(x.code).toLowerCase(), x.released_at || ''); }); _setRelN = raw.length; }
+  return _setRel.get(String(code).toLowerCase()) || '';
+}
 function _lsCostFits(cardCost, wanted){
   const A = _lsCostBag(cardCost), B = _lsCostBag(wanted);
   for(const k in B){
@@ -32301,7 +32369,7 @@ async function searchNewSets(baseClause, codes, limit){
   const base = (baseClause || '').replace(/\s*-t:land/g, '');
   const setClause = '(' + codes.map(c=>'set:' + c).join(' OR ') + ')';
   const q = (base + ' ' + setClause + ' game:paper -is:digital').trim();
-  const orderParam = state.searchSort === 'cmc' ? 'cmc' : state.searchSort === 'eur' ? 'eur' : (state.searchSort === 'edhrec' || state.searchSort === 'salt') ? 'edhrec' : 'name';
+  const orderParam = state.searchSort === 'cmc' ? 'cmc' : state.searchSort === 'eur' ? 'eur' : state.searchSort === 'released' ? 'released' : (state.searchSort === 'edhrec' || state.searchSort === 'salt') ? 'edhrec' : 'name';
   const dir = state.searchSortDir === 'desc' ? 'desc' : 'auto';
   const url = `${SF_BASE}/cards/search?unique=cards&order=${orderParam}&dir=${dir}&q=${encodeURIComponent(q)}`;
   const res = await sfFetch(url, 0, false);
@@ -32599,6 +32667,8 @@ function searchSortOptions(){
   // Drop-up, bottom-up: the most used order sits at the foot, by the thumb.
   return [
     ['name', 'asc',  NL ? 'Naam A \u2192 Z' : 'Name A \u2192 Z'],
+    ['released', 'desc', NL ? 'Release: nieuwste eerst' : 'Release date: newest first'],   // 4.59
+    ['released', 'asc',  NL ? 'Release: oudste eerst' : 'Release date: oldest first'],
     ['salt', 'asc',  NL ? 'Salt: minst zout eerst' : 'Salt: least salty first'],
     ['salt', 'desc', NL ? 'Salt: zoutste eerst' : 'Salt: saltiest first'],
     ['cmc',  'desc', NL ? 'Mana value: hoog \u2192 laag' : 'Mana value: high \u2192 low'],
