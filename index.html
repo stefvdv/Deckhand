@@ -10108,6 +10108,7 @@ function dhSnapshot(){
     try{ list = Array.from(document.querySelectorAll(w.sel)); }catch(e){}
     list.forEach(el=>{
       if(el._dhGhost || seen.includes(el) || !dhShown(el, w.sel)) return;
+      if(el.dataset && el.dataset.drg && el.style.transform) return;   // 4.60: a panel under the finger
       const r = el.getBoundingClientRect();
       if(r.width < 4 || r.height < 4 || r.bottom < 0 || r.top > window.innerHeight) return;
       const cs = getComputedStyle(el), box = {};
@@ -11531,10 +11532,10 @@ lsBigReady();
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.59';
+const APP_VERSION = '4.60';
 const CHANGELOG_NOTES = {
-  en: ['Filters: drag the panel right to close', 'Sort by release date, everywhere'],
-  nl: ['Filters: sleep het paneel opzij = dicht', 'Sorteren op releasedatum, overal']
+  en: ['Filters: drag shut plays only once'],
+  nl: ['Filters: dichtslepen schuift 1x weg']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -11543,6 +11544,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-21';
 const CHANGELOG_HISTORY = [
+  { v: '4.59', d: '2026-12-21', en: ['Filters: drag the panel right to close', 'Sort by release date, everywhere'], nl: ['Filters: sleep het paneel opzij = dicht', 'Sorteren op releasedatum, overal'] },
   { v: '4.58', d: '2026-12-21', en: ['Card page: tap the set for all its cards'], nl: ['Kaartpagina: tik de set = alle kaarten'] },
   { v: '4.57', d: '2026-12-21', en: ['Scanner: reads only inside the frame', 'Scanner: card above no longer counted'], nl: ['Scanner: leest alleen in het kader', 'Scanner: kaart erboven telt niet mee'] },
   { v: '4.56', d: '2026-12-21', en: ['Guide: card page, friends and trade', 'About: friends, likes and comments'], nl: ['Rondleiding: kaartpagina, vrienden', 'Over Deckhand: vrienden en reacties'] },
@@ -31876,7 +31878,11 @@ function panelDragShut(panel, close){
     if(st.dx > w / 3 || v > 0.7){
       panel.style.transition = 'transform .18s cubic-bezier(.4,0,1,1)';
       panel.style.transform = `translateX(${w + 20}px)`;
-      setTimeout(()=>{ try{ panel.style.transition = ''; panel.style.transform = ''; close(); }catch(err){} }, 170);
+      // 4.60: the panel played its own way out -- the copy that the tap took
+      // (dhSnapshot) must not play it again where the panel stood
+      _dhSnap = _dhSnap.filter(sn=>sn.el !== panel && !panel.contains(sn.el));
+      panel._dhGhost = true;
+      setTimeout(()=>{ try{ close(); }catch(err){} try{ panel.style.transition = ''; panel.style.transform = ''; }catch(err){} }, 170);
     } else back();
   }, { passive: true });
   panel.addEventListener('touchcancel', ()=>{ const st = g; g = null; if(st && st.drag) back(); }, { passive: true });
