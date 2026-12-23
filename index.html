@@ -3809,6 +3809,9 @@ html.td:not(.desk) .overlay main .edh-sec > .section-label, html.td:not(.desk) #
 html.td:not(.desk) .detail-h{order:-1;}
 html.td:not(.desk) .sp-group > .sp-shelf, html.td:not(.desk) .sp-group > .chip-label{order:-1;}
 html.td:not(.desk) .app > main.home-page{justify-content:flex-start;}
+/* 4.71: lists inside sheets read top-down too; the sheets keep title on top and buttons below */
+html.td:not(.desk) :where(.cs-sort-list, .dv-list, .pev-list, .px-list, .px-sec, .px-sec-body, .gd-opts:not(.gd-chips)){flex-direction:column !important;}
+html.td:not(.desk) .llay-pick{flex-wrap:wrap !important;}
 
 /* ---- search bars and filters at the top ---- */
 html.desk .app > main > .searchbar, html.desk .app > main > div:has(> #deckFilter){
@@ -5973,6 +5976,9 @@ html.desk .deckpick-scrim > .deckpick{animation:dhPop .16s ease-out;}
 .app > main.bt-drag{overflow-x:clip;}
 .bt-ghost{z-index:1;overflow:hidden;pointer-events:none;display:flex;flex-direction:column;justify-content:flex-end;background:var(--ink);will-change:transform;box-sizing:border-box;}
 .bt-ghost-in{display:flex;flex-direction:column-reverse;flex:0 0 auto;width:100%;}
+html.td:not(.desk) .bt-ghost{justify-content:flex-start;}
+html.td:not(.desk) .bt-ghost-in{flex-direction:column;}
+html.td:not(.desk) .bt-ghost-in :where(#decklistBox, .cat-group, .st-detail, .glog-list, .history-list){flex-direction:column !important;}
 </style>
 </head>
 <body>
@@ -11657,10 +11663,10 @@ lsBigReady();
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.70';
+const APP_VERSION = '4.71';
 const CHANGELOG_NOTES = {
-  en: ['Ban lists: stacked cards, tap to open', 'Extras: classic scrolling from the top', 'Card page: swipe on the text hint too', 'Add a card: x only empties the field'],
-  nl: ['Banlijsten: gestapeld, tik = open', 'Extra’s: klassiek scrollen van boven', 'Kaartpagina: veeg ook op het regeltje', 'Kaart toevoegen: x maakt alleen leeg']
+  en: ['Classic scrolling: lists read top-down', 'Classic scrolling: sheets open on top', 'Deck tabs: swipe lands exactly'],
+  nl: ['Klassiek scrollen: lijsten van boven', 'Klassiek scrollen: vensters bovenaan', 'Decktabs: veeg landt precies']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -11669,6 +11675,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-23';
 const CHANGELOG_HISTORY = [
+  { v: '4.70', d: '2026-12-23', en: ['Ban lists: stacked cards, tap to open', 'Extras: classic scrolling from the top', 'Card page: swipe on the text hint too', 'Add a card: x only empties the field'], nl: ['Banlijsten: gestapeld, tik = open', 'Extra’s: klassiek scrollen van boven', 'Kaartpagina: veeg ook op het regeltje', 'Kaart toevoegen: x maakt alleen leeg'] },
   { v: '4.69', d: '2026-12-23', en: ['Card page: wider band for one card', 'Card page: fast swipe 3, 6 or 12 cards'], nl: ['Kaartpagina: ruimer voor één kaart', 'Kaartpagina: snel vegen 3, 6 of 12'] },
   { v: '4.68', d: '2026-12-23', en: ['Proxies: counts cards in and out right', 'Proxies: new tokens counted apart'], nl: ['Proxy’s: telt erin en eruit goed', 'Proxy’s: nieuwe tokens apart geteld'] },
   { v: '4.67', d: '2026-12-23', en: ['Backup: daily on your phone (app)', 'Backup: no longer on our server', 'Android app 2.6: needed for the backup'], nl: ['Back-up: elke dag op je telefoon (app)', 'Back-up: niet meer op onze server', 'Android-app 2.6: nodig voor de back-up'] },
@@ -18752,6 +18759,11 @@ function binderTileGlyphs(b){
 }
 function brSheetOpen(el, id, onClose, noHist){
   document.body.appendChild(el);
+  // 4.71 classic scrolling: a long sheet opens at its top (a reversed scroller starts at its foot)
+  if(readsDown()){
+    const up = ()=>{ try{ el.querySelectorAll('.deckpick').forEach(sh=>{ if(sh.scrollHeight > sh.clientHeight + 4 && getComputedStyle(sh).flexDirection === 'column-reverse') sh.scrollTop = -sh.scrollHeight; }); }catch(e){} };
+    requestAnimationFrame(()=>{ up(); requestAnimationFrame(up); }); setTimeout(up, 250);
+  }
   const fn = ()=>{ el.remove(); if(onClose) onClose(); };
   // noHist: a popup the app opens by itself at start-up. The history entries
   // made before the first touch are skipped by Chrome, so a history.back()
@@ -24846,7 +24858,7 @@ async function openWantsShare(){
         ${o.note ? `<div class="wo-n">\u201c${cmtTextHtml(o.note)}\u201d</div>` : ''}
         <div class="wo-acts"><button type="button" class="ghost-btn" data-wtab="${i}">${T('Naar ruiltafel', 'To trade table')}</button>${f ? `<button type="button" class="ghost-btn" data-wtr="${i}">${T('Ruilvoorstel', 'Trade offer')}</button>` : ''}<button type="button" class="ghost-btn" data-wdel="${i}" title="${T('Weghalen', 'Remove')}">\u2715</button></div>
       </div>`;
-    }).reverse().join('');   // newest at the foot, by the buttons
+    })[readsDown() ? 'slice' : 'reverse']().join('');   // newest at the foot, by the buttons (4.71 classic: on top)
     const el = xSheet('wantsShareSheet', `<div class="xn-acts"><button type="button" class="ghost-btn" data-xclose>${T('Sluiten', 'Close')}</button>${id ? `<button type="button" class="ghost-btn" id="wsCopy">${T('Kopieer', 'Copy')}</button><button type="button" class="primary-btn" id="wsSend">${T('Deel link', 'Share link')}</button>` : ''}</div>
       <div class="wo-pub"><span>${mIco('people')}${T('Openbaar', 'Public')} ${infoBtnHtml(T('Je vrienden en speelgroep zien je Wants bij Gedeeld met mij en kunnen daar aanvinken wat ze hebben.', 'Your friends and playgroup see your Wants under Shared with me and can tick what they have there.'))}</span><label class="toggle-switch"><input type="checkbox" id="wsPub"${state.collection.wantsPub ? ' checked' : ''}><span class="track"></span><span class="knob"></span></label></div>
       <div class="wo-list">${busy ? `<p class="hint" style="margin:0;">${T('Laden…', 'Loading…')}</p>` : rows || `<p class="hint" style="margin:0;">${T('Nog geen reacties.', 'No answers yet.')}</p>`}</div>
@@ -26059,11 +26071,20 @@ function wireBuilderSwipe(){
       // used to sit lower than the page that then took its place (a jolt)
       let foot = innerHeight;
       try{ const pb = parseFloat(getComputedStyle(main).paddingBottom); if(pb > 0 && pb < innerHeight) foot = innerHeight - pb; }catch(err){}
-      const top = Math.max(r.top, 0), bottom = Math.min(r.bottom, foot);
+      // 4.71 classic scrolling: the page reads from its top, so the ghost starts where the page starts
+      const top = readsDown() ? r.top : Math.max(r.top, 0), bottom = Math.min(r.bottom, foot);
       const gh = document.createElement('div'); gh.className = 'bt-ghost'; gh.setAttribute('aria-hidden', 'true');
       const cs = getComputedStyle(body);
       gh.style.cssText = `position:fixed;left:${r.left}px;top:${top}px;width:${r.width}px;height:${Math.max(0, bottom - top)}px;padding:${cs.padding};transform:translateX(${g.dir * g.W}px);`;
       gh.innerHTML = `<div class="bt-ghost-in">${html(g.to, d)}</div>`;
+      // 4.71: the page's side margins follow its content (main:has(a grid of
+      // cards) gets 6px, else 16px) -- the ghost takes the width the new tab
+      // will have, so its lines wrap as they will once it lands
+      try{
+        const grid = g.to === 'list' && !!gh.querySelector('.sr-grid, .visual-grid, .deck-grid, .sc-grid');
+        const mr = main.getBoundingClientRect(), pad = grid ? 6 : 16;
+        gh.style.left = (mr.left + pad) + 'px'; gh.style.width = Math.max(0, mr.width - 2 * pad) + 'px';
+      }catch(err){}
       document.body.appendChild(gh); g.ghost = gh;
       main.classList.add('bt-drag'); body.style.transition = 'none'; body.style.willChange = 'transform';
     }
@@ -27936,7 +27957,7 @@ function openLogGameOverlay(d){
   document.body.appendChild(el);
   pushOverlay('gamelog', ()=>{ document.getElementById('logGameOverlay')?.remove(); });
   // Bottom-up grid: Z→A in DOM puts A on the bottom row, nearest the eye.
-  const cardOptsUp = cardOpts.slice(1).reverse().concat([cardOpts[0]]);
+  const cardOptsUp = readsDown() ? cardOpts.slice() : cardOpts.slice(1).reverse().concat([cardOpts[0]]);   // 4.71 classic: A on top
   const csLocal = (id, options, value, ph, cls)=>{
     const keep = state.openCSelect;
     state.openCSelect = local.open;
@@ -36810,7 +36831,7 @@ function openDeckPricePage(d){
       const over = bud.card != null && typeof r.eur === 'number' && r.eur > bud.card + 1e-9;
       return `<div class="dpp-row${over ? ' over' : ''}" data-dpp="${i}" role="button"><span class="dpp-nm">${r.qty > 1 ? `<span class="dpp-q">${r.qty}×</span>` : ''}${escapeHtml(r.card.name)}</span><span class="dpp-eur">${typeof r.eur === 'number' ? fmtEur(r.eur) : '—'}</span></div>`;
     }).join('') || `<div class="hint" style="text-align:center;margin:10px 0;">${NL ? 'Geen kaarten in deze prijsklasse.' : 'No cards in this price range.'}</div>`;
-    box.scrollTop = box.scrollHeight;   // the foot: in a reversed box that is where it starts
+    box.scrollTop = readsDown() ? 0 : box.scrollHeight;   // the foot: in a reversed box that is where it starts (4.71 classic: the top)
   };
   paint();
   box.addEventListener('click', e=>{
@@ -36838,7 +36859,7 @@ function openDeckPricePage(d){
   });
   el.querySelector('#dppAlt').addEventListener('click', ()=>openBudgetOverlay(d));
   // Opens at the foot: the summary, right above the bar.
-  requestAnimationFrame(()=>{ main.scrollTop = main.scrollHeight; box.scrollTop = box.scrollHeight; });
+  requestAnimationFrame(()=>{ main.scrollTop = readsDown() ? 0 : main.scrollHeight; box.scrollTop = readsDown() ? 0 : box.scrollHeight; });
   // Cards the phone had no price for yet: fetch, then fill in place.
   if(!deckPriceFromCache(d).complete){
     ensureDeckPriced(d).then(()=>{ if(document.getElementById('deckPriceOverlay') === el) paint(); }).catch(()=>{});
@@ -38134,7 +38155,7 @@ function openPackagesEditor(){
     el.innerHTML = `<div class="overlay-inner">${overlayCapHtml(title)}<main class="pkg-main"><div class="pkg-stack">${body}</div></main>${overlayNavHtml()}</div>`;
     wireOverlayNav(el);
   };
-  const toFoot = ()=>requestAnimationFrame(()=>{ const mn = el.querySelector('main'); if(mn) mn.scrollTop = mn.scrollHeight; });
+  const toFoot = ()=>requestAnimationFrame(()=>{ const mn = el.querySelector('main'); if(mn) mn.scrollTop = readsDown() ? 0 : mn.scrollHeight; });   // 4.71 classic: the top
   const preview = (c)=>{ if(!c._missing) openCardInfo(c); };
   const list = async ()=>{
     const all = pkgAll();
@@ -52744,7 +52765,7 @@ function renderModal(){
     </div></div>`;
     // Bottom-up: the sheet opens at its FOOT -- Start, the formats and the
     // smallest tables (first in the list, lowest row) in view at once.
-    { const sh = el.querySelector('.modal-sheet'); if(sh){ sh.scrollTop = sh.scrollHeight; requestAnimationFrame(()=>{ sh.scrollTop = sh.scrollHeight; }); } }
+    { const sh = el.querySelector('.modal-sheet'); if(sh && !readsDown()){ sh.scrollTop = sh.scrollHeight; requestAnimationFrame(()=>{ sh.scrollTop = sh.scrollHeight; }); } }   // 4.71 classic: stays at the top
     document.querySelectorAll('[data-lifefmt]').forEach(b=>b.addEventListener('click', ()=>{
       try{ localStorage.setItem(LS_PREFIX + 'lifeFmt', b.dataset.lifefmt); }catch(e){}
       document.querySelectorAll('[data-lifefmt]').forEach(x=>x.classList.toggle('active', x===b));
