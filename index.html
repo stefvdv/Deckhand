@@ -1243,6 +1243,15 @@ html.desk #scanScreen{left:50%;right:auto;width:min(520px, 100vw);transform:tran
 .bk-sheet .br-title span + span{margin-top:6px;font-size:12px;}
 .bk-actions{flex-direction:column-reverse;}
 .bk-actions > button{width:100%;flex:none;}
+.ab-on{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0 2px;font-size:14px;color:var(--ink-text);cursor:pointer;}
+.ab-code{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0 0;}
+.ab-code b{color:var(--brass);letter-spacing:0.5px;font-variant-numeric:tabular-nums;white-space:nowrap;}
+.ab-code > span{min-width:0;}
+.ab-code .ghost-btn{padding:6px 12px;font-size:13px;flex:none;}
+.ab-list{display:flex;flex-direction:column-reverse;gap:6px;max-height:50dvh;overflow-y:auto;margin:0 0 10px;}
+.ab-day{display:flex;align-items:baseline;justify-content:space-between;gap:10px;width:100%;padding:11px 14px;margin:0;border:1px solid var(--line);border-radius:12px;background:var(--ink-2);color:var(--ink-text);font:inherit;font-size:14px;cursor:pointer;text-align:left;}
+.ab-day b{font-weight:700;}
+.ab-day span{font-size:12.5px;color:var(--sub-text);}
 #backupNote .bk-now{flex:none;background:var(--acc-fill);color:var(--on-acc);border:none;border-radius:16px;padding:6px 12px;font-weight:700;font-size:13px;cursor:pointer;}
 .br-dd .br-dd-panel{top:auto;bottom:calc(100% + 4px);display:flex;flex-direction:column-reverse;max-height:260px;}
 .br-dd .br-dd-panel[hidden]{display:none;}
@@ -11597,10 +11606,10 @@ lsBigReady();
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.65';
+const APP_VERSION = '4.66';
 const CHANGELOG_NOTES = {
-  en: ['Card page: bigger buttons and icons'],
-  nl: ['Kaartpagina: grotere knoppen en iconen']
+  en: ['Backup: automatic every day', 'Backup: restore with your recovery code', 'New phone: restore by code at the start'],
+  nl: ['Back-up: elke dag automatisch', 'Back-up: terugzetten met herstelcode', 'Nieuwe telefoon: terugzetten met code']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -11609,6 +11618,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-23';
 const CHANGELOG_HISTORY = [
+  { v: '4.65', d: '2026-12-23', en: ['Card page: bigger buttons and icons'], nl: ['Kaartpagina: grotere knoppen en iconen'] },
   { v: '4.64', d: '2026-12-22', en: ['Bracket: all rules per bracket shown', 'Bracket: tap a rule to see the cards', 'Bracket: mass land denial counts now'], nl: ['Bracket: alle regels per bracket', 'Bracket: tik een regel voor de kaarten', 'Bracket: land denial telt nu mee'] },
   { v: '4.63', d: '2026-12-22', en: ['PC: six cards a row in the deck again', 'PC: right click on a card = details', 'PC: sort sits in the Add a card tab', 'PC: folded tab shows its name'], nl: ['Pc: weer 6 kaarten per rij in het deck', 'Pc: rechtsklik op kaart = details', 'Pc: sorteren in tab Kaart toevoegen', 'Pc: ingeklapt tabblad toont de naam'] },
   { v: '4.62', d: '2026-12-22', en: ['Combos: sharp card pictures', 'Stats and Salt: sharp card pictures'], nl: ['Combo’s: scherpe kaartplaatjes', 'Stats en Salt: scherpe kaartplaatjes'] },
@@ -12828,8 +12838,8 @@ function tourSteps(){
             : L(['Ready-made groups of cards, e.g. <em>ramp</em> or <em>removal</em> in your colours', 'Add a whole package to a deck in one go']) }),
     X('sync', { k:'backup', go:()=>{ state.xtSub = 'prefs'; if(state.screen === 'settings') render(); else switchPage('settings'); }, sel:['#backupRow'],
       t: NL ? 'Back-up' : 'Backup',
-      b: NL ? L(['Bewaar al je decks en je collectie in één bestand', 'Zet het terug op een nieuwe telefoon', 'Tip: maak af en toe een back-up'])
-            : L(['Keep all your decks and your collection in one file', 'Restore it on a new phone', 'Tip: make a backup now and then']) }),
+      b: NL ? L(['Elke dag gaat er vanzelf een versleutelde back-up naar de server', 'Bewaar je herstelcode: daarmee zet je alles terug op een nieuwe telefoon', 'Of bewaar zelf een bestand in je cloud'])
+            : L(['Every day a locked backup goes to the server by itself', 'Keep your recovery code: with it you restore everything on a new phone', 'Or keep a file in your own cloud yourself']) }),
     X('backup', { k:'prefs', go:()=>{ state.xtSub = 'prefs'; if(state.screen === 'settings') render(); else switchPage('settings'); }, sel:['#guildRow', '#notifRow'],
       t: NL ? 'Jouw voorkeuren' : 'Your preferences',
       b: NL ? L(['<strong>Kleurschema</strong>: kies je guild, de hele app kleurt mee', '<strong>Meldingen</strong>: spoilers, nieuws en bans', '<strong>Taal</strong>: Nederlands of Engels'])
@@ -17133,15 +17143,24 @@ function decksNoticeHtml(){
     if(!localStorage.getItem(LS_PREFIX+'welcomed')){
       return `<div class="pin-pill" id="welcomeNote" style="align-items:flex-start;">
         <span class="pp-txt" style="white-space:normal;line-height:1.5;">${swordGlyph()} ${appLang()==='nl'
-          ? 'Je decks staan <strong>in deze browser, op dit toestel</strong>. Blijf bij één browser — het fijnst als geïnstalleerde app (Chrome ⋮ → App installeren) — en maak af en toe een back-up via Extra\u2019s.'
-          : 'Your decks are saved <strong>in this browser, on this device</strong>. Stick to one browser — nicest as the installed app (Chrome ⋮ → Install app) — and back up now and then from Extras.'}</span>
+          ? 'Je decks staan <strong>in deze browser, op dit toestel</strong>. Blijf bij één browser — het fijnst als geïnstalleerde app (Chrome ⋮ → App installeren). Elke dag gaat er vanzelf een versleutelde back-up naar de server.'
+          : 'Your decks are saved <strong>in this browser, on this device</strong>. Stick to one browser — nicest as the installed app (Chrome ⋮ → Install app). Every day a locked backup goes to the server by itself.'}</span>
         <button id="welcomeOk" title="Got it">✕</button></div>`;
     }
-    const last = parseInt(localStorage.getItem(LS_PREFIX+'lastBackup')||'0',10);
+    const ab = abState();   // 4.66: automatic backup
+    const last = Math.max(parseInt(localStorage.getItem(LS_PREFIX+'lastBackup')||'0',10), +ab.at || 0);
     const snooze = parseInt(localStorage.getItem(LS_PREFIX+'backupSnooze')||'0',10);
     // Once a week, as soon as there is something worth keeping.
     const week = 7*24*3600*1000;
     const hasData = (state.decksIndex || []).length >= 1 || ((state.collection && state.collection.items) || []).length >= 10;
+    // the backups go by themselves now: once, ask to keep the recovery code
+    if(hasData && ab.on && ab.at && !ab.saved && Date.now()-snooze > week){
+      const nl = appLang() === 'nl';
+      return `<div class="pin-pill" id="backupNote" style="align-items:center;">
+        <span class="pp-txt" style="white-space:normal;line-height:1.5;">${inlIco('save', 15)}${nl ? 'Je back-up gaat nu elke dag vanzelf. Bewaar je herstelcode.' : 'Your backup now runs by itself every day. Keep your recovery code.'}</span>
+        <button type="button" class="bk-now" id="backupCode">${nl ? 'Bewaren' : 'Keep it'}</button>
+        <button id="backupLater" title="${nl ? 'Later' : 'Later'}">✕</button></div>`;
+    }
     if(hasData && Date.now()-last > week && Date.now()-snooze > week){
       const nl = appLang() === 'nl';
       const days = last ? Math.floor((Date.now() - last) / 86400000) : 0;
@@ -17160,6 +17179,7 @@ function wireDecksNotice(){
   document.getElementById('welcomeOk')?.addEventListener('click', ()=>{ try{localStorage.setItem(LS_PREFIX+'welcomed','1');}catch(e){} render(); });
   document.getElementById('backupLater')?.addEventListener('click', ()=>{ try{localStorage.setItem(LS_PREFIX+'backupSnooze',String(Date.now()));}catch(e){} render(); });
   document.getElementById('backupNow')?.addEventListener('click', ()=>openBackupSheet());
+  document.getElementById('backupCode')?.addEventListener('click', ()=>abShareCode());   // 4.66
 }
 /* Walks the decks on screen and finishes their prices, one deck at a time, in
    the background lane -- so anything you tap goes first and this simply waits
@@ -45917,7 +45937,7 @@ function aboutHtml(){
     ['De app delen', 'Deckhand is op uitnodiging; elke uitnodiging vraagt eerst toestemming van de maker. Je naam, voor wie het is (als je dat invult) en een willekeurig toestelnummer gaan via de Deckhand-site (Cloudflare, mail via Resend) als e-mail naar de maker en blijven daar bewaard.'],
     ['Gebruikers tellen', 'één keer per dag meldt de app een willekeurig toestelnummer aan de Deckhand-site (Cloudflare), zodat de maker weet hoeveel mensen Deckhand gebruiken. Verder niets: geen naam, geen decks.'],
     ['De AI-judge', 'je vraag gaat met de officiële regels en de tekst van de kaarten die je tagt via de Deckhand-site naar een AI-dienst: Claude van Anthropic. Zonder naam of account: alleen een willekeurig toestelnummer, om de 20 vragen per dag te tellen. Voor een antwoord is dus internet nodig.'],
-    ['Wis je de app, dan is alles weg', 'app-gegevens wissen, de app verwijderen of je telefoon resetten haalt alles mee. Daarom de back-up in Extra\u2019s: één bestand met alles, dat je in je eigen cloud zet en op elk toestel terugzet.'],
+    ['Wis je de app, dan is alles weg', 'app-gegevens wissen, de app verwijderen of je telefoon resetten haalt alles mee. Daarom gaat er elke dag vanzelf een back-up naar de server, op slot met jouw herstelcode: zonder die code kan niemand hem lezen, ook wij niet. Met de code zet je alles terug op een nieuwe telefoon (Extra\u2019s → Back-up). Een eigen bestand in je cloud kan ook nog.'],
     ['Sync, alleen als je het aanzet', 'koppel je apparaten in Extra\u2019s \u2192 Sync, dan staat een kopie van je decks, collectie, mappen, tags en instellingen op de Deckhand-site (Cloudflare), onder je koppelcode. Zonder naam of account; de site bewaart alleen een versleutelde vingerafdruk van de code. Wie de code heeft, kan erbij \u2014 deel hem dus niet. Ontkoppelen kan altijd.'],
     ['Gedeelde decks', 'deel je een deck met een link, dan staat dat deck (met primer, potjes en wijzigingen) op de Deckhand-site (Cloudflare) en kan iedereen met de link het zien, tot je op Stop met delen tikt. Vraagt iemand via die pagina een uitnodiging, dan gaan zijn naam en bericht naar jou en de maker.'],
     ['Vrienden, likes en reacties', 'deel je je profiel, of zet je een deck, map of Wants op Openbaar, dan staan die op de Deckhand-site (Cloudflare) onder een willekeurige profielcode, samen met de likes en reacties van jou en je vrienden (ook op kaarten). Alleen wie jouw code heeft, ziet ze. Zonder account; een naam alleen als je die zelf invult.'],
@@ -45931,7 +45951,7 @@ function aboutHtml(){
     ['Sharing the app', 'Deckhand is by invitation; every invite first asks the maker for permission. Your name, who it is for (if you fill that in) and a random device number go through the Deckhand site (Cloudflare, mail by Resend) as an e-mail to the maker and are kept there.'],
     ['Counting users', 'once a day the app tells the Deckhand site (Cloudflare) a random device number, so the maker knows how many people use Deckhand. Nothing else: no name, no decks.'],
     ['The AI judge', 'your question goes, with the official rules and the text of the cards you tag, through the Deckhand site to an AI service: Claude by Anthropic. No name, no account: only a random device number, to count the 20 questions a day. So an answer needs an internet connection.'],
-    ['Clear the app and it is all gone', 'clearing app data, uninstalling or resetting your phone takes everything with it. That is why there is the backup in Extras: one file with everything, kept in your own cloud and restored on any device.'],
+    ['Clear the app and it is all gone', 'clearing app data, uninstalling or resetting your phone takes everything with it. That is why a backup goes to the server by itself every day, locked with your recovery code: without that code nobody can read it, us included. With the code you restore everything on a new phone (Extras → Backup). A file in your own cloud works too.'],
     ['Sync, only if you turn it on', 'link your devices in Extras \u2192 Sync and a copy of your decks, collection, binders, tags and settings is kept on the Deckhand site (Cloudflare), under your link code. No name, no account; the site keeps only a scrambled fingerprint of the code. Whoever has the code can get in \u2014 so don\u2019t share it. You can unlink any time.'],
     ['Shared decks', 'share a deck by link and that deck (with primer, games and changes) is kept on the Deckhand site (Cloudflare), where anyone with the link can see it, until you tap Stop sharing. If someone asks for an invite on that page, their name and message go to you and the maker.'],
     ['Friends, likes and comments', 'share your profile, or set a deck, binder or Wants to Public, and they are kept on the Deckhand site (Cloudflare) under a random profile code, together with the likes and comments from you and your friends (on cards too). Only people who have your code see them. No account; a name only if you fill one in yourself.'],
@@ -46117,11 +46137,18 @@ function settingsPageHtml(){
           : state._persisted === false
           ? inlIco('warn', 14) + T('Opslag onbeschermd — installeer de app en maak back-ups', 'Storage unprotected — install the app and back up')
           : T('Opslag controleren…', 'Checking storage…')}</div>
+        <!-- 4.66: this body is column-reverse (DOM-first = foot), so the code is written first to read last -->
+        <div class="ab-code"><span class="l2">${T('Herstelcode', 'Recovery code')}: <b id="abCodeTxt">${escapeHtml(syncNiceCode(abEnsure().code))}</b></span><button type="button" class="ghost-btn" id="abShare">${T('Bewaren', 'Keep it')}</button></div>
+        <div class="l2" id="abLine">${abAgeLabel()}</div>
+        <label class="ab-on"><span>${T('Elke dag automatisch', 'Automatically every day')}</span><span class="toggle-switch"><input type="checkbox" id="abOn" ${abState().on !== false ? 'checked' : ''}><span class="track"></span><span class="knob"></span></span></label>
         <div style="display:flex;gap:8px;margin:10px 0 4px;">
           <button class="ghost-btn" id="backupBtn" style="padding:9px 12px;font-size:13px;">${inlIco('save')}${T('Back-up maken', 'Make a backup')}</button>
           <button class="ghost-btn" id="restoreBtn" style="padding:9px 12px;font-size:13px;">${inlIco('restore')}${T('Terugzetten', 'Restore')}</button>
         </div>
-        <button class="ghost-btn" id="deletedDecksBtn" style="padding:9px 12px;font-size:13px;margin:0 0 6px;">${inlIco('restore')}${T('Verwijderde decks', 'Deleted decks')}</button>
+        <div style="display:flex;gap:8px;margin:0 0 6px;">
+          <button class="ghost-btn" id="abRestoreBtn" style="padding:9px 12px;font-size:13px;">${inlIco('restore')}${T('Van de server', 'From the server')}</button>
+          <button class="ghost-btn" id="deletedDecksBtn" style="padding:9px 12px;font-size:13px;">${inlIco('restore')}${T('Verwijderde decks', 'Deleted decks')}</button>
+        </div>
         <input type="file" id="restoreFile" accept="application/json,.json,application/octet-stream,text/plain" style="display:none;">
       </div>
       ${tile('backupRow', ICONS.shield, T('Back-up', 'Backup'), '', T('Bewaar, zet terug en herstel je decks', 'Save, restore and recover your decks'))}
@@ -46626,11 +46653,154 @@ function backupMarkDone(){
 function backupAgeLabel(){
   const nl = appLang() === 'nl';
   let last = 0; try{ last = parseInt(localStorage.getItem(LS_PREFIX + 'lastBackup') || '0', 10); }catch(e){}
-  if(!last) return nl ? 'Nog geen back-up gemaakt' : 'No backup made yet';
+  if(!last) return nl ? 'Nog geen back-upbestand gemaakt' : 'No backup file made yet';
   const d = new Date(last), days = Math.floor((Date.now() - last) / 86400000);
   const when = d.toLocaleDateString(nl ? 'nl-NL' : 'en-GB', { day:'numeric', month:'short', year:'numeric' });
-  return (nl ? 'Laatste back-up: ' : 'Last backup: ') + when + (days >= 1 ? (nl ? ` (${days} d geleden)` : ` (${days} d ago)`) : '');
+  return (nl ? 'Laatste bestand: ' : 'Last file: ') + when + (days >= 1 ? (nl ? ` (${days} d geleden)` : ` (${days} d ago)`) : '');
 }
+/* 4.66 · automatic backup. Once a day (when the app is open, online and
+   holds something worth keeping) a full backup is locked on this device with
+   the player's own recovery code (AES-GCM, key from the code) and sent to our
+   server. The server only gets locked bytes and a hash of the code, never the
+   code: without it nobody can read the backup, us included. The server keeps
+   the 7 newest days plus one per week for 4 weeks before that. */
+const AB_KEY = 'autoBackup';   // { on, code, at, tried, err, saved }
+function abState(){ try{ return JSON.parse(localStorage.getItem(LS_PREFIX + AB_KEY) || 'null') || {}; }catch(e){ return {}; } }
+function abSave(o){ try{ localStorage.setItem(LS_PREFIX + AB_KEY, JSON.stringify(o)); }catch(e){} }
+function abEnsure(){ const s = abState(); let ch = false; if(s.on == null){ s.on = true; ch = true; } if(!s.code){ s.code = syncNewCode(); ch = true; } if(ch) abSave(s); return s; }
+function abB64(u8){ let bin = ''; for(let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(bin); }
+function abUnB64(t){ const bin = atob(t); const u = new Uint8Array(bin.length); for(let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+async function abId(code){ const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('deckhand-backup-id:' + syncCleanCode(code)))); return Array.from(h.subarray(0, 16)).map(b=>b.toString(16).padStart(2, '0')).join('').toUpperCase(); }
+async function abKey(code){
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode('deckhand-backup:' + syncCleanCode(code)), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: new TextEncoder().encode('deckhand-backup-salt-1'), iterations: 150000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function abZip(u8, un){
+  if(typeof CompressionStream === 'undefined') return null;
+  const st = new Blob([u8]).stream().pipeThrough(un ? new DecompressionStream('gzip') : new CompressionStream('gzip'));
+  return new Uint8Array(await new Response(st).arrayBuffer());
+}
+async function abLock(text, code){
+  let body = new TextEncoder().encode(text), gz = 0;
+  try{ const z = await abZip(body); if(z){ body = z; gz = 1; } }catch(e){}
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await abKey(code), body));
+  const all = new Uint8Array(14 + ct.length); all[0] = 1; all[1] = gz; all.set(iv, 2); all.set(ct, 14);
+  return abB64(all);
+}
+async function abUnlock(b64, code){
+  const all = abUnB64(b64);
+  if(all[0] !== 1) throw new Error('format');
+  let body = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: all.subarray(2, 14) }, await abKey(code), all.subarray(14)));
+  if(all[1]) body = await abZip(body, true);
+  return new TextDecoder().decode(body);
+}
+async function abCall(body, ms){
+  const ctl = new AbortController(), to = setTimeout(()=>ctl.abort(), ms || 60000);
+  try{
+    const r = await fetch('/api/backup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal, cache: 'no-store' });
+    let j = null; try{ j = await r.json(); }catch(e){}
+    return j || { ok: false, error: 'http ' + r.status };
+  }catch(e){ return { ok: false, error: 'net' }; }
+  finally{ clearTimeout(to); }
+}
+function abDay(){ const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+let _abBusy = false;
+async function abRun(force){
+  const s = abState();
+  if(!s.on || !s.code || _abBusy) return false;
+  if(!force && s.at && Date.now() - s.at < 20 * 3600000) return false;          // once a day
+  if(!force && s.tried && Date.now() - s.tried < 2 * 3600000) return false;     // after a miss: again in 2 hours
+  if(navigator.onLine === false) return false;
+  const st = backupStats();
+  if(!st.nDecks && st.nCards < 10) return false;                                  // nothing worth keeping yet
+  _abBusy = true;
+  try{
+    const data = await abLock(JSON.stringify(backupPayload()), s.code);
+    const r = await abCall({ op: 'put', code: await abId(s.code), day: abDay(), data, decks: st.nDecks, cards: st.nCards, v: APP_VERSION });
+    const n = abState();
+    if(r.ok){ n.at = Date.now(); n.err = ''; n.tried = 0; } else { n.err = r.error || 'x'; n.tried = Date.now(); }
+    abSave(n);
+    const l = document.getElementById('abLine'); if(l) l.textContent = abAgeLabel();
+    if(r.ok) document.getElementById('backupNote')?.remove();
+    return !!r.ok;
+  }catch(e){ const n = abState(); n.err = 'lock'; n.tried = Date.now(); abSave(n); return false; }
+  finally{ _abBusy = false; }
+}
+function abAgeLabel(){
+  const nl = appLang() === 'nl', s = abState();
+  if(!s.on) return nl ? 'Automatische back-up staat uit' : 'Automatic backup is off';
+  if(!s.at) return s.err ? (nl ? 'Nog niet gelukt — zodra je online bent' : 'Not yet — as soon as you are online') : (nl ? 'De eerste volgt vandaag' : 'The first one follows today');
+  const d = new Date(s.at), today = new Date().toDateString() === d.toDateString();
+  const when = today ? (nl ? 'vandaag ' : 'today ') + d.toLocaleTimeString(nl ? 'nl-NL' : 'en-GB', { hour: '2-digit', minute: '2-digit' })
+    : d.toLocaleDateString(nl ? 'nl-NL' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  return (nl ? 'Laatste automatische: ' : 'Last automatic: ') + when;
+}
+// the recovery code goes out the way the player picks: mail, notes, a chat to themselves
+async function abShareCode(){
+  const nl = appLang() === 'nl', s = abEnsure(), code = syncNiceCode(s.code);
+  const text = nl ? `Deckhand herstelcode: ${code}\nDaarmee zet je je back-up terug op een nieuwe telefoon (Extra’s → Back-up → Van de server).`
+                  : `Deckhand recovery code: ${code}\nWith it you restore your backup on a new phone (Extras → Backup → From the server).`;
+  let done = false;
+  try{ if(navigator.share){ await navigator.share({ title: 'Deckhand', text }); done = true; } }catch(err){ if(err && err.name === 'AbortError') return false; }
+  if(!done){ try{ await navigator.clipboard.writeText(code); toast(nl ? 'Code gekopieerd — bewaar hem goed.' : 'Code copied — keep it safe.'); done = true; }catch(err){ toast(code); done = true; } }
+  const n = abState(); n.saved = 1; abSave(n);
+  document.getElementById('backupNote')?.remove();
+  return done;
+}
+// restore from the server: code -> list of days -> one is unlocked here and goes through the usual restore
+async function abRestoreFlow(code){
+  const nl = appLang() === 'nl';
+  if(!code){
+    const v = await new Promise(res=>openInAppPrompt(nl ? 'Je herstelcode' : 'Your recovery code', 'XXXX-XXXX-XXXX-XXXX', '', res));
+    if(v == null) return;
+    code = v;
+  }
+  if(syncCleanCode(code).length !== 16){ toast(nl ? 'Een herstelcode heeft 16 tekens.' : 'A recovery code has 16 characters.'); return; }
+  toast(nl ? 'Back-ups opzoeken…' : 'Looking up backups…');
+  const r = await abCall({ op: 'list', code: await abId(code) }, 20000);
+  if(!r.ok){ toast(nl ? 'Geen verbinding. Probeer het zo nog eens.' : 'No connection. Try again in a moment.'); return; }
+  if(!(r.list || []).length){ toast(nl ? 'Geen back-ups gevonden met deze code.' : 'No backups found with this code.'); return; }
+  openAbListSheet(code, r.list);
+}
+function openAbListSheet(code, list){
+  const nl = appLang() === 'nl';
+  document.getElementById('abListSheet')?.remove();
+  const el = document.createElement('div');
+  el.className = 'deckpick-scrim'; el.id = 'abListSheet';
+  el.style.zIndex = 206; el.style.alignItems = 'flex-end';
+  const today = abDay();
+  const dayName = (day)=>{
+    if(day === today) return nl ? 'Vandaag' : 'Today';
+    const d = new Date(day + 'T12:00:00');
+    return d.toLocaleDateString(nl ? 'nl-NL' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  };
+  // column-reverse sheet: DOM-first = foot. The newest backup sits nearest the thumb.
+  el.innerHTML = `<div class="deckpick br-sheet ab-sheet">
+    <div class="br-actions"><button type="button" class="dp-cancel" id="abListCancel">${trS('Cancel')}</button></div>
+    <div class="ab-list">${list.map(x=>`<button type="button" class="ab-day" data-day="${escapeHtml(x.day)}"><b>${escapeHtml(dayName(x.day))}</b><span>${bkN(+x.decks || 0, 'deck', 'decks')} · ${bkN(+x.cards || 0, nl ? 'kaart' : 'card', nl ? 'kaarten' : 'cards')}</span></button>`).join('')}</div>
+    <div class="br-title"><b>${inlIco('restore', 16)}${nl ? 'Van de server terugzetten' : 'Restore from the server'}</b><span>${nl ? 'Kies een dag.' : 'Pick a day.'}</span></div>
+  </div>`;
+  brSheetOpen(el, 'abListSheet');
+  const close = ()=>brSheetClose('abListSheet');
+  el.addEventListener('click', (e)=>{ if(e.target === el) close(); });
+  el.querySelector('#abListCancel').addEventListener('click', close);
+  el.querySelectorAll('.ab-day').forEach(b=>b.addEventListener('click', async ()=>{
+    const day = b.dataset.day;
+    close(); await brAfterPop();
+    toast(nl ? 'Back-up ophalen…' : 'Fetching the backup…');
+    const r = await abCall({ op: 'get', code: await abId(code), day }, 90000);
+    if(!r.ok || !r.data){ toast(nl ? 'Ophalen lukte niet. Probeer het zo nog eens.' : 'Fetching failed. Try again in a moment.'); return; }
+    let text = '';
+    try{ text = await abUnlock(r.data, code); }catch(e){ toast(nl ? 'Deze code past niet bij de back-up.' : 'This code does not fit the backup.'); return; }
+    if(typeof window._abBeforeRestore === 'function') window._abBeforeRestore();
+    restoreFromFile({ text: async ()=>text });
+  }));
+}
+setTimeout(()=>{ try{ abEnsure(); abRun(false); }catch(e){} }, 25000);
+setInterval(()=>{ try{ abRun(false); }catch(e){} }, 3600000);
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState === 'hidden') try{ abRun(false); }catch(e){} });
+
 // Base64 of a long text, in slices (one giant String.fromCharCode overflows).
 function b64OfText(t){
   const u = new TextEncoder().encode(t);
@@ -46824,6 +46994,23 @@ function wireSettingsPage(){
   }));
   ensureCmdrBans(!((state.cmdrBans||{}).names||[]).length);
   document.getElementById('backupBtn').addEventListener('click', ()=>openBackupSheet());
+  // 4.66: automatic backup
+  document.getElementById('abShare')?.addEventListener('click', ()=>abShareCode());
+  document.getElementById('abRestoreBtn')?.addEventListener('click', ()=>abRestoreFlow(''));
+  document.getElementById('abOn')?.addEventListener('change', (e)=>{
+    const box = e.currentTarget, nl = appLang() === 'nl';
+    if(box.checked){ const n = abEnsure(); n.on = true; n.tried = 0; abSave(n); document.getElementById('abLine').textContent = abAgeLabel(); abRun(true); return; }
+    box.checked = true;
+    openInAppConfirm(nl ? 'Automatische back-up uitzetten? De kopieën op de server worden gewist.' : 'Turn automatic backup off? The copies on the server are wiped.', async (ok)=>{
+      if(!ok) return;
+      const n = abState();
+      const r = n.code ? await abCall({ op: 'del', code: await abId(n.code) }, 20000) : { ok: true };
+      if(!r.ok){ toast(nl ? 'Geen verbinding. Probeer het zo nog eens.' : 'No connection. Try again in a moment.'); return; }
+      n.on = false; n.at = 0; abSave(n); box.checked = false;
+      document.getElementById('abLine').textContent = abAgeLabel();
+      toast(nl ? 'Uit. De kopieën op de server zijn gewist.' : 'Off. The copies on the server are wiped.');
+    }, { danger: true, ok: nl ? 'Uitzetten' : 'Turn off' });
+  });
   document.getElementById('apkUpdBtn')?.addEventListener('click', ()=>openApkUpdateSheet());
   document.getElementById('restoreBtn').addEventListener('click', ()=>document.getElementById('restoreFile').click());
   document.getElementById('restoreFile').addEventListener('change', e=>{
@@ -55663,7 +55850,13 @@ function accessGate(){
   };
   go.addEventListener('click', enter);
   input.addEventListener('keydown', (e)=>{ if(e.key === 'Enter') enter(); });
-  el.querySelector('#gateBackup').addEventListener('click', ()=>el.querySelector('#gateFile').click());
+  el.querySelector('#gateBackup').addEventListener('click', ()=>{   // 4.66: from a file, or from the server with the recovery code
+    openInAppConfirm(T('Hoe wil je terugzetten?', 'How do you want to restore?'), (byCode)=>{
+      if(!byCode){ el.querySelector('#gateFile').click(); return; }
+      window._abBeforeRestore = ()=>accessGrant('backup');
+      abRestoreFlow('');
+    }, { must: true, ok: T('Met herstelcode', 'With recovery code'), cancel: T('Uit een bestand', 'From a file') });
+  });
   el.querySelector('#gateFile').addEventListener('change', (e)=>{ const f = e.target.files && e.target.files[0]; if(f){ accessGrant('backup'); restoreFromFile(f); } e.target.value = ''; });
   el.querySelector('#gateSync').addEventListener('click', ()=>{
     openInAppPrompt(T('Sync-code van je andere apparaat', 'Sync code from your other device'), 'XXXX-XXXX-XXXX-XXXX', '', async (v)=>{
