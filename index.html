@@ -11598,10 +11598,10 @@ lsBigReady();
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.68';
+const APP_VERSION = '4.69';
 const CHANGELOG_NOTES = {
-  en: ['Proxies: counts cards in and out right', 'Proxies: new tokens counted apart'],
-  nl: ['Proxy’s: telt erin en eruit goed', 'Proxy’s: nieuwe tokens apart geteld']
+  en: ['Card page: wider band for one card', 'Card page: fast swipe 3, 6 or 12 cards'],
+  nl: ['Kaartpagina: ruimer voor één kaart', 'Kaartpagina: snel vegen 3, 6 of 12']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -11610,6 +11610,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-23';
 const CHANGELOG_HISTORY = [
+  { v: '4.68', d: '2026-12-23', en: ['Proxies: counts cards in and out right', 'Proxies: new tokens counted apart'], nl: ['Proxy’s: telt erin en eruit goed', 'Proxy’s: nieuwe tokens apart geteld'] },
   { v: '4.67', d: '2026-12-23', en: ['Backup: daily on your phone (app)', 'Backup: no longer on our server', 'Android app 2.6: needed for the backup'], nl: ['Back-up: elke dag op je telefoon (app)', 'Back-up: niet meer op onze server', 'Android-app 2.6: nodig voor de back-up'] },
   { v: '4.66', d: '2026-12-23', en: ['Backup: automatic every day', 'Backup: restore with your recovery code', 'New phone: restore by code at the start'], nl: ['Back-up: elke dag automatisch', 'Back-up: terugzetten met herstelcode', 'Nieuwe telefoon: terugzetten met code'] },
   { v: '4.65', d: '2026-12-23', en: ['Card page: bigger buttons and icons'], nl: ['Kaartpagina: grotere knoppen en iconen'] },
@@ -33967,20 +33968,18 @@ function cardCarousel(el, meta){
       const dt = last[0] - a[0];
       if(dt >= 30) v = -(last[1] - a[1]) / dt / g.z;
     }
-    v = Math.max(-3.5, Math.min(3.5, v));
+    v = Math.max(-8, Math.min(8, v));
     const x = strip.scrollLeft, start = Math.round(g.sl0 / S.pitch), drag = x - g.sl0;
     let target, dur;
-    // 1.126: the line between "one card" and "fly" moved up -- only a really
-    // hard swipe flies (1.8 px/ms, was 1.1), it brakes harder and never
-    // passes more than 8 cards
-    if(Math.abs(v) > 1.8){
-      // a hard swipe: fly on, as far as that speed carries (friction 0.006 px/ms²)
-      const far = v * Math.abs(v) / (2 * 0.006);
-      target = Math.round((x + far) / S.pitch);
-      target = Math.max(start - 8, Math.min(start + 8, target));   // a flick, not a launch
-      if(target === start) target = start + Math.sign(v);
-      target = clampI(target);
-      dur = Math.max(220, Math.min(900, 3 * Math.abs(target * S.pitch - x) / Math.abs(v)));
+    // 4.69: a wider band for one card (up to 2.4 px/ms, was 1.8), and above it
+    // three fixed steps instead of one sliding scale: fast 3 cards, faster 6,
+    // fastest 12 -- a swipe of the same strength always goes the same way
+    const av = Math.abs(v);
+    const FLY = [[5.0, 12, 620], [3.6, 6, 440], [2.4, 3, 300]];   // [from speed, cards, glide ms]
+    const tier = FLY.find(f=>av > f[0]);
+    if(tier){
+      target = clampI(start + Math.sign(v) * tier[1]);
+      dur = tier[2];
     } else {
       // a short or slow swipe: one card on (or back when it barely moved)
       const dir = Math.abs(drag) > S.pitch * 0.06 ? Math.sign(drag) : (Math.abs(v) > 0.25 ? Math.sign(v) : 0);
