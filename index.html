@@ -11598,10 +11598,10 @@ lsBigReady();
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.67';
+const APP_VERSION = '4.68';
 const CHANGELOG_NOTES = {
-  en: ['Backup: daily on your phone (app)', 'Backup: no longer on our server', 'Android app 2.6: needed for the backup'],
-  nl: ['Back-up: elke dag op je telefoon (app)', 'Back-up: niet meer op onze server', 'Android-app 2.6: nodig voor de back-up']
+  en: ['Proxies: counts cards in and out right', 'Proxies: new tokens counted apart'],
+  nl: ['Proxy’s: telt erin en eruit goed', 'Proxy’s: nieuwe tokens apart geteld']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -11610,6 +11610,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-23';
 const CHANGELOG_HISTORY = [
+  { v: '4.67', d: '2026-12-23', en: ['Backup: daily on your phone (app)', 'Backup: no longer on our server', 'Android app 2.6: needed for the backup'], nl: ['Back-up: elke dag op je telefoon (app)', 'Back-up: niet meer op onze server', 'Android-app 2.6: nodig voor de back-up'] },
   { v: '4.66', d: '2026-12-23', en: ['Backup: automatic every day', 'Backup: restore with your recovery code', 'New phone: restore by code at the start'], nl: ['Back-up: elke dag automatisch', 'Back-up: terugzetten met herstelcode', 'Nieuwe telefoon: terugzetten met code'] },
   { v: '4.65', d: '2026-12-23', en: ['Card page: bigger buttons and icons'], nl: ['Kaartpagina: grotere knoppen en iconen'] },
   { v: '4.64', d: '2026-12-22', en: ['Bracket: all rules per bracket shown', 'Bracket: tap a rule to see the cards', 'Bracket: mass land denial counts now'], nl: ['Bracket: alle regels per bracket', 'Bracket: tik een regel voor de kaarten', 'Bracket: land denial telt nu mee'] },
@@ -36026,6 +36027,7 @@ function openProxySheet(d){
   const leftReal = [];
   if(snap) Object.keys(snap).forEach(k=>{ if(was[k] || /^tok:/.test(k)) return; const cur = groups.get(k) ? groups.get(k).qty : 0, n = (+snap[k] || 0) - cur; if(n > 0) leftReal.push(n > 1 ? `${k} ×${n}` : k); });
   leftReal.sort((a, b)=>a.localeCompare(b));
+  const nLeft = leftReal.reduce((n, x)=>n + (+((/ ×(\d+)$/.exec(x) || [])[1]) || 1), 0);   // 4.68
   // 1.137 / 2.6: the deck's own order -- leaders, then by type and mana value
   // as the list shows them; tokens last. Both groups (to print, rest of the
   // deck) keep it; on the phone the first card sits at the foot.
@@ -36036,6 +36038,9 @@ function openProxySheet(d){
   if(!list.length){ toast(T('Nog geen kaarten om te printen.', 'No cards to print yet.')); return; }
   list.forEach(g=>{ g.on = !g.tok && g.pnd > 0 && (!hist || g.isNew); });
   const nNew = list.reduce((n, g)=>n + (g.isNew ? g.need : 0), 0), nOut = out.reduce((n, o)=>n + o.n, 0);
+  // 4.68: the line on top counts the deck the way its card count does -- cards in
+  // and cards out (proxies AND cards from your collection); new tokens apart
+  const nInCards = list.reduce((n, g)=>n + (g.isNew && !g.tok ? g.need : 0), 0), nNewTok = list.reduce((n, g)=>n + (g.isNew && g.tok ? g.need : 0), 0), nOutAll = nOut + nLeft;
   const when = log && log.at ? new Date(log.at).toLocaleDateString(appLang() === 'nl' ? 'nl-NL' : 'en-GB', { day: 'numeric', month: 'short' }) : '';
   document.getElementById('proxyPick')?.remove();
   const el = document.createElement('div');
@@ -36067,7 +36072,7 @@ function openProxySheet(d){
     <div class="px-rows" hidden>${list.map((g, i)=>rowHtml(g, i)).join('')}</div>
     ${outHtml}
     <div class="bc-head"><div><b>${T('Welke kaarten printen?', 'Which cards to print?')}</b><span>${hist
-      ? T(`Sinds je vorige print (${when}): ${nNew} nieuw, ${nOut} eruit.`, `Since your last print (${when}): ${nNew} new, ${nOut} out.`)
+      ? T(`Sinds je vorige print (${when}): ${nInCards} ${nInCards === 1 ? 'kaart' : 'kaarten'} erin, ${nOutAll} eruit${nNewTok ? ` · ${nNewTok} ${nNewTok === 1 ? 'nieuw token' : 'nieuwe tokens'}` : ''}.`, `Since your last print (${when}): ${nInCards} ${nInCards === 1 ? 'card' : 'cards'} in, ${nOutAll} out${nNewTok ? ` · ${nNewTok} new ${nNewTok === 1 ? 'token' : 'tokens'}` : ''}.`)
       : T('Wat je nog vrij hebt in je collectie, staat uit.', 'Cards you have spare start unticked.')}</span></div></div>
   </div>`;
   // a ticked card prints what your collection cannot give -- its new copies,
