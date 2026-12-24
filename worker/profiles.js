@@ -56,6 +56,7 @@
    A challenge counts the games the two play together (gpost): the first to
    win the majority of "best of" wins it. */
 import { kvStore } from './store.js';
+import { whoIs } from './accounts.js';   // 4.75: a key can belong to a signed-in device
 
 const MAX_SNAP = 400_000, MAX_DECKS = 80, MAX_FRIENDS = 100, INVITE_DAYS = 14;
 const MAX_GROUPS = 20, MAX_MEMBERS = 40, GROUP_INVITE_DAYS = 60;
@@ -86,7 +87,9 @@ export async function onProfileApi(req, env, json, underLimit){
   const key = String(body.key || '');
   if(!/^[0-9a-f]{32}$/.test(key)) return json({ ok: false, error: 'key' }, 400);
   const st = kvStore(db, 'prof');
-  const pid = await pidOf(key);
+  const who = await whoIs(db, key);   // 4.75
+  if(who.dead) return json({ ok: false, error: 'signin' }, 401);
+  const pid = who.pid;
   const getP = async (id)=>(await st.get('p:' + id, { type: 'json' })) || null;
   const putP = (id, p)=>st.setJSON('p:' + id, p);
   let me = await getP(pid);

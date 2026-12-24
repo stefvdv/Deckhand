@@ -7,9 +7,10 @@ const b64 = (buf)=>{
   for(let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
   return btoa(s);
 };
-export async function sendMail(env, { subject, text, html, files }){
-  if(!env.RESEND_API_KEY || !env.MAIL_TO) return false;
-  const body = { from: env.MAIL_FROM || 'Deckhand <onboarding@resend.dev>', to: [env.MAIL_TO], subject, text };
+export async function sendMail(env, { subject, text, html, files, to, from }){
+  to = to || env.MAIL_TO;   // 4.75: a sign-in code goes to the player (accounts.js)
+  if(!env.RESEND_API_KEY || !to) return false;
+  const body = { from: from || env.MAIL_FROM || 'Deckhand <onboarding@resend.dev>', to: [to], subject, text };
   if(html) body.html = html;
   if(files && files.length) body.attachments = await Promise.all(files.map(async f=>({ filename: f.name, content: b64(await f.arrayBuffer()) })));
   try{

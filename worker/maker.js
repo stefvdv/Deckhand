@@ -32,12 +32,13 @@ export async function onStats(req, env, json){
   const users1 = await one('SELECT COUNT(*) AS n FROM kv WHERE ns = ? AND t > ?', 'seen', now - DAY);
   const usersAll = await one('SELECT COUNT(*) AS n FROM kv WHERE ns = ?', 'seen');
   const synced = await one('SELECT COUNT(*) AS n FROM sync_doc');
+  let accounts = 0; try{ accounts = await one('SELECT COUNT(*) AS n FROM acct'); }catch(e){}   // 4.75 (no table before the first account)
   const shared = await one('SELECT COUNT(*) AS n FROM kv WHERE ns = ?', 'deck');
   const syncBytes = await one('SELECT COALESCE(SUM(LENGTH(v)), 0) AS n FROM sync_key');
   const kvBytes = await one('SELECT COALESCE(SUM(LENGTH(v)), 0) AS n FROM kv');
   let dbBytes = 0;
   try{ const r = await db.prepare('SELECT 1').run(); dbBytes = Number(r && r.meta && r.meta.size_after) || 0; }catch(e){}
-  return json({ ok: true, users30, users1, usersAll, synced, shared, syncBytes, dbBytes: dbBytes || (syncBytes + kvBytes) });
+  return json({ ok: true, users30, users1, usersAll, synced, accounts, shared, syncBytes, dbBytes: dbBytes || (syncBytes + kvBytes) });
 }
 
 /* 4.13: the maker panel follows the maker's PROFILE, not one device. The
@@ -47,7 +48,7 @@ export async function onStats(req, env, json){
    cookie that gives the maker the newest version during a held rollout,
    and so does any profile call from such a device, so an older held app
    on a synced device catches up by itself. */
-import { pidOf } from './profiles.js';
+import { whoIs } from './accounts.js';   // 4.75: the maker's account counts as the maker's profile
 const MAKER_COOKIE = 'dh_canary=1; Path=/; Max-Age=31536000; Secure; SameSite=Lax';
 const withCookie = (res)=>{ const r = new Response(res.body, res); r.headers.append('set-cookie', MAKER_COOKIE); return r; };
 const okProf = (v)=>/^[0-9a-f]{32}$/.test(String(v || ''));
@@ -58,7 +59,8 @@ export async function onMaker(req, env, json){
   const dev = cleanDev(body && body.device), prof = String(body && body.prof || '');
   if(dev.length < 6 || !okProf(prof)) return json({ ok: false, error: 'input' }, 400);
   const gate = kvStore(env.DB, 'share-gate'), ms = kvStore(env.DB, 'maker');
-  const pid = await pidOf(prof);
+  const pid = (await whoIs(env.DB, prof)).pid;
+  if(!pid) return json({ ok: false, error: 'signin' }, 401);
   const rec = (await gate.get('dev:' + dev, { type: 'json' })) || {};
   if(body.action === 'link'){
     if(!rec.owner) return json({ ok: false, error: 'owner' }, 403);
@@ -84,7 +86,8 @@ export async function makerCookieFor(probe, env, res){
     if(!t || t.length > 200000) return res;
     const m = /"key"\s*:\s*"([0-9a-f]{32})"/.exec(t);
     if(!m) return res;
-    const mine = await kvStore(env.DB, 'maker').get('p:' + await pidOf(m[1]), { type: 'json' });
+    const pid = (await whoIs(env.DB, m[1])).pid;
+    const mine = pid && await kvStore(env.DB, 'maker').get('p:' + pid, { type: 'json' });
     return mine ? withCookie(res) : res;
   }catch(e){ return res; }
 }

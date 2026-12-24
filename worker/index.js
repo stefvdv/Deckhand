@@ -19,6 +19,7 @@ import { onFormat } from './format.js';
 import { onBrackets } from './brackets.js';
 import { onProfileApi } from './profiles.js';
 import { onBackupApi } from './backup.js';   // 4.67: only wipes what 4.66 sent (backups stay on the phone now)
+import { onAccountApi } from './accounts.js';   // 4.75: sign in with Google
 import { onWantsApi } from './wants.js';   // 4.8: a shared Wants list
 import { onRelease, releaseServe } from './release.js';   // 4.0: calmer rollout   // 3.38: profiles shared between friends   // 3.38: the maker sets the bracket limits live   // 3.28: the maker edits Admiral's format live
 import { onErr, onErrs } from './errors.js';   // 3.40: errors on players' devices reach the maker
@@ -167,6 +168,7 @@ export default {
       if(path === '/api/format') return onFormat(req, env, json);
       if(path === '/api/brackets') return onBrackets(req, env, json);
       if(path === '/api/profile'){ const probe = req.clone(); return makerCookieFor(probe, env, await onProfileApi(req, env, json, underLimit)); }
+      if(path === '/api/account' || path === '/api/account/google') return onAccountApi(req, env, path, json, underLimit);
       if(path === '/api/maker') return onMaker(req, env, json);   // 4.13: the maker panel follows the maker's profile
       if(path === '/api/release') return onRelease(req, env, json);
       if(path === '/api/wants') return onWantsApi(req, env, json, underLimit);

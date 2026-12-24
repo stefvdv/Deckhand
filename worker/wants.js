@@ -17,7 +17,7 @@
      odel   { key, rid }                       -> remove an offer (owner)
      unpub  { key }                            -> the link stops working */
 import { kvStore } from './store.js';
-import { pidOf } from './profiles.js';
+import { whoIs } from './accounts.js';   // 4.75: also a signed-in device's key
 
 const MAX_CARDS = 1000, MAX_OFFERS = 150, MAX_EVENTS = 60;
 const W_RE = /^W[A-Z0-9]{8}$/, RID_RE = /^[a-f0-9]{24,48}$/, KEY_RE = /^[0-9a-f]{32}$/;
@@ -58,7 +58,7 @@ export async function onWantsApi(req, env, json, underLimit){
   const owner = async ()=>{
     const key = String(body.key || '');
     if(!KEY_RE.test(key)) return null;
-    const pid = await pidOf(key);
+    const pid = (await whoIs(db, key)).pid; if(!pid) return null;
     const id = await st.get('wo:' + pid);
     return { pid, id: W_RE.test(id || '') ? id : null };
   };
@@ -112,7 +112,7 @@ export async function onWantsApi(req, env, json, underLimit){
       cards.push({ n, q: Math.max(1, Math.min(wc.q || 1, Math.round(num(c.q) || 1))) });
     }
     const key = String(body.key || '');
-    const from = KEY_RE.test(key) ? await pidOf(key) : '';
+    const from = KEY_RE.test(key) ? (await whoIs(db, key)).pid || '' : '';
     if(from && from === w.o) return json({ ok: false, error: 'own' }, 400);
     let offers = (w.offers || []).filter(o=>o.rid !== rid);
     const had = (w.offers || []).length !== offers.length;

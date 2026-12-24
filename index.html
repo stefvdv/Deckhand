@@ -1242,7 +1242,10 @@ html.desk #scanScreen{left:50%;right:auto;width:min(520px, 100vw);transform:tran
 .bk-sheet .br-title span{display:block;}
 .bk-sheet .br-title span + span{margin-top:6px;font-size:12px;}
 .bk-actions{flex-direction:column-reverse;}
-.bk-actions > button{width:100%;flex:none;}
+.bk-actions > button,.ac-go{width:100%;flex:none;box-sizing:border-box;}
+a.ac-go{display:block;text-align:center;text-decoration:none;}
+a.ac-go[aria-disabled]{opacity:.6;}
+#acctSheet .bk-actions[hidden]{display:none;}
 .ab-on{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0 2px;font-size:14px;color:var(--ink-text);cursor:pointer;}
 #backupNote .bk-now{flex:none;background:var(--acc-fill);color:var(--on-acc);border:none;border-radius:16px;padding:6px 12px;font-weight:700;font-size:13px;cursor:pointer;}
 .br-dd .br-dd-panel{top:auto;bottom:calc(100% + 4px);display:flex;flex-direction:column-reverse;max-height:260px;}
@@ -11663,10 +11666,10 @@ lsBigReady();
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.74';
+const APP_VERSION = '4.75';
 const CHANGELOG_NOTES = {
-  en: ['Search by set: shows that set’s printing', 'Release date: a set’s own order'],
-  nl: ['Zoeken op set: toont die set-versie', 'Releasedatum: volgorde van de set']
+  en: ['Accounts: Google sign-in is coming', 'Your friends and decks move along'],
+  nl: ['Accounts: straks inloggen met Google', 'Je vrienden en decks gaan dan mee']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -11675,6 +11678,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-24';
 const CHANGELOG_HISTORY = [
+  { v: '4.74', d: '2026-12-24', en: ['Search by set: shows that set’s printing', 'Release date: a set’s own order'], nl: ['Zoeken op set: toont die set-versie', 'Releasedatum: volgorde van de set'] },
   { v: '4.73', d: '2026-12-24', en: ['Ban lists: only cards on top slide down', 'Guide: up to date again'], nl: ['Banlijsten: alleen kaarten erop schuiven', 'Rondleiding: weer helemaal bij'] },
   { v: '4.72', d: '2026-12-24', en: ['Extras: Color scheme is now Interface'], nl: ['Extra’s: Kleurschema heet nu Interface'] },
   { v: '4.71', d: '2026-12-23', en: ['Classic scrolling: lists read top-down', 'Classic scrolling: sheets open on top', 'Deck tabs: swipe lands exactly'], nl: ['Klassiek scrollen: lijsten van boven', 'Klassiek scrollen: vensters bovenaan', 'Decktabs: veeg landt precies'] },
@@ -12827,8 +12831,8 @@ function tourSteps(){
             : L(['Type your rules question, name cards with <strong>@</strong>', 'Answers come with the official rules', 'At the table too: in the middle of the life counter']) },
     { k:'sync', go:()=>{ state.xtSub = 'prefs'; if(state.screen === 'settings') render(); else switchPage('settings'); }, sel:['#syncRow'],
       t: NL ? 'Op al je apparaten' : 'On all your devices',
-      b: NL ? L(['Koppel telefoon, tablet en pc met één <strong>sync-code</strong>', 'Je decks, collectie en potjes blijven overal gelijk', 'Te vinden onder Extras → Instellingen'])
-            : L(['Link phone, tablet and PC with one <strong>sync code</strong>', 'Your decks, collection and games stay the same everywhere', 'Found under Extras → Settings']) },
+      b: NL ? L([acctReady() ? 'Log in met je <strong>account</strong> op telefoon, tablet en pc' : 'Koppel telefoon, tablet en pc met één <strong>sync-code</strong>', 'Je decks, collectie en potjes blijven overal gelijk', 'Te vinden onder Extras → Instellingen'])
+            : L([acctReady() ? 'Sign in with your <strong>account</strong> on phone, tablet and PC' : 'Link phone, tablet and PC with one <strong>sync code</strong>', 'Your decks, collection and games stay the same everywhere', 'Found under Extras → Settings']) },
     { k:'life', go:()=>{ if(state.xtSub){ state.xtSub = null; render(); } }, sel:['.banner-tab[data-page="life"]'],
       t: 'Life counter',
       b: NL ? L(['Levens, commander-schade, gif en meer', '<strong>Basis</strong> of <strong>Uitgebreid</strong>: met beurten, mulligans en een decklog', 'Hierna oefen je even op een <strong>oefentafel</strong>'])
@@ -22927,8 +22931,8 @@ async function publishDeckShare(d){
   finally{ clearTimeout(tm); }
 }
 /* ================= 3.38 PROFILES SHARED BETWEEN FRIENDS =================
-   No accounts: a secret profile key (it travels with sync to your own
-   devices) proves who you are to the server (/api/profile). A deck you mark
+   A secret profile key (it travels with sync to your own devices), or since
+   4.75 the account you are signed in to, proves who you are to the server (/api/profile). A deck you mark
    "visible to friends" (d.pub) is sent there -- its list, stats and deck log,
    the same as a deck link. Sharing your profile gives an invite code; the
    friend who opens it and you see each other's public decks, under Decks ->
@@ -22937,6 +22941,7 @@ const PROF_LS = 'profile', PROF_SENT_LS = 'profSent', PROF_FRIENDS_LS = 'profFri
 const PEOPLE_SVG = '<svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19.5c.6-3.3 2.8-5.2 5.5-5.2s4.9 1.9 5.5 5.2"/><circle cx="16.8" cy="9" r="2.6"/><path d="M15.6 14.3c2.6-.2 4.5 1.5 5 4.6"/></svg>';
 function profGet(){ try{ return JSON.parse(localStorage.getItem(LS_PREFIX + PROF_LS) || 'null'); }catch(e){ return null; } }
 function profKey(create){
+  const a = acctGet(); if(a) return a.out ? null : a.key;   // 4.75: signed in -- this device's own key
   const p = profGet();
   if(p && /^[0-9a-f]{32}$/.test(p.key || '')) return p.key;
   if(!create) return null;
@@ -22951,7 +22956,9 @@ async function profCall(body, create){
   const tm = setTimeout(()=>{ try{ ctl && ctl.abort(); }catch(e){} }, 12000);
   try{
     const r = await fetch(deckShareBase() + '/api/profile', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ key }, body)), signal: ctl ? ctl.signal : undefined });
-    return await r.json().catch(()=>({ ok: false, error: 'http ' + r.status }));
+    const j = await r.json().catch(()=>({ ok: false, error: 'http ' + r.status }));
+    if(j && j.error === 'signin') acctLost();   // 4.75
+    return j;
   }catch(e){ return null; }
   finally{ clearTimeout(tm); }
 }
@@ -22993,6 +23000,7 @@ function profPublishSoon(ms){ if(!profKey(false)) return; clearTimeout(_profPubT
 async function profPublish(){
   if(!profKey(false)) return;
   if(_profPubBusy){ profPublishSoon(5000); return; }
+  if(acctGet() && !(syncState() || {}).last){ profPublishSoon(20000); return; }   // 4.75: first the account's own decks, or friends would see them vanish
   _profPubBusy = true;
   try{
     let sent = {}; try{ sent = JSON.parse(localStorage.getItem(LS_PREFIX + PROF_SENT_LS) || '{}') || {}; }catch(e){}
@@ -23154,6 +23162,7 @@ function deckIsPublic(d){ return !!(d && !d.collected && (d.pub || folderPubOn(d
 async function profSetFolderPublic(id, on){
   const nl = appLang() === 'nl';
   if(!on && !folderPubOwn(id) && folderPubOn(id)){ toast(nl ? 'Een map hierboven staat op je profiel. Zet die uit om deze map weer privé te maken.' : 'A folder above this one is on your profile. Switch that off to make this folder private.', 4500); render(); return; }
+  if(on && !(await acctGate())){ render(); return; }   // 4.75
   if(on){ await profEnsureName(); const had = profKey(false); profKey(true); if(!had) setTimeout(profStartPolling, 2000); }
   if(isFmtFolder(id)){
     const fmt = fmtOfFolder(id), o = fmtFolderPrefs();
@@ -23172,6 +23181,7 @@ async function profSetFolderPublic(id, on){
 function binderIsPublic(id){ return id === '__wants__' ? !!state.collection.wantsPub : !!((state.collection.binders || []).find(b=>b.id === id) || {}).pub; }
 async function binderSetPublic(id, on){
   const nl = appLang() === 'nl';
+  if(on && !(await acctGate())){ render(); return; }   // 4.75
   if(on){ await profEnsureName(); const had = profKey(false); profKey(true); if(!had) setTimeout(profStartPolling, 2000); }
   if(id === '__wants__'){ if(on) state.collection.wantsPub = true; else delete state.collection.wantsPub; }
   else { const b = (state.collection.binders || []).find(x=>x.id === id); if(!b) return; if(on) b.pub = true; else delete b.pub; }
@@ -23183,6 +23193,7 @@ async function binderSetPublic(id, on){
 }
 async function profSetPublic(d, on){
   const nl = appLang() === 'nl';
+  if(on && !(await acctGate())){ render(); return; }   // 4.75
   if(on){ await profEnsureName(); const had = profKey(false); profKey(true); d.pub = true; if(!had) setTimeout(profStartPolling, 2000); }
   else{
     delete d.pub;
@@ -23195,6 +23206,7 @@ async function profSetPublic(d, on){
 }
 async function profInvite(){
   const nl = appLang() === 'nl';
+  if(!(await acctGate())) return;   // 4.75
   const name = await profEnsureName();
   const j = await profCall({ action: 'invite' });
   if(!j || !j.ok || !j.code){ toast(nl ? 'Delen lukte niet — ben je online?' : 'Sharing failed — are you online?'); return; }
@@ -23211,6 +23223,7 @@ async function profAccept(code){
   const nl = appLang() === 'nl';
   code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^P(?=[A-Z0-9]{8}$)/, '');
   if(code.length !== 8){ toast(nl ? 'Die code klopt niet.' : 'That code is not right.'); return false; }
+  if(!(await acctGate('?ds=P' + code))) return false;   // 4.75: the invite comes back after signing in
   const name = await profEnsureName();
   const j = await profCall({ action: 'accept', code, name });
   if(!j || !j.ok){
@@ -23858,6 +23871,7 @@ async function profRefreshGroups(){
 }
 async function groupCreate(name){
   const nl = appLang() === 'nl';
+  if(!(await acctGate())) return null;   // 4.75
   await profEnsureName();
   const j = await profCall({ action: 'gcreate', name });
   if(!j || !j.ok || !j.group){ toast(j && j.error === 'full' ? (nl ? 'Je zit al in 20 speelgroepen.' : 'You are in 20 playgroups already.') : (nl ? 'Dat lukte niet \u2014 ben je online?' : 'That did not work \u2014 are you online?')); return null; }
@@ -23899,6 +23913,7 @@ function groupInviteWait(){
 async function groupInviteShow(code){
   const nl = appLang() === 'nl', T = (a, b)=>nl ? a : b;
   const forget = ()=>{ try{ localStorage.removeItem(LS_PREFIX + GROUP_INV_LS); }catch(e){} };
+  if(!(await acctGate('?dg=G' + code))) return;   // 4.75
   const peek = await profCall({ action: 'gpeek', code });
   if(!peek){ toast(T('Geen verbinding \u2014 de uitnodiging komt straks terug.', 'No connection \u2014 the invite comes back later.')); return; }
   if(!peek.ok){ forget(); toast(T('Deze uitnodiging bestaat niet (meer).', 'This invite does not exist (any more).'), 4500); return; }
@@ -24797,6 +24812,7 @@ async function wantsCall(body){
   finally{ clearTimeout(tm); }
 }
 async function wantsPublish(quiet){
+  if(!quiet && !(await acctGate())) return null;   // 4.75
   const key = profKey(!quiet); if(!key) return null;
   const name = quiet ? proMyName() : await profEnsureName();
   const cards = wantsShareCards();
@@ -24880,7 +24896,8 @@ async function openWantsShare(){
   };
   let offers = [];
   paint(wantsShareGet() && wantsShareGet().id, [], true);
-  const id = await wantsPublish(false);
+  const id = await wantsPublish(false); if(!id && document.getElementById('acctSheet')) return;   // 4.75: first sign in
+
   if(!id){ paint(null, [], false); toast(T('Delen lukte niet — ben je online?', 'Sharing failed — are you online?')); return; }
   const j = await wantsCall({ action: 'offers', key: profKey(false) });
   offers = (j && j.ok && j.offers) || [];
@@ -46079,7 +46096,7 @@ function aboutHtml(){
     ['Open source', 'de code staat openbaar op GitHub (GPL v3). Kijk erin, leer ervan, maak hem beter.'],
     ['Voor altijd gratis', 'geen betaalde versie, geen abonnement, niets achter een betaalmuur.'],
     ['Geen reclame', 'niets dat in de weg zit, niets dat je verkocht wordt.'],
-    ['Geen account, niemand die meekijkt', 'je hoeft niets aan te maken, en Deckhand houdt niet bij wat je doet.'],
+    acctReady() ? ['Niemand die meekijkt', 'een account is alleen nodig om te delen met vrienden en voor meer toestellen. Deckhand houdt niet bij wat je doet.'] : ['Geen account, niemand die meekijkt', 'je hoeft niets aan te maken, en Deckhand houdt niet bij wat je doet.'],
     ['Jouw data is van jou', 'je decks en collectie staan op je eigen telefoon. Eén back-upbestand naar je eigen cloud, en je decks exporteer je naar elke andere app.'],
     ['Werkt offline', 'de kaartendatabase staat op je telefoon: aan de keukentafel, in de winkel, in de trein.'],
     isDesk() ? ['Gemaakt voor telefoon én pc', 'op de telefoon zit elke knop onderin, binnen bereik van je duim; op de pc leest hij als een webpagina, met muis en sneltoetsen (druk op ?).'] : ['Gemaakt voor één hand', 'elke knop zit onderin, binnen bereik van je duim. De rest van het scherm is voor je kaarten.'],
@@ -46090,7 +46107,7 @@ function aboutHtml(){
     ['Open source', 'the code is public on GitHub (GPL v3). Look inside, learn from it, make it better.'],
     ['Free forever', 'no paid version, no subscription, nothing behind a paywall.'],
     ['No ads', 'nothing in your way, nothing being sold to you.'],
-    ['No account, nobody watching', 'there is nothing to sign up for, and Deckhand does not track what you do.'],
+    acctReady() ? ['Nobody watching', 'an account is only needed to share with friends and for more devices. Deckhand does not track what you do.'] : ['No account, nobody watching', 'there is nothing to sign up for, and Deckhand does not track what you do.'],
     ['Your data is yours', 'your decks and collection live on your own phone. One backup file to your own cloud, and your decks export to any other app.'],
     ['Works offline', 'the card database lives on your phone: at the kitchen table, in the store, on the train.'],
     isDesk() ? ['Made for phone and PC', 'on the phone every button sits at the bottom, within reach of your thumb; on a PC it reads like a web page, with mouse and shortcuts (press ?).'] : ['Made for one hand', 'every button sits at the bottom, within reach of your thumb. The rest of the screen is for your cards.'],
@@ -46107,8 +46124,9 @@ function aboutHtml(){
     ['De AI-judge', 'je vraag gaat met de officiële regels en de tekst van de kaarten die je tagt via de Deckhand-site naar een AI-dienst: Claude van Anthropic. Zonder naam of account: alleen een willekeurig toestelnummer, om de 20 vragen per dag te tellen. Voor een antwoord is dus internet nodig.'],
     ['Wis je de app, dan is alles weg', 'app-gegevens wissen, de app verwijderen of je telefoon resetten haalt alles mee. Daarom zet de Android-app elke dag vanzelf een back-up in Downloads/Deckhand: die blijft staan als je de app wist of opnieuw installeert. Gaat je telefoon zelf verloren, dan helpt alleen een bestand in je eigen cloud (Extra\u2019s → Back-up).'],
     ['Sync, alleen als je het aanzet', 'koppel je apparaten in Extra\u2019s \u2192 Sync, dan staat een kopie van je decks, collectie, mappen, tags en instellingen op de Deckhand-site (Cloudflare), onder je koppelcode. Zonder naam of account; de site bewaart alleen een versleutelde vingerafdruk van de code. Wie de code heeft, kan erbij \u2014 deel hem dus niet. Ontkoppelen kan altijd.'],
+    ...(acctReady() ? [['Je account', 'log je in, dan bewaart de Deckhand-site (Cloudflare) je e-mailadres, je naam en een nummer dat Google voor jou gebruikt, met een kopie van je decks, collectie, mappen, tags en instellingen. Geen wachtwoord. Je vrienden zien je naam, nooit je e-mailadres. In Extra\u2019s \u2192 Account verwijder je alles; reacties die je bij anderen schreef blijven staan.']] : []),
     ['Gedeelde decks', 'deel je een deck met een link, dan staat dat deck (met primer, potjes en wijzigingen) op de Deckhand-site (Cloudflare) en kan iedereen met de link het zien, tot je op Stop met delen tikt. Vraagt iemand via die pagina een uitnodiging, dan gaan zijn naam en bericht naar jou en de maker.'],
-    ['Vrienden, likes en reacties', 'deel je je profiel, of zet je een deck, map of Wants op Openbaar, dan staan die op de Deckhand-site (Cloudflare) onder een willekeurige profielcode, samen met de likes en reacties van jou en je vrienden (ook op kaarten). Alleen wie jouw code heeft, ziet ze. Zonder account; een naam alleen als je die zelf invult.'],
+    ['Vrienden, likes en reacties', 'deel je je profiel, of zet je een deck, map of Wants op Openbaar, dan staan die op de Deckhand-site (Cloudflare) onder een willekeurige profielcode, samen met de likes en reacties van jou en je vrienden (ook op kaarten). Alleen wie jouw code heeft, ziet ze. Zij zien de naam die jij gebruikt.'],
     ['De verhuizing', 'toen Deckhand naar een nieuw adres ging, gingen je gegevens één keer via de Deckhand-site (Cloudflare) van het oude naar het nieuwe adres, met een eenmalige code. Zodra de app ze ophaalt, zijn ze daar weer weg.'],
     ['Beschermde opslag', 'de app vraagt Android of zijn opslag beschermd mag blijven, zodat het systeem hem niet opruimt als je telefoon vol raakt. In Extra\u2019s → Back-up zie je of dat gelukt is.']
   ] : [
@@ -46121,8 +46139,9 @@ function aboutHtml(){
     ['The AI judge', 'your question goes, with the official rules and the text of the cards you tag, through the Deckhand site to an AI service: Claude by Anthropic. No name, no account: only a random device number, to count the 20 questions a day. So an answer needs an internet connection.'],
     ['Clear the app and it is all gone', 'clearing app data, uninstalling or resetting your phone takes everything with it. That is why the Android app puts a backup in Downloads/Deckhand by itself every day: it stays when you clear or reinstall the app. If the phone itself is lost, only a file in your own cloud helps (Extras → Backup).'],
     ['Sync, only if you turn it on', 'link your devices in Extras \u2192 Sync and a copy of your decks, collection, binders, tags and settings is kept on the Deckhand site (Cloudflare), under your link code. No name, no account; the site keeps only a scrambled fingerprint of the code. Whoever has the code can get in \u2014 so don\u2019t share it. You can unlink any time.'],
+    ...(acctReady() ? [['Your account', 'sign in and the Deckhand site (Cloudflare) keeps your email address, your name and a number Google uses for you, with a copy of your decks, collection, binders, tags and settings. No password. Friends see your name, never your email address. Extras \u2192 Account deletes it all; comments you wrote on other people\u2019s decks stay.']] : []),
     ['Shared decks', 'share a deck by link and that deck (with primer, games and changes) is kept on the Deckhand site (Cloudflare), where anyone with the link can see it, until you tap Stop sharing. If someone asks for an invite on that page, their name and message go to you and the maker.'],
-    ['Friends, likes and comments', 'share your profile, or set a deck, binder or Wants to Public, and they are kept on the Deckhand site (Cloudflare) under a random profile code, together with the likes and comments from you and your friends (on cards too). Only people who have your code see them. No account; a name only if you fill one in yourself.'],
+    ['Friends, likes and comments', 'share your profile, or set a deck, binder or Wants to Public, and they are kept on the Deckhand site (Cloudflare) under a random profile code, together with the likes and comments from you and your friends (on cards too). Only people who have your code see them. They see the name you use.'],
     ['The move', 'when Deckhand went to a new address, your data went once through the Deckhand site (Cloudflare) from the old address to the new one, with a one-time code. As soon as the app picks it up, it is gone from there.'],
     ['Protected storage', 'the app asks Android to keep its storage protected, so the system does not clean it up when your phone runs full. Extras → Backup shows whether that worked.']
   ];
@@ -46293,7 +46312,7 @@ function settingsPageHtml(){
       <div id="guildBody" class="guild-list xt-body" hidden>${GUILDS.map(x=>`<button type="button" class="guild-opt ${x.k===state.guild?'sel':''}" data-guild="${x.k}"><span class="guild-swatch" style="--gm:${GUILD_SWATCH[x.main][0]};--gs:${GUILD_SWATCH[x.side][1]};"></span>${manaIconSvg(x.main,16)}${manaIconSvg(x.side,16)}<span>${x.n}</span></button>`).join('')}<div class="start-pg"><div class="start-pg-h">${T('Tekstgrootte', 'Text size')}</div><div class="start-seg ui-seg">${[[0.9, 'A\u2212'], [1, 'A'], [1.1, 'A+'], [1.2, 'A++']].map(([v, l])=>`<button type="button" class="guild-opt ${Math.abs(uiScale() - v) < 0.01 ? 'sel' : ''}" data-uiscale="${v}">${l}</button>`).join('')}</div></div><div class="start-pg"><div class="start-pg-h">${T('Knoppen', 'Buttons')}</div><div class="start-seg">${[['1', T('Rustig', 'Calm')], ['0', T('Klassiek', 'Classic')]].map(([v, l])=>`<button type="button" class="guild-opt ${(calmUiOn() ? '1' : '0') === v ? 'sel' : ''}" data-calmui="${v}">${l}</button>`).join('')}</div></div>${isDesk() ? '' : `<div class="start-pg"><label class="ab-on td-on"><span>${T('Klassiek scrollen: boven beginnen', 'Classic scrolling: start at the top')}</span><span class="toggle-switch"><input type="checkbox" id="tdOnSw" ${tdOn() ? 'checked' : ''}><span class="track"></span><span class="knob"></span></span></label></div>`}<div class="start-pg"><div class="start-pg-h">${T('Startpagina', 'Start page')}</div><div class="start-seg">${[['home', 'Home'], ['decks', 'Decks'], ['collection', T('Collectie', 'Collection')], ['search', T('Zoeken', 'Search')], ['browse', 'Inspiration'], ['settings', T('Extra\u2019s', 'Extras')]].map(([k, l])=>`<button type="button" class="guild-opt ${k === startPage() ? 'sel' : ''}" data-startpg="${k}">${l}</button>`).join('')}</div></div></div>
       <div class="settings-row xt-tile" id="guildRow"><span class="xt-ico" id="guildCur"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.9 1.8-1.8 0-.5-.2-.9-.5-1.2-.3-.4-.5-.8-.5-1.3 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4c0-4.4-4-7.9-9-7.9z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10.5" cy="7" r="1.2"/><circle cx="15" cy="7.5" r="1.2"/></svg></span><div class="xt-txt"><div class="l1">${T('Interface', 'Interface')}</div><div class="l2 xt-sub">${escapeHtml(g.n)}</div></div><span class="xt-chev" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></div>
     </div>
-    <div class="settings-section" data-grp="prefs">${tile('syncRow', SYNC_ICON, 'Sync', '', syncState() ? T('Gekoppeld · houd je apparaten gelijk', 'Linked · keep your devices in sync') : T('Houd je apparaten gelijk met een code', 'Keep your devices in sync with a code'))}</div>
+    <div class="settings-section" data-grp="prefs">${acctGet() || acctReady() ? tile('syncRow', ICONS.people, 'Account', '', acctOn() ? escapeHtml(proMyName() || acctGet().email || T('Ingelogd', 'Signed in')) : acctGet() ? T('Log opnieuw in', 'Sign in again') : T('Log in: decks en vrienden overal', 'Sign in: decks and friends everywhere')) : tile('syncRow', SYNC_ICON, 'Sync', '', syncState() ? T('Gekoppeld · houd je apparaten gelijk', 'Linked · keep your devices in sync') : T('Houd je apparaten gelijk met een code', 'Keep your devices in sync with a code'))}</div>
     ${shareIsOwner() ? `<div class="settings-section" data-grp="tools">${tile('makerStatsRow', ICONS.chart, T('Makerspaneel', 'Maker panel'), '', T('Gebruikers en grenzen', 'Users and limits'))}</div>` : ''}
     <div class="settings-section" data-grp="tools">${tile('shareAppRow', ICONS.share, T('Deel de app', 'Share the app'), '', T('Stuur Deckhand naar een vriend', 'Send Deckhand to a friend'))}</div>
     <div class="settings-section" data-grp="prefs">
@@ -46516,8 +46535,9 @@ async function syncCall(body){
   const ctl = new AbortController();
   const to = setTimeout(()=>ctl.abort(), 30000);
   try{
-    const r = await fetch(SYNC_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ code: st && st.code }, body)), signal: ctl.signal, cache: 'no-store' });
+    const r = await fetch(SYNC_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign(st && st.acct ? { key: profKey(false) } : { code: st && st.code }, body)), signal: ctl.signal, cache: 'no-store' });
     let j = null; try{ j = await r.json(); }catch(e){}
+    if(j && j.error === 'signin') acctLost();   // 4.75
     if(!r.ok || !j || !j.ok) throw new Error((j && j.error) || ('http ' + r.status));
     return j;
   }finally{ clearTimeout(to); }
@@ -46625,7 +46645,7 @@ async function syncApply(changes){
    what changed and take back what changed elsewhere, in pages. */
 async function syncRun(why){
   const st = syncState();
-  if(!st || !st.code || _syncBusy) return null;
+  if(!st || !(st.code || (st.acct && acctOn())) || _syncBusy) return null;
   if(typeof navigator !== 'undefined' && navigator.onLine === false) return null;
   _syncBusy = true;
   let got = 0;
@@ -46700,8 +46720,241 @@ function syncUnlink(){
 setInterval(()=>{ if(document.visibilityState === 'visible' && syncState()) syncRun('tick'); }, 180000);
 document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState === 'visible' && syncState()) syncSoon(800); });
 window.addEventListener('online', ()=>{ if(syncState()) syncSoon(1500); });
+/* ===================== 4.75 ACCOUNTS =====================
+   Sign in with Google (or a code by mail, once the site can send mail). The
+   account says who you are: your profile with friends, likes and trades, and
+   the synced data, hang on it (worker/accounts.js; after the accounts of
+   Remo's Deckhand). The device keeps a key of its own, only for this device:
+   profKey() hands it out in place of the old profile key. What a device had
+   before -- its profile key, its link code -- moves into the account at the
+   first sign-in, so nothing starts over. Until the server has sign-in
+   switched on, everything stays as it was. */
+const ACCT_LS = 'account', ACCT_PEND_LS = 'acctPend', ACCT_READY_LS = 'acctReady';
+const acctRead = (k)=>{ try{ return JSON.parse(localStorage.getItem(LS_PREFIX + k) || 'null'); }catch(e){ return null; } };
+const acctWrite = (k, v)=>{ try{ if(v == null) localStorage.removeItem(LS_PREFIX + k); else localStorage.setItem(LS_PREFIX + k, JSON.stringify(v)); }catch(e){} };
+function acctGet(){ const a = acctRead(ACCT_LS); return a && a.id && /^[0-9a-f]{32}$/.test(a.key || '') ? a : null; }
+function acctOn(){ const a = acctGet(); return !!(a && !a.out); }
+function acctReady(){ const r = acctRead(ACCT_READY_LS); return !!(r && (r.g || r.m)); }
+async function acctReadyCheck(force){
+  const r = acctRead(ACCT_READY_LS);
+  if(!force && r && (r.g || r.m) && Date.now() - r.t < 86400000) return true;
+  try{
+    const j = await (await fetch(deckShareBase() + '/api/account', { cache: 'no-store', signal: AbortSignal.timeout(8000) })).json();
+    if(j && j.ok) acctWrite(ACCT_READY_LS, { g: !!j.google, m: !!j.mail, t: Date.now() });
+  }catch(e){}
+  return acctReady();
+}
+async function acctCall(body){
+  try{
+    const r = await fetch(deckShareBase() + '/api/account', { method: 'POST', cache: 'no-store', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
+    return await r.json().catch(()=>({ ok: false, error: 'http ' + r.status }));
+  }catch(e){ return null; }
+}
+/* the server no longer knows this device: ask to sign in again, keep everything */
+function acctLost(){
+  const a = acctGet(); if(!a || a.out) return;
+  a.out = 1; acctWrite(ACCT_LS, a);
+  toast(appLang() === 'nl' ? 'Je bent uitgelogd. Log opnieuw in via Extra’s → Account.' : 'You are signed out. Sign in again via Extras → Account.', 5000);
+}
+/* Before something that needs to know who you are. True: go on. False: the
+   account sheet opened; `then` is the link to come back to after signing in. */
+async function acctGate(then){
+  if(profKey(false)) return true;
+  const a = acctGet();
+  if(!a && !(await acctReadyCheck())) return true;   // no accounts on the server (yet): the profile key, as before
+  openAccountSheet({ why: 1, then: then || '' });
+  return false;
+}
+function acctHex(n){ const b = new Uint8Array(n); crypto.getRandomValues(b); return Array.from(b).map(x=>x.toString(16).padStart(2, '0')).join(''); }
+async function acctSha(t){ return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))).map(x=>x.toString(16).padStart(2, '0')).join(''); }
+const ACCT_PEND_MS = 30 * 60000;
+function acctPend(){ const p = acctRead(ACCT_PEND_LS); return p && /^[0-9a-f]{64}$/.test(p.v || '') && Date.now() - p.t < ACCT_PEND_MS ? p : null; }
+/* what this device remembered about the profile it had */
+function acctForgetProfile(){
+  [PROF_SENT_LS, 'profSentB', 'colPicSent', PROF_FRIENDS_LS, PROF_CNT_LS, PROF_PID_LS, PROF_EV_LS, PROF_SINCE_LS, PROF_SEEN_LS, PROF_GROUPS_LS, PROF_GSENT_LS, PROF_X_LS, 'makerClaim', 'makerLinked']
+    .forEach(k=>{ try{ localStorage.removeItem(LS_PREFIX + k); }catch(e){} });
+  try{ _profGamesMem.clear(); }catch(e){}
+}
+function acctDropKeys(){
+  acctWrite(ACCT_LS, null);
+  try{ _lsDelRaw.call(localStorage, LS_PREFIX + PROF_LS); }catch(e){}   // not noted: this is no change to send
+  try{ delete syncMeta()[PROF_LS]; syncSaveMeta(); }catch(e){}
+  syncUnlink(); acctForgetProfile();
+  try{ const n = window.DeckhandNotify; if(n && typeof n.setSocialWatch === 'function') n.setSocialWatch(''); }catch(e){}
+  clearInterval(_profPollT); _profPollT = null;
+}
+function acctErr(j){
+  const nl = appLang() === 'nl', e = j && j.error;
+  return !j ? (nl ? 'Geen verbinding. Probeer het zo opnieuw.' : 'No connection. Try again in a moment.')
+    : e === 'code' ? (nl ? 'Die code klopt niet of is verlopen. Begin opnieuw.' : 'That code is not right or has expired. Start again.')
+    : e === 'noaccount' ? (nl ? 'Hier hoort nog geen Deckhand-account bij. Kom eerst binnen met een uitnodiging.' : 'There is no Deckhand account for this yet. Come in with an invite first.')
+    : e === 'taken' ? (nl ? 'Dit e-mailadres hoort al bij een ander Google-account.' : 'This email address already belongs to another Google account.')
+    : e === 'email' ? (nl ? 'Dat e-mailadres klopt niet.' : 'That email address is not right.')
+    : e === 'limit' ? (nl ? 'Te vaak geprobeerd. Probeer het morgen weer.' : 'Too many tries. Try again tomorrow.')
+    : (nl ? 'Inloggen lukte niet. Probeer het zo opnieuw.' : 'Signing in failed. Try again in a moment.');
+}
+/* The code is in: sign in, and let this device follow the account.
+   Gives false, true, or the address the app has to load again. */
+let _acctBusy = false;
+async function acctFinish(code){
+  const nl = appLang() === 'nl', T = (a, b)=>nl ? a : b, p = acctPend();
+  if(_acctBusy) return false;
+  if(!p){ toast(acctErr({ error: 'code' }), 4500); return false; }
+  _acctBusy = true;
+  try{
+    const st = syncState(), had = acctGet(), oldPid = profPid();
+    const old = had ? null : profGet();   // a signed-out account is not a profile to bring along
+    const j = await acctCall({ op: 'login', verifier: p.v, code, name: proMyName(), only: !!p.gate, adopt: { prof: (old && old.key) || '', sync: (st && st.code) || '' } });
+    if(!j || !j.ok){ toast(acctErr(j), 5000); return false; }
+    const u = j.user;
+    const mine = !!(st && st.acct === u.id), same = mine || j.space === 'same';
+    const local = (state.decksIndex || []).length > 0 || !!(state.collection && state.collection.items && state.collection.items.length);
+    if(!same && j.space === 'has' && local){
+      const go = await new Promise(res=>openInAppConfirm(T('Je account heeft al decks en een collectie. Die gaan voor op wat op dit toestel staat; decks die alleen hier staan komen erbij. Een collectie die alleen hier staat, wordt vervangen. Maak daarvan eerst een back-up.',
+        'Your account already has decks and a collection. Those win over what is on this device; decks that are only here are added. A collection that is only here is replaced. Back that up first.'), res, { ok: T('Doorgaan', 'Continue'), cancel: trS('Cancel'), must: true }));
+      if(!go){ acctCall({ op: 'logout', key: j.key }); return false; }
+      try{ await abRun(true); }catch(e){}
+    }
+    acctWrite(ACCT_PEND_LS, null);
+    acctWrite(ACCT_LS, { id: u.id, key: j.key, email: u.email || '', google: !!u.google, t: Date.now() });
+    if(oldPid !== u.pid) acctForgetProfile();
+    profPidSave(u.pid);
+    if(!proMyName() && u.name){ try{ localStorage.setItem(LS_PREFIX + 'authorName', u.name); }catch(e){} }
+    toast(T('☁ Je decks en collectie worden bijgewerkt…', '☁ Bringing your decks and collection up to date…'), 4000);
+    if(same){ const n = Object.assign({}, st, { acct: u.id, err: null }); delete n.code; state._syncSt = n; }
+    else {
+      state._syncSt = { acct: u.id, rev: 0, sent: {}, last: 0, at: Date.now() };
+      if(j.space === 'has') state._syncMeta = {};   // what the account holds wins; what is only here goes up
+      syncSeed(j.space === 'has' ? 0.5 : 1);
+    }
+    syncSaveState();
+    for(let i = 0; i < 40 && _syncBusy; i++) await new Promise(r=>setTimeout(r, 250));
+    await syncRun('link');
+    if(p.gate) accessGrant('account');
+    if(p.gate || p.then || (!same && j.space === 'has')){   // the whole app reads the new data (and an invite waits)
+      await lsBigSettle();
+      return location.pathname + (p.then || '');   // the caller loads this, once its sheet is closed
+    }
+    profStartPolling(); profPublishSoon(2000); setTimeout(makerProfileCheck, 1500);
+    profRefreshFriends(); profRefreshGroups();
+    toast(T(`Ingelogd${proMyName() ? ' als ' + proMyName() : ''}.`, `Signed in${proMyName() ? ' as ' + proMyName() : ''}.`), 3500);
+    return true;
+  }finally{ _acctBusy = false; }
+}
+/* back from the browser into the Android app: ?ds=A<code> */
+function acctCheckLink(){
+  const c = new URLSearchParams(location.search).get('ds') || '';
+  if(!/^A[A-Z0-9]{8}$/.test(c)) return;
+  try{ history.replaceState(history.state, '', location.pathname); }catch(e){}
+  setTimeout(async ()=>{ const r = await acctFinish(c.slice(1)); if(typeof r === 'string') location.replace(r); else if(r && state.screen === 'settings') render(); }, 700);
+}
+setTimeout(()=>{ acctReadyCheck().then(on=>{ if(on && state.screen === 'settings' && !state.overlayStack.length) { const l = document.querySelector('#syncRow .l1'); if(l && l.textContent === 'Sync') render(); } }); }, 5000);
+/* Extras → Account */
+function openAccountSheet(o){
+  o = o || {};
+  const nl = appLang() === 'nl', T = (a, b)=>nl ? a : b;
+  document.getElementById('acctSheet')?.remove();
+  const a = acctGet(), on = acctOn(), ready = acctRead(ACCT_READY_LS) || {};
+  const el = document.createElement('div');
+  el.className = 'deckpick-scrim'; el.id = 'acctSheet';
+  el.style.zIndex = 205; el.style.alignItems = 'flex-end';
+  // the sheet is reversed: what is written first sits at the foot
+  const body = on ? `
+    <div class="br-actions bk-actions">
+      <button type="button" class="primary-btn" id="acSync">↻ ${T('Nu synchroniseren', 'Sync now')}</button>
+      <button type="button" class="ghost-btn" id="acName">${T('Naam wijzigen', 'Change name')}</button>
+      <button type="button" class="ghost-btn" id="acOut">${T('Uitloggen', 'Sign out')}</button>
+      <button type="button" class="ghost-btn" id="acDel">${T('Account verwijderen', 'Delete account')}</button>
+    </div>
+    <div class="br-title"><b id="acWho">${escapeHtml(proMyName() || 'Account')}</b><span>${escapeHtml(a.email || '')}</span><span id="syncLastLine">${escapeHtml(syncLastLabel())}</span></div>`
+  : `
+    <div class="br-actions bk-actions">
+      ${ready.g ? `<a class="primary-btn ac-go" id="acGoogle" target="_blank" rel="noopener" role="button" aria-disabled="true">${T('Inloggen met Google', 'Sign in with Google')}</a>` : ''}
+      ${ready.m ? `<button type="button" class="${ready.g ? 'ghost-btn' : 'primary-btn'}" id="acMail">${T('Inloggen met e-mail', 'Sign in with email')}</button>` : ''}
+      ${o.gate ? '' : `<button type="button" class="ghost-btn" id="acCode">${T('Koppelcode', 'Link code')}</button>`}
+    </div>
+    <div id="acWait" hidden><input id="acInput" class="gate-code" maxlength="9" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX" aria-label="${T('Code', 'Code')}"><button type="button" class="primary-btn ac-go" id="acOk">${T('Verder', 'Continue')}</button></div>
+    <div class="bk-hint" id="acHint">${o.gate ? T('Heb je al een Deckhand-account? Dan kom je hiermee binnen.', 'Already have a Deckhand account? This lets you in.')
+      : profKey(false) || syncState() ? T('Je vrienden, decks en collectie gaan mee naar je account.', 'Your friends, decks and collection move along to your account.')
+      : T('Je decks, collectie en vrienden op al je toestellen.', 'Your decks, collection and friends on all your devices.')}</div>
+    <div class="br-title"><b>${a ? T('Log opnieuw in', 'Sign in again') : 'Account'}</b>${o.why ? `<span>${T('Voor delen met vrienden heb je een account nodig.', 'Sharing with friends needs an account.')}</span>` : ''}</div>`;
+  el.innerHTML = `<div class="deckpick br-sheet bk-sheet">${body}</div>`;
+  const chans = []; let timer = null;
+  const stop = ()=>{ clearInterval(timer); chans.forEach(c=>{ try{ c.close(); }catch(e){} }); };
+  brSheetOpen(el, 'acctSheet', stop);
+  const close = ()=>brSheetClose('acctSheet');
+  el.addEventListener('click', (e)=>{ if(e.target === el) close(); });
+  const again = async ()=>{ close(); await brAfterPop(); if(state.screen === 'settings') render(); };
+  if(on){
+    el.querySelector('#acSync').addEventListener('click', async (e)=>{
+      const b = e.currentTarget; b.disabled = true;
+      const r = await syncRun('manual'); b.disabled = false;
+      if(!acctOn()){ again(); return; }
+      const s2 = syncState(); toast(r === null && s2 && s2.err ? T('⚠ Sync mislukt: ', '⚠ Sync failed: ') + s2.err : T('☁ Gesynchroniseerd.', '☁ Synced.'));
+    });
+    el.querySelector('#acName').addEventListener('click', ()=>openInAppPrompt(T('Jouw naam', 'Your name'), T('Zo zien je vrienden je', 'This is how your friends see you'), proMyName(), (v)=>{
+      const n = String(v || '').trim().slice(0, 40); if(!n) return;
+      try{ localStorage.setItem(LS_PREFIX + 'authorName', n); }catch(e){}
+      el.querySelector('#acWho').textContent = n; profPublishSoon(500);
+    }));
+    el.querySelector('#acOut').addEventListener('click', ()=>openInAppConfirm(T('Uitloggen op dit toestel? Je decks en collectie blijven er staan, maar synchroniseren niet meer.', 'Sign out on this device? Your decks and collection stay on it, but no longer sync.'), async (ok)=>{
+      if(!ok) return;
+      await syncRun('logout');
+      const j = await acctCall({ op: 'logout', key: a.key });
+      if(!j || !j.ok){ toast(acctErr(null)); return; }
+      acctDropKeys(); await again(); toast(T('Uitgelogd.', 'Signed out.'));
+    }, { ok: T('Uitloggen', 'Sign out') }));
+    el.querySelector('#acDel').addEventListener('click', ()=>openInAppConfirm(T('Je account verwijderen? Je profiel, vrienden, gedeelde mappen en de kopie van je decks op de site gaan weg. Dat kan niet terug. Wat op dit toestel staat blijft.', 'Delete your account? Your profile, friends, shared binders and the copy of your decks on the site go away. This cannot be undone. What is on this device stays.'), async (ok)=>{
+      if(!ok) return;
+      const j = await acctCall({ op: 'delete', key: a.key, confirm: 'DELETE' });
+      if(!j || !j.ok){ toast(acctErr(j)); return; }
+      acctDropKeys(); await again(); toast(T('Je account is verwijderd.', 'Your account is deleted.'), 4000);
+    }, { ok: T('Verwijderen', 'Delete'), danger: true }));
+    return;
+  }
+  const pend = { v: acctHex(32), t: Date.now(), gate: o.gate ? 1 : 0, then: /^\?d[sg]=[A-Z0-9]{9}$/.test(o.then || '') ? o.then : '' };
+  const waitCode = (hint)=>{ el.querySelector('#acWait').hidden = false; el.querySelector('#acHint').textContent = hint;
+    setTimeout(()=>{ el.querySelector('.bk-actions').hidden = true; }, 50); };   // after the tap itself has opened the window
+  const finish = async (code)=>{
+    const b = el.querySelector('#acOk'); b.disabled = true;
+    const ok = await acctFinish(code); b.disabled = false;
+    if(typeof ok === 'string'){ if(el.isConnected){ close(); await brAfterPop(); } location.replace(ok); return; }
+    if(ok && el.isConnected) again();
+  };
+  const go = el.querySelector('#acGoogle');
+  const prep = async ()=>{   // the Google address is ready before the tap: a real link is never blocked as a pop-up
+    const j = await acctCall({ op: 'start', challenge: await acctSha(pend.v) });
+    if(!el.isConnected) return;
+    if(!j || !j.ok || !/^https:\/\/accounts\.google\.com\//.test(j.url || '')){ if(!go.href) toast(acctErr(j)); return; }
+    go.href = j.url; go.removeAttribute('aria-disabled');
+    if('BroadcastChannel' in window){
+      const c = new BroadcastChannel('dh-acct-' + j.state); chans.push(c);
+      c.onmessage = (e)=>{ if(/^[A-Z0-9]{8}$/.test(String(e.data || ''))){ c.postMessage('ok'); finish(e.data); } };
+    }
+  };
+  if(go){
+    prep(); timer = setInterval(prep, 12 * 60000);
+    go.addEventListener('click', (e)=>{
+      if(!go.href){ e.preventDefault(); prep(); return; }
+      pend.t = Date.now(); acctWrite(ACCT_PEND_LS, pend);
+      waitCode(T('Kies je Google-account in het venster dat opent. Vraagt Deckhand daarna om een code? Die staat in dat venster.', 'Choose your Google account in the window that opens. Does Deckhand ask for a code afterwards? It is in that window.'));
+    });
+  }
+  el.querySelector('#acMail')?.addEventListener('click', ()=>openInAppPrompt(T('Je e-mailadres', 'Your email address'), 'naam@voorbeeld.nl', '', async (v)=>{
+    if(!v) return;
+    pend.t = Date.now(); acctWrite(ACCT_PEND_LS, pend);
+    const j = await acctCall({ op: 'mail', challenge: await acctSha(pend.v), email: v, lang: appLang() });
+    if(!j || !j.ok){ toast(acctErr(j), 4500); return; }
+    waitCode(T('We hebben een code gemaild. Vul hem hier in.', 'We mailed you a code. Enter it here.')); el.querySelector('#acInput').focus();
+  }));
+  const enter = ()=>{ const c = el.querySelector('#acInput').value.toUpperCase().replace(/[^A-Z0-9]/g, ''); if(c.length !== 8){ toast(T('Een code heeft 8 tekens.', 'A code has 8 characters.')); return; } finish(c); };
+  el.querySelector('#acOk').addEventListener('click', enter);
+  el.querySelector('#acInput').addEventListener('keydown', (e)=>{ if(e.key === 'Enter') enter(); });
+  el.querySelector('#acCode')?.addEventListener('click', async ()=>{ close(); await brAfterPop(); openSyncSheet(); });
+}
 /* Extras -> Sync: link this device, show the code, sync now, unlink. */
 function openSyncSheet(){
+  if(acctOn()){ openAccountSheet(); return; }   // 4.75
   const nl = appLang() === 'nl', st = syncState();
   document.getElementById('syncSheet')?.remove();
   const el = document.createElement('div');
@@ -46720,10 +46973,10 @@ function openSyncSheet(){
     <div class="br-title"><b>☁ ${nl ? 'Gekoppeld' : 'Linked'}</b><span id="syncLastLine">${escapeHtml(syncLastLabel())}</span></div>`
   : `
     <div class="br-actions bk-actions">
-      <button type="button" class="primary-btn" id="syncNew">＋ ${nl ? 'Nieuwe koppeling starten' : 'Start a new link'}</button>
+      ${acctReady() ? '' : `<button type="button" class="primary-btn" id="syncNew">＋ ${nl ? 'Nieuwe koppeling starten' : 'Start a new link'}</button>`}
       <button type="button" class="ghost-btn" id="syncJoin">${nl ? 'Ik heb al een code' : 'I already have a code'}</button>
     </div>
-    <div class="bk-hint">${nl
+    <div class="bk-hint">${acctReady() ? (nl ? 'Heb je op een ander toestel nog een koppelcode? Vul hem hier in. Nieuw beginnen gaat met een account.' : 'Still have a link code on another device? Enter it here. Starting new goes with an account.') : nl
       ? '<b>Eerste apparaat:</b> start een nieuwe koppeling — je krijgt een code.<br><b>Volgende apparaten:</b> kies “Ik heb al een code”. Daar gaat wat al in de cloud staat voor; decks die alleen op dat apparaat staan blijven bewaard. Maak voor de zekerheid eerst een back-up.'
       : '<b>First device:</b> start a new link — you get a code.<br><b>Next devices:</b> choose “I already have a code”. There, what the cloud already holds wins; decks that exist only on that device are kept. Make a backup first, to be safe.'}</div>
     <div class="br-title"><b>☁ ${nl ? 'Synchroniseren tussen apparaten' : 'Sync between devices'}</b><span>${nl ? 'Decks, collectie, mappen, tags en instellingen — op je telefoon, tablet en pc tegelijk.' : 'Decks, collection, binders, tags and settings — on your phone, tablet and PC at once.'}</span></div>`;
@@ -46782,7 +47035,7 @@ function backupPayload(){
   try{
     for(let i = 0; i < localStorage.length; i++){
       const k = localStorage.key(i);
-      if(k && k.indexOf(LS_PREFIX) === 0 && k !== LS_PREFIX + 'syncState' && k !== LS_PREFIX + 'syncMeta') ls[k] = localStorage.getItem(k);   // 1.26: a backup never carries the sync link
+      if(k && k.indexOf(LS_PREFIX) === 0 && k !== LS_PREFIX + 'syncState' && k !== LS_PREFIX + 'syncMeta' && k !== LS_PREFIX + 'account' && k !== LS_PREFIX + 'acctPend') ls[k] = localStorage.getItem(k);   // 1.26: a backup never carries the sync link
     }
   }catch(e){}
   try{ Object.assign(ls, lsBigEntries()); }catch(e){}   // 4.23: the keys in the big store
@@ -47226,7 +47479,7 @@ function wireSettingsPage(){
       }
     }
   });
-  document.getElementById('syncRow')?.addEventListener('click', ()=>openSyncSheet());
+  document.getElementById('syncRow')?.addEventListener('click', ()=>{ if(acctGet() || acctReady()) openAccountSheet(); else openSyncSheet(); });
   document.getElementById('deletedDecksBtn')?.addEventListener('click', (e)=>{ e.stopPropagation(); openDeckVersions(null); });
   { // 2.64: a click shares; a long press (1.2 s) is the maker's hidden way in
     const row = document.getElementById('shareAppRow');
@@ -47366,6 +47619,7 @@ async function openMakerPanel(){
     + row(T('Vandaag actief', 'Active today'), j.users1)
     + row(T('Ooit gezien', 'Ever seen'), j.usersAll)
     + row(T('Met sync', 'Using sync'), j.synced)
+    + row(T('Accounts', 'Accounts'), j.accounts || 0)
     + row(T('Gedeelde decks', 'Shared decks'), j.shared)
     + (()=>{ const dead = deadOtags(); return row(T('Functietags', 'Function tags'), `${BUDGET_OTAGS.length - dead.length} / ${BUDGET_OTAGS.length}`,
         `<div class="hint" style="margin-top:4px;">${dead.length ? T('Niet meer bij Scryfall (verborgen): ', 'Gone from Scryfall (hidden): ') + escapeHtml(dead.join(', ')) : T('Alle tags werken bij Scryfall.', 'Every tag works on Scryfall.')}</div>`); })()
@@ -55894,7 +56148,7 @@ function accessGate(){
     <div class="move-ico">⚓︎</div>
     <div class="move-txt"><b>${T('Deckhand is op uitnodiging', 'Deckhand is by invitation')}</b></div>
     <div class="gate-sub">${T('Vul de persoonlijke uitnodiging in die je van een Deckhand-speler kreeg.', 'Enter the personal invite you got from a Deckhand player.')}</div>
-    <div class="gate-alt"><button type="button" class="ghost-btn" id="gateBackup">${T('Back-up terugzetten', 'Restore a backup')}</button><button type="button" class="ghost-btn" id="gateSync">${T('Sync-code', 'Sync code')}</button><input type="file" id="gateFile" accept="application/json,.json,application/octet-stream,text/plain" style="display:none;"></div>
+    <div class="gate-alt"><button type="button" class="ghost-btn" id="gateBackup">${T('Back-up', 'Backup')}</button><button type="button" class="ghost-btn" id="gateSync">${T('Sync-code', 'Sync code')}</button><button type="button" class="ghost-btn" id="gateAcct" ${acctReady() ? '' : 'hidden'}>${T('Inloggen', 'Sign in')}</button><input type="file" id="gateFile" accept="application/json,.json,application/octet-stream,text/plain" style="display:none;"></div>
     <input id="gateCode" class="gate-code" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX" value="${escapeHtml(pre ? pre.slice(0, 4) + '-' + pre.slice(4) : '')}">
     <button type="button" class="primary-btn gate-go" id="gateGo">${T('Binnenkomen', 'Come in')}</button>
   </div>`;
@@ -55917,6 +56171,8 @@ function accessGate(){
   input.addEventListener('keydown', (e)=>{ if(e.key === 'Enter') enter(); });
   el.querySelector('#gateBackup').addEventListener('click', ()=>el.querySelector('#gateFile').click());
   el.querySelector('#gateFile').addEventListener('change', (e)=>{ const f = e.target.files && e.target.files[0]; if(f){ accessGrant('backup'); restoreFromFile(f); } e.target.value = ''; });
+  el.querySelector('#gateAcct').addEventListener('click', ()=>openAccountSheet({ gate: 1 }));   // 4.75
+  acctReadyCheck().then(on=>{ const b = el.querySelector('#gateAcct'); if(b) b.hidden = !on; });
   el.querySelector('#gateSync').addEventListener('click', ()=>{
     openInAppPrompt(T('Sync-code van je andere apparaat', 'Sync code from your other device'), 'XXXX-XXXX-XXXX-XXXX', '', async (v)=>{
       if(v == null) return;
@@ -56471,6 +56727,7 @@ loadFormatFile().then(()=>resolveLegalSets()).then(()=>checkForNewSets()).then((
 try{ proGamesReady(); }catch(e){}   // 3.38: games from the big store, in parallel with the decks
 lsBigReady().then(()=>loadDecksIndex()).then(async ()=>{
   try{ if(await moveOut()) return; if(await moveIn()) return; }catch(e){}   // 2.67: the move
+  try{ acctCheckLink(); }catch(e){}   // 4.75: back from signing in
   if(!accessOk()){ accessGate(); return; }   // 2.69: by invitation
   accessCleanUrl(); setTimeout(sharePeek, 2500);
   try{ profCheckLink(); }catch(e){}   // 3.38: a profile invite
