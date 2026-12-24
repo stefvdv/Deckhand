@@ -11663,10 +11663,10 @@ lsBigReady();
    FRESH START (Stef, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.73';
+const APP_VERSION = '4.74';
 const CHANGELOG_NOTES = {
-  en: ['Ban lists: only cards on top slide down', 'Guide: up to date again'],
-  nl: ['Banlijsten: alleen kaarten erop schuiven', 'Rondleiding: weer helemaal bij']
+  en: ['Search by set: shows that set’s printing', 'Release date: a set’s own order'],
+  nl: ['Zoeken op set: toont die set-versie', 'Releasedatum: volgorde van de set']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -11675,6 +11675,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-24';
 const CHANGELOG_HISTORY = [
+  { v: '4.73', d: '2026-12-24', en: ['Ban lists: only cards on top slide down', 'Guide: up to date again'], nl: ['Banlijsten: alleen kaarten erop schuiven', 'Rondleiding: weer helemaal bij'] },
   { v: '4.72', d: '2026-12-24', en: ['Extras: Color scheme is now Interface'], nl: ['Extra’s: Kleurschema heet nu Interface'] },
   { v: '4.71', d: '2026-12-23', en: ['Classic scrolling: lists read top-down', 'Classic scrolling: sheets open on top', 'Deck tabs: swipe lands exactly'], nl: ['Klassiek scrollen: lijsten van boven', 'Klassiek scrollen: vensters bovenaan', 'Decktabs: veeg landt precies'] },
   { v: '4.70', d: '2026-12-23', en: ['Ban lists: stacked cards, tap to open', 'Extras: classic scrolling from the top', 'Card page: swipe on the text hint too', 'Add a card: x only empties the field'], nl: ['Banlijsten: gestapeld, tik = open', 'Extra’s: klassiek scrollen van boven', 'Kaartpagina: veeg ook op het regeltje', 'Kaart toevoegen: x maakt alleen leeg'] },
@@ -32372,7 +32373,12 @@ function _lsCmp(sortKey, sortDir, acc){
     if(sortKey === 'released'){   // 4.59: by release date; a card without a date sits at the end
       const ra = (acc.rel && acc.rel(a)) || '', rb = (acc.rel && acc.rel(b)) || '';
       if(!ra !== !rb) return ra ? -1 : 1;
-      return ra.localeCompare(rb) * dir || String(nm(a)).localeCompare(String(nm(b)));
+      if(ra !== rb) return ra.localeCompare(rb) * dir;
+      // 4.74: one release day (a Secret Lair drop, a set): the set's own
+      // order, by collector number, the same way round -- as Scryfall does
+      const na = parseInt((acc.cn && acc.cn(a)) || '', 10), nb = parseInt((acc.cn && acc.cn(b)) || '', 10);
+      if(isFinite(na) && isFinite(nb) && na !== nb) return (na - nb) * dir;
+      return String(nm(a)).localeCompare(String(nm(b)));
     }
     if(sortKey === 'edhrec'){
       const ra = rk(a) == null ? Infinity : rk(a), rb = rk(b) == null ? Infinity : rk(b);
@@ -32393,7 +32399,7 @@ function _lsCmp(sortKey, sortDir, acc){
   };
 }
 const _LS_BULK = { nm: c=>c.n,    cmc: c=>c.mv,  rk: c=>c.rk, eur: c=>(c.eur != null ? +c.eur : null), salt: ()=>null, rel: c=>setReleasedAt(c.st) };
-const _LS_CARD = { nm: c=>c.name, cmc: c=>c.cmc, rk: c=>c.edhrec_rank, eur: c=>printEur(c), salt: c=>(c._salt == null ? null : c._salt), rel: c=>c.released_at || setReleasedAt(c.set) };
+const _LS_CARD = { nm: c=>c.name, cmc: c=>c.cmc, rk: c=>c.edhrec_rank, eur: c=>printEur(c), salt: c=>(c._salt == null ? null : c._salt), rel: c=>c.released_at || setReleasedAt(c.set), cn: c=>c.collector_number };
 /* 4.59: the release date of a set (YYYY-MM-DD), from the set list on the device */
 let _setRel = null, _setRelN = -1;
 function setReleasedAt(code){
@@ -32698,8 +32704,13 @@ async function runAdvancedSearch(){
       return true;
     });
   };
+  // 4.74: with a set among the filters, every result IS that set's printing --
+  // no owned art, no remembered pick, no database art on top (pin), and its
+  // price and an add to a deck follow that printing too
+  const setPinned = searchSetList().length > 0 || /(^|[\s(])(set|s|e|edition):/i.test(clause || '');
+  const pinSet = (c)=>(setPinned && c && !c.pin) ? Object.assign({}, c, { pin: 1 }) : c;
   const paint = (list, err)=>{
-    state.searchResults = searchSortList((list || []).filter(isRealCard)); state.searchError = !!err; state.searching = false;
+    state.searchResults = searchSortList((list || []).filter(isRealCard).map(pinSet)); state.searchError = !!err; state.searching = false;
     swFirst('Zoeken');
     renderSearchResultsBox();
     if(state.searchSort === 'salt') loadSearchSalt();
@@ -33057,7 +33068,7 @@ function loadTilePrices(cards){
     const ppr = printPrefFor(c);
     const own = (ppr && typeof ppr.p === 'number' && !isNaN(ppr.p)) ? ppr.p : printEur(c);
     const hit = state.priceCache[c.name];
-    const v = (own != null && !isNaN(own)) ? own : ((hit && Date.now()-hit.t < PRICE_TTL) ? hit.v : null);
+    const v = (own != null && !isNaN(own)) ? own : ((!c.pin && hit && Date.now()-hit.t < PRICE_TTL) ? hit.v : null);   // 4.74: a pinned printing never borrows another's price
     els.forEach(el=>{ if(v===null || v===undefined){ el.innerHTML = '<span class="nopr" role="button">€✕</span>'; } else { el.textContent = fmtEur(v); } });
   }
 }
@@ -43981,6 +43992,7 @@ function shownEurOf(x){
   const raw = x && x.prices && (x.prices.eur || x.prices.eur_foil);
   const e = raw ? parseFloat(raw) : NaN;
   if(isFinite(e)) return e;
+  if(x && x.pin) return null;   // 4.74: that printing has no price; another printing's would mislead
   const hit = state.priceCache && x && state.priceCache[x.name];
   if(hit && typeof hit.v === 'number' && isFinite(hit.v)) return hit.v;
   return null;
