@@ -35,7 +35,7 @@ import { idOf } from '../netlify/functions/sync.mjs';
 import { pidOf } from './profiles.js';
 import { sendMail } from './mail.js';
 
-const CLIENT_ID = '';   // <number>-<letters>.apps.googleusercontent.com
+const CLIENT_ID = '85355038810-lde1019h4tvctrkrklksq4dh7ad8s8e1.apps.googleusercontent.com';   // <number>-<letters>.apps.googleusercontent.com
 const CALLBACK = '/api/account/google';
 const CERTS = 'https://www.googleapis.com/oauth2/v3/certs';
 const DAY = 86400000, START_MS = 15 * 60000, CODE_MS = 10 * 60000, IDLE_MS = 400 * DAY;
