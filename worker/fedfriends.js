@@ -192,13 +192,13 @@ async function signed(env, sub, data){
 }
 const go = async (q)=>{ try{ const r = await fetch(q.url, { ...q.init, signal: AbortSignal.timeout(WAIT) }); return { s: r.status, ra: +r.headers.get('retry-after') || 0, j: await answer(r) }; }catch(e){ return { s: 0, ra: 0, j: null }; } };
 const post = async (env, sub, data)=>go(await signed(env, sub, data));
-let info = { t: 0, caps: null };
-async function peerCaps(){
+let info = { t: 0, caps: null, why: '' };
+async function peerCaps(wait){
   if(Date.now() - info.t < 60000) return info.caps;
-  let caps = null;
-  try{ const j = await answer(await fetch('https://' + PEER.host + BASE + '/info', { redirect: 'manual', headers: { accept: 'application/json' }, signal: AbortSignal.timeout(WAIT) }));
-    if(j && j.server === PEER.host && j.version === 1 && Array.isArray(j.capabilities)) caps = j.capabilities; }catch(e){}
-  info = { t: Date.now(), caps };
+  let caps = null, why = '';
+  try{ const r = await fetch('https://' + PEER.host + BASE + '/info', { redirect: 'manual', headers: { accept: 'application/json' }, signal: AbortSignal.timeout(wait || WAIT) }), s = r.status, j = await answer(r);
+    if(j && j.server === PEER.host && j.version === 1 && Array.isArray(j.capabilities)) caps = j.capabilities; else why = s === 200 ? 'form' : String(s); }catch(e){ why = e && e.name === 'TimeoutError' ? 'slow' : 'net'; }
+  info = { t: Date.now(), caps, why };   // why: only for the maker's check
   return caps;
 }
 const usable = async (env, cap)=>(await fedKeys(env)).ok && ((await peerCaps()) || []).includes(cap);
@@ -317,8 +317,8 @@ export async function fedForget(db, pid){
 export async function fedCheck(env){
   const k = await fedKeys(env), r = { set: k.set, ok: false, own: k.priv ? k.own : '', peer: k.pub ? k.peer : '', host: PEER.host };
   if(!k.ok){ r.step = !k.set[0] || !k.set[1] ? 'missing' : k.own && k.own === k.peer ? 'same' : 'bad'; return r; }
-  info.t = 0; const caps = await peerCaps(); r.caps = caps;
-  if(!caps){ r.step = 'down'; return r; }
+  info.t = 0; const caps = await peerCaps(6000); r.caps = caps;
+  if(!caps){ r.step = 'down'; r.why = info.why; return r; }
   if(!caps.includes('friends-v1')){ r.step = 'caps'; return r; }
   const q = await signed(env, '/players/lookup', { handle: 'mage-000000000000@' + PEER.alias }), a = await go(q), b = a.s === 200 ? await go(q) : { s: 0 };
   r.first = a.s; r.again = b.s; r.ok = a.s === 200 && b.s === 403; r.step = r.ok ? 'ok' : a.s === 200 ? 'replay' : 'refused';
