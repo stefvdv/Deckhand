@@ -5,6 +5,7 @@
    together. Only the maker's own device (marked in the share gate) reads
    them, in the maker panel. */
 import { kvStore, ensureTables } from './store.js';
+import { unpack } from './pack.js';
 
 const clean = (v, n)=>String(v == null ? '' : v).slice(0, n);
 const cleanDev = (v)=>String(v || '').replace(/[^a-z0-9]/gi, '').slice(0, 40);
@@ -42,6 +43,6 @@ export async function onErrs(req, env, json){
     return json({ ok: true });
   }
   const r = await env.DB.prepare("SELECT k, v FROM kv WHERE ns = 'err' ORDER BY t DESC LIMIT 80").all();
-  const errors = (r.results || []).map(x=>{ try{ const o = JSON.parse(x.v); return { key: x.k, v: o.v, m: o.m, s: o.s, w: o.w || '', k: o.k || '', n: o.n || 1, f: o.f, l: o.l, dv: (o.dv || []).length, pf: o.pf || [] }; }catch(e){ return null; } }).filter(Boolean);
+  const errors = (r.results || []).map(x=>{ try{ const o = JSON.parse(unpack(x.v)); return { key: x.k, v: o.v, m: o.m, s: o.s, w: o.w || '', k: o.k || '', n: o.n || 1, f: o.f, l: o.l, dv: (o.dv || []).length, pf: o.pf || [] }; }catch(e){ return null; } }).filter(Boolean);
   return json({ ok: true, errors });
 }

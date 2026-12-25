@@ -2,6 +2,7 @@
    database), with the same get / setJSON calls the server code already
    used on Netlify. One table for everything, split by "ns" (the store name).
    The tables are made on first use, so nothing needs setting up by hand. */
+import { pack, unpack } from './pack.js';   // 4.88: long values are stored packed
 let ready = null;
 export function ensureTables(db){
   if(!ready) ready = db.batch([
@@ -19,13 +20,14 @@ export function kvStore(db, ns){
       await ensureTables(db);
       const row = await db.prepare('SELECT v FROM kv WHERE ns = ? AND k = ?').bind(ns, String(k)).first();
       if(!row || row.v == null) return null;
-      if(o && o.type === 'json'){ try{ return JSON.parse(row.v); }catch(e){ return null; } }
-      return row.v;
+      let v; try{ v = unpack(row.v); }catch(e){ return null; }
+      if(o && o.type === 'json'){ try{ return JSON.parse(v); }catch(e){ return null; } }
+      return v;
     },
     async set(k, v){
       await ensureTables(db);
       await db.prepare('INSERT INTO kv (ns, k, v, t) VALUES (?, ?, ?, ?) ON CONFLICT (ns, k) DO UPDATE SET v = excluded.v, t = excluded.t')
-        .bind(ns, String(k), String(v), Date.now()).run();
+        .bind(ns, String(k), pack(String(v)), Date.now()).run();
       return { modified: true };
     },
     async setJSON(k, v){ return this.set(k, JSON.stringify(v)); },

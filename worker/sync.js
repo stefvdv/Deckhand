@@ -3,10 +3,15 @@
    quick however big an account grows.
      { op:'probe', key }                        -> { rev }
      { op:'sync', key, since, changes, after }  -> { rev, changes, more }
+     { op:'pack', key, after }                  -> { next }
+   4.88: long pieces travel and rest packed (pack.js). An app that can read
+   them says so with z: 1; for any other the server unpacks. 'pack' packs what
+   was stored before that, a little at a time, without counting as a change.
    4.81: only a signed-in device syncs. A link code still works for as long as
    players are held on a version from before that (codes = true). */
 import { idOf } from '../netlify/functions/sync.mjs';
 import { ensureTables } from './store.js';
+import { pack, unpack, isPacked } from './pack.js';
 import { spaceOf } from './accounts.js';
 
 const PAGE = 1_500_000;          // characters per answer page (the app asks for the next page)
@@ -23,6 +28,7 @@ export async function syncHandle(body, db, codes){
   if(!id) return { status: 400, json: { ok: false, error: 'code' } };
   const revOf = async ()=>{ const r = await db.prepare('SELECT rev FROM sync_doc WHERE id = ?').bind(id).first(); return r ? +r.rev || 0 : 0; };
   if(body.op === 'probe') return { status: 200, json: { ok: true, rev: await revOf() } };
+  if(body.op === 'pack') return packOld(db, id, String(body.after || ''));
   if(body.op !== 'sync') return { status: 400, json: { ok: false, error: 'op' } };
   const since = Math.max(0, +body.since || 0);
   const incoming = (body.changes && typeof body.changes === 'object') ? body.changes : {};
@@ -68,7 +74,7 @@ export async function syncHandle(body, db, codes){
   // everything newer than what the device has seen, page by page
   const after = body.after && typeof body.after === 'object' ? body.after : null;
   const aR = after ? +after.r || 0 : 0, aK = after ? String(after.k || '') : '';
-  const out = {};
+  const out = {}, z = !!body.z;
   let size = 0, more = null, last = null;
   const rows = await db.prepare(after
       ? 'SELECT k, t, r, del, v FROM sync_key WHERE id = ? AND r > ? AND (r > ? OR (r = ? AND k > ?)) ORDER BY r, k LIMIT 400'
@@ -77,13 +83,28 @@ export async function syncHandle(body, db, codes){
   const list = rows.results || [];
   for(const e of list){
     if(applied.has(e.k)){ last = e; continue; }
-    const len = (e.v ? e.v.length : 0) + e.k.length + 40;
+    if(size && size + (e.v ? e.v.length : 0) + e.k.length + 40 > PAGE){ more = true; break; }
+    let v = e.v; if(!z && isPacked(v)){ try{ v = unpack(v); }catch(x){ last = e; continue; } }   // one unreadable piece never holds up the rest
+    const len = (v ? v.length : 0) + e.k.length + 40;
     if(size && size + len > PAGE){ more = true; break; }
-    out[e.k] = e.del ? { t: +e.t, del: 1 } : { t: +e.t, v: e.v };
+    out[e.k] = e.del ? { t: +e.t, del: 1 } : { t: +e.t, v };
     size += len; last = e;
   }
   if(!more && list.length === 400) more = true;
   if(more && last) more = { r: +last.r, k: last.k };
   else more = null;
   return { status: 200, json: { ok: true, rev, changes: out, more } };
+}
+/* Pack a few pieces from before 4.88, from `after` on. Only the text changes:
+   the same time and revision, and only when nobody wrote it in between. */
+async function packOld(db, id, after){
+  const r = await db.prepare('SELECT k, t, r, LENGTH(v) AS n FROM sync_key WHERE id = ? AND k > ? AND del = 0 AND LENGTH(v) > 1500 AND substr(v, 1, 4) <> ? ORDER BY k LIMIT 4').bind(id, after, '~z1:').all();
+  const list = r.results || []; let sum = 0, last = '';
+  for(const e of list){
+    if(sum && sum + e.n > 160_000) return { status: 200, json: { ok: true, next: last } };
+    const v = (await db.prepare('SELECT v FROM sync_key WHERE id = ? AND k = ?').bind(id, e.k).first() || {}).v, p = pack(v);
+    if(p !== v) await db.prepare('UPDATE sync_key SET v = ? WHERE id = ? AND k = ? AND t = ? AND r = ?').bind(p, id, e.k, e.t, e.r).run();
+    sum += e.n; last = e.k;
+  }
+  return { status: 200, json: { ok: true, next: list.length === 4 ? last : '' } };
 }
