@@ -39,7 +39,7 @@
    theirs, so it only signs in to the account it was made for: it never opens
    or joins an account that Google or a mailed code made for that address.
 
-   4.81: Deckhand needs an account, and the number of accounts is what keeps
+   4.81: a deck or a collection needs an account, and the number of accounts is what keeps
    the site within the free plan: ACCT_MAX places (the maker changes it in the
    maker panel), and no new ones once the database is nearly full. Signing in
    to an account that exists always works, and so does making one on a device
