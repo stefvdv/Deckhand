@@ -117,6 +117,12 @@ export async function wipeSocial(db, pid){
     db.prepare('DELETE FROM prof_seen WHERE pid = ?').bind(pid)
   ]);
 }
+/* 4.79: when these players were last here */
+async function seenOf(db, pids){
+  const m = {};
+  for(let i = 0; i < pids.length; i += 90){ const p = pids.slice(i, i + 90); for(const x of (await db.prepare(`SELECT pid, t FROM prof_seen WHERE pid IN (${p.map(()=>'?').join(',')})`).bind(...p).all()).results || []) m[x.pid] = x.t; }
+  return m;
+}
 const hexId = (n)=>{ const b = new Uint8Array(n); crypto.getRandomValues(b); return Array.from(b).map(x=>x.toString(16).padStart(2, '0')).join(''); };
 /* the name and handle a player with an account can be found by */
 async function syncFind(db, pid, me){
@@ -309,8 +315,8 @@ export async function onProfileApi(req, env, json, underLimit){
       for(let i = 0; i < 5 && !me.handle; i++){ const h = 'mage-' + hexId(6); if(!(await st.get('ph:' + h))){ me.handle = h; await st.set('ph:' + h, pid); await putP(pid, me); } }
     }
     if(who.acct) await syncFind(db, pid, me);
-    const seen = new Map(((await db.prepare('SELECT pid, t FROM prof_seen').all()).results || []).map(x=>[x.pid, x.t]));
-    const extra = (f, p)=>({ handle: p.handle || '', seen: p.prefs && p.prefs.seen === false ? 0 : seen.get(f) || 0, nick: (me.nick || {})[f] || '' });
+    const seen = await seenOf(db, me.friends || []);
+    const extra = (f, p)=>({ handle: p.handle || '', seen: p.prefs && p.prefs.seen === false ? 0 : seen[f] || 0, nick: (me.nick || {})[f] || '' });
     const out = [];
     for(const f of me.friends || []){
       const p = await getP(f);
@@ -332,7 +338,7 @@ export async function onProfileApi(req, env, json, underLimit){
       const o = x.sender === pid ? x.recipient : x.sender, p = await getP(o);
       if(p) (x.sender === pid ? sent : inc).push({ pid: o, name: p.name || '', handle: p.handle || '', t: x.t });
     }
-    return json({ ok: true, pid, friends: out, inc, out: sent, me: { name: me.name || '', handle: me.handle || '', address: me.handle ? me.handle + '@' + new URL(env.URL || req.url).host : '' } });
+    return json({ ok: true, pid, now: Date.now(), friends: out, inc, out: sent, me: { name: me.name || '', handle: me.handle || '', address: me.handle ? me.handle + '@' + new URL(env.URL || req.url).host : '' } });
   }
   if(a === 'deck'){
     const fp = String(body.pid || ''), id = String(body.id || '');
@@ -463,7 +469,7 @@ export async function onProfileApi(req, env, json, underLimit){
     c.lk = (c.lk || []).filter(x=>x !== pid); if(on) c.lk.push(pid);
     const tell = on && !had && !(c.lt || []).includes(pid); if(tell) c.lt = (c.lt || []).concat([pid]);
     await st.setJSON('ps:' + fp + ':' + id, so);
-    if(tell){ const p = c.by === fp ? acc.p : await getP(c.by); if(p) await pushEvent(c.by, p, { k: 'clk', owner: fp, deck: id, dn: acc.entry.n, x: c.x.length > 90 ? c.x.slice(0, 88) + '\u2026' : c.x }); }
+    if(tell){ const p = c.by === fp ? acc.p : await getP(c.by); if(p) await pushEvent(c.by, p, { k: 'clk', cid: c.id, owner: fp, deck: id, dn: acc.entry.n, x: c.x.length > 90 ? c.x.slice(0, 88) + '\u2026' : c.x }); }
     return json({ ok: true, likes: c.lk.length, liked: on });
   }
   /* ---------- 3.39: likes, comments, notifications ---------- */
@@ -528,9 +534,9 @@ export async function onProfileApi(req, env, json, underLimit){
     so.cm = so.cm.concat([c]).slice(-MAX_COMMENTS);
     await st.setJSON('ps:' + fp + ':' + id, so);
     const snip0 = x.length > 90 ? x.slice(0, 88) + '\u2026' : x, snip = card ? card + ': ' + snip0 : snip0;
-    if(fp !== pid) await pushEvent(fp, acc.p, { k: 'cmt', owner: fp, deck: id, dn: acc.entry.n, x: snip });
+    if(fp !== pid) await pushEvent(fp, acc.p, { k: 'cmt', cid: c.id, owner: fp, deck: id, dn: acc.entry.n, x: snip });
     const others = [...new Set(so.cm.map(o=>o.by))].filter(o=>o !== pid && o !== fp).slice(0, 20);
-    for(const o of others){ const p = await getP(o); if(p) await pushEvent(o, p, { k: 're', owner: fp, deck: id, dn: acc.entry.n, x: snip }); }
+    for(const o of others){ const p = await getP(o); if(p) await pushEvent(o, p, { k: 're', cid: c.id, owner: fp, deck: id, dn: acc.entry.n, x: snip }); }
     return json({ ok: true, comment: { id: c.id, name: c.name, x: c.x, t: c.t, card: c.card || '', re: c.re || '', mine: true, del: true } });
   }
   if(a === 'uncomment'){
@@ -579,19 +585,22 @@ export async function onProfileApi(req, env, json, underLimit){
     return json({ ok: true, item: out(e) });
   }
   if(a === 'inbox'){
-    const since = +body.since || 0;
+    const since = +body.since || 0; let on;
     if(body.fg){   // 4.78: the app is open; the Android app's own check in the background does not count
       await socTables(db);
-      await db.prepare('INSERT INTO prof_seen (pid, t) VALUES (?, ?) ON CONFLICT (pid) DO UPDATE SET t = excluded.t WHERE prof_seen.t < excluded.t - 60000').bind(pid, Date.now()).run();
+      if(me && me.prefs && me.prefs.seen === false) await db.prepare('DELETE FROM prof_seen WHERE pid = ?').bind(pid).run();   // 4.79: not kept at all, so nobody can be told
+      else await db.prepare('INSERT INTO prof_seen (pid, t) VALUES (?, ?) ON CONFLICT (pid) DO UPDATE SET t = excluded.t WHERE prof_seen.t < excluded.t - 60000').bind(pid, Date.now()).run();
+      const m = await seenOf(db, (me && me.friends) || []); on = {}; for(const f of (me && me.friends) || []) on[f] = m[f] || 0;
     }
     const box = (await st.get('pn:' + pid, { type: 'json' })) || { seq: 0, ev: [] };
-    return json({ ok: true, pid, last: box.seq || 0, events: (box.ev || []).filter(e=>e.n > since), prefs: Object.assign({ new: true, upd: true, like: true, cmt: true, trd: true, seen: true }, (me && me.prefs) || {}) });
+    return json({ ok: true, pid, now: Date.now(), on, last: box.seq || 0, events: (box.ev || []).filter(e=>e.n > since), prefs: Object.assign({ new: true, upd: true, like: true, cmt: true, trd: true, seen: true }, (me && me.prefs) || {}) });
   }
   if(a === 'prefs'){
     me = me || fresh();
     const p = body.prefs || {};
     const was = me.prefs || {}; me.prefs = {}; PREF_KEYS.forEach(k=>{ me.prefs[k] = (k in p ? p[k] : was[k]) !== false; });   // 4.78: an older app does not know every switch
     await putP(pid, me);
+    if(me.prefs.seen === false){ await socTables(db); await db.prepare('DELETE FROM prof_seen WHERE pid = ?').bind(pid).run(); }
     return json({ ok: true, prefs: me.prefs });
   }
   /* ---------- 3.40: playgroups ---------- */
