@@ -11791,10 +11791,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.87';
+const APP_VERSION = '4.88';
 const CHANGELOG_NOTES = {
-  en: ['Invite link: says who invites you', 'Invite is kept until you are signed in'],
-  nl: ['Uitnodigingslink: toont wie je uitnodigt', 'Uitnodiging blijft staan tot je inlogt']
+  en: ['Sync: uses much less data'],
+  nl: ['Synchroniseren: veel minder data']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -11803,6 +11803,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-25';
 const CHANGELOG_HISTORY = [
+  { v: '4.87', d: '2026-12-25', en: ['Invite link: says who invites you', 'Invite is kept until you are signed in'], nl: ['Uitnodigingslink: toont wie je uitnodigt', 'Uitnodiging blijft staan tot je inlogt'] },
   { v: '4.86', d: '2026-12-25', en: ['Friends see your deck’s games and charts', 'Shared link: game results go along', 'Collection: card count at top is gone'], nl: ['Vrienden zien potjes en analyse van deck', 'Gedeelde link: speelresultaten gaan mee', 'Collectie: aantal kaarten bovenin weg'] },
   { v: '4.85', d: '2026-12-25', en: ['Friends: one toolbar, just like a deck', 'Decks: the friends tile is gone'], nl: ['Vrienden: één balk, zoals bij een deck', 'Decks: de vriendentegel is weg'] },
   { v: '4.84', d: '2026-12-25', en: ['Friends menu: open your own profile', 'Settings buttons are now a cog'], nl: ['Vriendenmenu: open je eigen profiel', 'Instellingen: nu met een tandwiel'] },
@@ -47335,6 +47336,47 @@ async function syncApply(changes){
   if(decks) try{ state.decksIndex.sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0)); }catch(e){}
   return decks + other.size;
 }
+/* 4.88: long pieces travel and rest packed ("~z1:" + base64 of deflate), the
+   same as worker/pack.js. A piece is only sent packed when it unpacks to
+   exactly the same text here. */
+const SYNC_PACKED = '~z1:';
+let _syncZ = null;
+function syncCanZ(){
+  if(_syncZ == null){ try{ new CompressionStream('deflate-raw'); new DecompressionStream('deflate-raw'); _syncZ = true; }catch(e){ _syncZ = false; } }
+  return _syncZ;
+}
+async function syncUnpack(v){
+  if(typeof v !== 'string' || !v.startsWith(SYNC_PACKED)) return v;
+  const b = Uint8Array.from(atob(v.slice(SYNC_PACKED.length)), c=>c.charCodeAt(0));
+  return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+}
+async function syncPack(v){
+  if(typeof v !== 'string' || v.length < 1500 || !syncCanZ()) return v;
+  try{
+    const b = new Uint8Array(await new Response(new Blob([v]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+    let s = ''; for(let i = 0; i < b.length; i += 32768) s += String.fromCharCode.apply(null, b.subarray(i, i + 32768));
+    const z = SYNC_PACKED + btoa(s);
+    return z.length < v.length * 0.9 && (await syncUnpack(z)) === v ? z : v;
+  }catch(e){ return v; }
+}
+async function syncMapV(ch, fn){
+  const o = {};
+  for(const k of Object.keys(ch || {})){ try{ o[k] = ch[k] && typeof ch[k].v === 'string' ? Object.assign({}, ch[k], { v: await fn(ch[k].v) }) : ch[k]; }catch(e){} }   // one unreadable piece never holds up the rest
+  return o;
+}
+/* what the account stored before 4.88 gets packed on the server, once, bit by bit */
+async function syncPackOld(){
+  const st = syncState(); if(!st || st.pk || !syncCanZ()) return;
+  try{
+    let after = '';
+    for(let i = 0; i < 400; i++){
+      const j = await syncCall({ op: 'pack', after });
+      if(!j.next){ if(syncState() === st){ st.pk = 1; syncSaveState(); } return; }
+      after = j.next; await new Promise(r=>setTimeout(r, 400));
+    }
+  }catch(e){}   // next time the app starts
+}
+let _syncPackT = 0;
 /* One round: a few-byte probe when nothing changed here; otherwise send
    what changed and take back what changed elsewhere, in pages. */
 async function syncRun(why){
@@ -47347,7 +47389,7 @@ async function syncRun(why){
     let pend = syncPending();
     if(!Object.keys(pend).length){
       const pr = await syncCall({ op: 'probe' });
-      if((pr.rev || 0) === (st.rev || 0)){ st.last = Date.now(); syncSaveState(); return 0; }
+      if((pr.rev || 0) === (st.rev || 0)){ st.last = Date.now(); syncSaveState(); if(!st.pk && !_syncPackT) _syncPackT = setTimeout(syncPackOld, 8000); return 0; }
     }
     // send in parcels of ~3 MB
     const parcels = []; let cur = {}, size = 0;
@@ -47360,16 +47402,16 @@ async function syncRun(why){
     const since = st.rev || 0;
     let res = null;
     for(const parcel of parcels){
-      res = await syncCall({ op: 'sync', since, changes: parcel });
+      res = await syncCall({ op: 'sync', since, z: syncCanZ() ? 1 : 0, changes: await syncMapV(parcel, syncPack) });
       st.sent = st.sent || {};
       Object.keys(parcel).forEach(k=>{ st.sent[k] = parcel[k].t; });
-      got += await syncApply(res.changes);
+      got += await syncApply(await syncMapV(res.changes, syncUnpack));
       syncSaveState();
     }
     let guard = 0;
     while(res && res.more && guard++ < 50){
-      res = await syncCall({ op: 'sync', since, changes: {}, after: res.more });
-      got += await syncApply(res.changes);
+      res = await syncCall({ op: 'sync', since, z: syncCanZ() ? 1 : 0, changes: {}, after: res.more });
+      got += await syncApply(await syncMapV(res.changes, syncUnpack));
     }
     st.rev = res ? (res.rev || 0) : st.rev;
     st.last = Date.now(); st.err = null;
