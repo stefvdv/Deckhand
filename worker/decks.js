@@ -51,6 +51,15 @@ export async function onDeckApi(req, env, path, json, underLimit){
     if(id && old){ await st.setJSON(id, { o: owner, gone: Date.now() }); }
     return json({ ok: true });
   }
+  if(body.games !== undefined && !body.deck){   // 4.86: only the games of a deck that is shared already
+    if(!id || !old || !old.d) return json({ ok: false, error: 'gone' }, 404);
+    if(!(await underLimit(db, 'dk|' + await sha(req.headers.get('cf-connecting-ip') || ''), 120)) || !(await underLimit(db, 'dk|all', 5000))) return json({ ok: false, error: 'limit' }, 429);
+    const g = body.games && typeof body.games === 'object' ? body.games : null, wr = body.wr && typeof body.wr === 'object' ? { w: +body.wr.w || 0, l: +body.wr.l || 0 } : null;
+    const d = Object.assign({}, old.d, { games: g, t: Date.now() }); if(d.x) d.x = Object.assign({}, d.x, { wr });
+    if(JSON.stringify(d).length > MAX) return json({ ok: false, error: 'size' }, 413);
+    await st.setJSON(id, { o: owner, d });
+    return json({ ok: true, id });
+  }
   const deck = body.deck;
   if(!deck || typeof deck !== 'object' || !deck.name) return json({ ok: false, error: 'deck' }, 400);
   const ip = req.headers.get('cf-connecting-ip') || '';

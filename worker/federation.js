@@ -57,8 +57,29 @@ export function cleanSnapshot(d){
   if(t > 0) r.updated = new Date(t).toISOString();
   return r;
 }
+/* 4.86: how the deck did at the table. The agreed representation has no field
+   for it (and allows no others), so it goes along as plain text below the
+   description: the other app shows it without having to know about games.
+   Never the names of the other players. */
+export function gamesText(d, link){
+  const g = d.games, nl = d.lang === 'nl', T = (a, b)=>nl ? a : b, arr = (v)=>Array.isArray(v) ? v : [], num = (v)=>+v || 0;
+  const n = g && typeof g === 'object' ? num(g.n) : 0, w = n ? Math.min(n, num(g.w)) : 0; if(n < 1) return '';
+  const L = [T('— Speelresultaten uit Deckhand —', '— Game results from Deckhand —')];
+  L.push(`${n} ${n === 1 ? T('potje', 'game') : T('potjes', 'games')} · ${w}–${n - w} · ${Math.round(100 * w / n)}% ${T('gewonnen', 'won')}${num(g.turns) ? ' · ' + T('gem. ', 'avg ') + num(g.turns) + ' ' + T('beurten', 'turns') : ''}`);
+  const form = arr(g.list).slice(0, 10).map(x=>x && x.res === 'W' ? 'W' : 'L'); if(form.length) L.push(T('Laatste potjes (nieuwste eerst): ', 'Last games (newest first): ') + form.join(' '));
+  const pairs = (a)=>arr(a).filter(Array.isArray).slice(0, 5).map(([c, k])=>text(c, 120) + ' ×' + num(k)).join(', ');
+  if(pairs(g.mvp)) L.push(T('Beste kaarten: ', 'Best cards: ') + pairs(g.mvp));
+  if(pairs(g.weak)) L.push(T('Zwakste kaarten: ', 'Weakest cards: ') + pairs(g.weak));
+  if(num(g.v) >= 2){   // before that the analysis could name players
+    const chips = arr(g.chips).filter(Array.isArray).slice(0, 8).map(([v, l])=>text(l, 40) + ' ' + text(v, 20)); if(chips.length) L.push(chips.join(' · '));
+    const vs = arr(g.vs).filter(Array.isArray).slice(0, 6).map(([c, a, b])=>`${text(c, 120)} ${num(a)}–${num(b)}`); if(vs.length) L.push(T('Tegen: ', 'Versus: ') + vs.join(', '));
+    arr(g.an).slice(0, 10).forEach(l=>{ const t = text(l, 300); if(t) L.push('• ' + t); });
+  }
+  if(link) L.push(T('Grafieken en alle potjes, bij Deck Log: ', 'Charts and all games, under Deck Log: ') + link);
+  return L.join('\n').slice(0, 6000);
+}
 /* one of our own shared decks (decks.js) in the shared representation */
-export function toSnapshot(d){
+export function toSnapshot(d, link){
   if(!d || !d.name) return null;
   const x = d.x || {}, cards = [];
   const add = (c, board)=>{ if(c && c.n) cards.push({ name: String(c.n), quantity: Math.max(1, Math.round(+c.q) || 1), board, scryfallId: c.s, oracleId: c.o }); };
@@ -68,7 +89,8 @@ export function toSnapshot(d){
     (d.groups || []).forEach(g=>((g && g.cards) || []).forEach(c=>add(c, 'main')));
     (d.maybe || []).forEach(c=>add(c, 'maybeboard'));
   }
-  return cleanSnapshot({ name: d.name, format: d.fk || x.f || 'commander', description: d.desc || '', cards, updated: d.t > 0 ? new Date(d.t).toISOString() : undefined });
+  const gt = gamesText(d, link), ds = text(d.desc || '', 20000 - gt.length - 2);
+  return cleanSnapshot({ name: d.name, format: d.fk || x.f || 'commander', description: [ds, gt].filter(Boolean).join('\n\n'), cards, updated: d.t > 0 ? new Date(d.t).toISOString() : undefined });
 }
 /* the deck as mtgdeckhand.com hands it to its own app: names, one per copy */
 export function fromOwn(p){
@@ -92,7 +114,7 @@ export async function onFederation(req, env, path, underLimit){
     if(!(await underLimit(env.DB, 'fed|' + await sha(req.headers.get('cf-connecting-ip') || ''), 3000))) return out({ error: 'limit' }, 429);
     const rec = OUR_RE.test(m[1]) ? await kvStore(env.DB, 'deck').get(m[1], { type: 'json' }) : null;
     if(rec && rec.gone) return out({ error: 'gone' }, 410);
-    const deck = rec && toSnapshot(rec.d);
+    const deck = rec && rec.d && toSnapshot(rec.d, new URL(env.URL || req.url).origin + '/d/' + m[1]);
     return deck ? out(deck) : out({ error: 'not_found' }, 404);
   }catch(e){ console.log('federation share', String(e && e.message || e)); return out({ error: 'unavailable' }, 503); }
 }
