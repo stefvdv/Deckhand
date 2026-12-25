@@ -23,6 +23,7 @@ import { onAccountApi } from './accounts.js';   // 4.75: sign in with Google
 import { onWantsApi } from './wants.js';   // 4.8: a shared Wants list
 import { privacyPage } from './privacy.js';
 import { onFederation, onFederationApi } from './federation.js';   // 4.78: deck links between Deckhand servers
+import { fedKick } from './fedfriends.js';   // 4.80: friends on the other server
 import { onPublicApi } from './public.js';   // 4.78: decks set to Public
 import { onRelease, releaseServe } from './release.js';   // 4.0: calmer rollout   // 3.38: profiles shared between friends   // 3.38: the maker sets the bracket limits live   // 3.28: the maker edits Admiral's format live
 import { onErr, onErrs } from './errors.js';   // 3.40: errors on players' devices reach the maker
@@ -170,6 +171,7 @@ export default {
       if(path === '/api/errs') return onErrs(req, env, json);
       if(path === '/api/format') return onFormat(req, env, json);
       if(path === '/api/brackets') return onBrackets(req, env, json);
+      if(path === '/api/profile' || path === '/api/account' || path.startsWith('/federation/')) fedKick(env, ctx);
       if(path === '/api/profile'){ const probe = req.clone(); return makerCookieFor(probe, env, await onProfileApi(req, env, json, underLimit)); }
       if(path === '/api/privacy') return privacyPage(req);   // 4.77
       if(path === '/api/account' || path === '/api/account/google') return onAccountApi(req, env, path, json, underLimit);

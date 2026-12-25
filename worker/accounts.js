@@ -45,6 +45,7 @@
 import { kvStore, ensureTables } from './store.js';
 import { idOf } from '../netlify/functions/sync.mjs';
 import { pidOf, wipeSocial } from './profiles.js';
+import { fedForget } from './fedfriends.js';   // 4.80
 import { sendMail } from './mail.js';
 
 const CLIENT_ID = '85355038810-lde1019h4tvctrkrklksq4dh7ad8s8e1.apps.googleusercontent.com';   // <number>-<letters>.apps.googleusercontent.com
@@ -69,6 +70,7 @@ const mailOn = (env)=>!!(env.RESEND_API_KEY && env.ACCOUNT_MAIL_FROM);
 const siteOf = (env, req)=>(env.URL || new URL(req.url).origin).replace(/\/$/, '');
 
 let ready = null;
+export const acctTables = (db)=>tables(db);   // 4.80
 function tables(db){
   if(!ready) ready = ensureTables(db).then(()=>db.batch([
     db.prepare('CREATE TABLE IF NOT EXISTS acct (id TEXT PRIMARY KEY, sub TEXT UNIQUE, email TEXT UNIQUE, shown TEXT, pid TEXT NOT NULL UNIQUE, space TEXT NOT NULL UNIQUE, t INTEGER NOT NULL)'),
@@ -212,6 +214,7 @@ async function mergeProfile(db, from, to){
   await wipeProfile(db, from);
 }
 async function wipeProfile(db, pid){
+  await fedForget(db, pid);   // 4.80: friends on the other server hear it too
   await wipeSocial(db, pid);   // 4.78: handle, requests, public decks
   const st = kvStore(db, 'prof'), p = (await st.get('p:' + pid, { type: 'json' })) || {};
   for(const f of p.friends || []){

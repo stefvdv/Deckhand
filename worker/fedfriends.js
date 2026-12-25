@@ -1,0 +1,329 @@
+/* Deckhand 4.80: friends on the other Deckhand server (friends-v1 and
+   profiles-v1, draft 0.2: github.com/rjjong/deckhand-federation,
+   docs/playgroup.md). Each server keeps its own accounts; only these cross:
+
+     POST /federation/v1/players/lookup   { handle }  -> { player: { handle, name } | null }
+     POST /federation/v1/friendships      { op, requestId, actor, handle, name? } -> { requestId, state }
+     POST /federation/v1/players/profile  { actor, handle, requestId } -> { player: { handle, name, joined, avatarId } }
+
+   Every one is signed (RFC 9421, Ed25519) and works once. No decks, cards,
+   friends or activity cross; the app hides what a far friend cannot do.
+
+   It is on when the Worker has two secrets (Cloudflare -> deckhand ->
+   Settings -> Variables and Secrets, both of the type Secret):
+     FED_PRIVATE_KEY      our own key (deckhand-1.private.pem)
+     FED_PEER_PUBLIC_KEY  the other server's public key (mtgdeckhand-1.public.pem)
+   Without them /info does not mention friends and nothing is ever sent.
+   Taking one away switches it off again; the friends stay stored.
+   Bodies, searches and signatures never go into the logs. */
+import { kvStore } from './store.js';
+import { acctTables } from './accounts.js';
+
+const PEER = { alias: 'mtgdeckhand', host: 'mtgdeckhand.com', keyid: 'mtgdeckhand-1' };
+const KEYID = 'deckhand-1', BASE = '/federation/v1';
+const OURS = /^([0-9a-f]{16})@deckhand$/, THEIRS = /^mage-[0-9a-f]{12}@mtgdeckhand$/;
+const UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+export const CARD_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+const MAX_BODY = 4096, WAIT = 2000, MAX_LINKS = 100, MAX_OPEN = 50, STOP = 8640000000000000;
+const PATHS = ['/players/lookup', '/friendships', '/players/profile'];
+const FIELDS = '("@method" "@target-uri" "content-type" "content-digest")';
+export const farHandle = (v)=>THEIRS.test(String(v || ''));
+const okName = (n)=>typeof n === 'string' && n.length > 0 && n.length <= 80 && !/[\u0000-\u001f\u007f]/.test(n);
+const only = (o, keys)=>!!o && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).length === keys.length && keys.every(k=>Object.prototype.hasOwnProperty.call(o, k));
+const out = (o, status = 200, more)=>new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...more } });
+const b64 = (buf)=>btoa(String.fromCharCode(...new Uint8Array(buf)));
+const un64 = (s)=>Uint8Array.from(atob(s), c=>c.charCodeAt(0));
+const hex = (buf)=>Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2, '0')).join('');
+const site = (env)=>String(env.URL || '').replace(/\/$/, '');
+const digest = async (bytes)=>'sha-256=:' + b64(await crypto.subtle.digest('SHA-256', bytes)) + ':';
+
+/* ---------- keys ---------- */
+const der = (pem)=>un64(String(pem).replace(/-----[^-]+-----/g, '').replace(/\\n/g, '').replace(/\s+/g, ''));   // also when the lines were lost in pasting
+let mem = { a: null, b: null, k: null };
+export async function fedKeys(env){
+  const a = env.FED_PRIVATE_KEY || '', b = env.FED_PEER_PUBLIC_KEY || '';
+  if(mem.k && mem.a === a && mem.b === b) return mem.k;
+  const k = { set: [!!a, !!b], ok: false };
+  try{
+    if(a){ k.priv = await crypto.subtle.importKey('pkcs8', der(a), { name: 'Ed25519' }, true, ['sign']);
+      const x = un64((await crypto.subtle.exportKey('jwk', k.priv)).x.replace(/-/g, '+').replace(/_/g, '/')), spki = new Uint8Array(44);
+      spki.set(un64('MCowBQYDK2VwAyEA')); spki.set(x, 12); k.own = hex(await crypto.subtle.digest('SHA-256', spki)); }
+  }catch(e){ k.priv = null; }
+  try{
+    if(b){ const d = der(b); k.pub = await crypto.subtle.importKey('spki', d, { name: 'Ed25519' }, false, ['verify']); k.peer = hex(await crypto.subtle.digest('SHA-256', d)); }
+  }catch(e){ k.pub = null; }
+  k.ok = !!(k.priv && k.pub && env.DB && /^https:\/\//.test(env.URL || '') && k.own !== k.peer);
+  mem = { a, b, k };
+  return k;
+}
+export async function fedCaps(env){ return (await fedKeys(env)).ok ? ['friends-v1', 'profiles-v1'] : []; }
+
+/* ---------- tables ---------- */
+let ready = null;
+function tables(db){
+  if(!ready) ready = acctTables(db).then(()=>db.batch([
+    db.prepare("CREATE TABLE IF NOT EXISTS fed_link (id TEXT PRIMARY KEY, pid TEXT NOT NULL, other TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', dir TEXT NOT NULL, st TEXT NOT NULL, t INTEGER NOT NULL, joined INTEGER NOT NULL DEFAULT 0, av TEXT NOT NULL DEFAULT '', pt INTEGER NOT NULL DEFAULT 0)"),
+    db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS fed_link_pair ON fed_link (pid, other) WHERE st <> 'removed'"),
+    db.prepare('CREATE INDEX IF NOT EXISTS fed_link_pid ON fed_link (pid, st)'),
+    db.prepare("CREATE TABLE IF NOT EXISTS fed_out (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, op TEXT NOT NULL, pid TEXT NOT NULL, other TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', next INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0, err INTEGER NOT NULL DEFAULT 0, UNIQUE (id, op))"),
+    db.prepare('CREATE TABLE IF NOT EXISTS fed_nonce (k TEXT PRIMARY KEY, exp INTEGER NOT NULL)')
+  ])).catch(e=>{ ready = null; throw e; });
+  return ready;
+}
+const byId = (db, id)=>db.prepare('SELECT * FROM fed_link WHERE id = ?').bind(id).first();
+const active = (db, pid, other)=>db.prepare("SELECT * FROM fed_link WHERE pid = ? AND other = ? AND st <> 'removed'").bind(pid, other).first();
+/* closed for good; what had not been sent yet stays home */
+const closing = (db, id)=>[
+  db.prepare("UPDATE fed_link SET st = 'removed', name = '', av = '', joined = 0, pt = 0, t = ? WHERE id = ? AND st <> 'removed'").bind(Date.now(), id),
+  db.prepare("DELETE FROM fed_out WHERE id = ? AND op <> 'remove'").bind(id)
+];
+const tomb = (db, id, pid, other, dir)=>db.prepare("INSERT INTO fed_link (id, pid, other, dir, st, t) VALUES (?, ?, ?, ?, 'removed', ?) ON CONFLICT (id) DO NOTHING").bind(id, pid, other, dir, Date.now());
+/* a player of ours, as others may see them: only with an account */
+async function player(db, pid){
+  const a = await db.prepare('SELECT t FROM acct WHERE pid = ?').bind(pid).first(); if(!a) return null;
+  const p = (await kvStore(db, 'prof').get('p:' + pid, { type: 'json' })) || {};
+  const n = String(p.name || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 80).trim();
+  return { p, t: a.t, name: n && !/^\S+@\S+\.\S+$/.test(n) ? n : pid };
+}
+/* a message for one of our own players (as pushEvent in profiles.js) */
+async function tell(db, pid, p, ev){
+  if(p && p.prefs && p.prefs.new === false) return;
+  const st = kvStore(db, 'prof'), box = (await st.get('pn:' + pid, { type: 'json' })) || { seq: 0, ev: [] };
+  box.seq = (box.seq || 0) + 1;
+  box.ev = (box.ev || []).concat([{ n: box.seq, t: Date.now(), ...ev }]).slice(-60);
+  await st.setJSON('pn:' + pid, box);
+}
+
+/* ---------- what the other server sends us ---------- */
+async function readBody(req){
+  if(+req.headers.get('content-length') > MAX_BODY || !req.body) return null;
+  const rd = req.body.getReader(), parts = []; let n = 0;
+  for(;;){ const { done, value } = await rd.read(); if(done) break; n += value.length; if(n > MAX_BODY){ await rd.cancel(); return null; } parts.push(value); }
+  const all = new Uint8Array(n); let at = 0; for(const p of parts){ all.set(p, at); at += p.length; }
+  return all;
+}
+async function genuine(req, env, path, bytes, k){
+  const h = (n)=>req.headers.get(n) || '';
+  if(new URL(req.url).search || h('content-type') !== 'application/json' || h('content-encoding') || h('content-digest') !== await digest(bytes)) return false;
+  const si = h('signature-input').match(/^sig1=(\("@method" "@target-uri" "content-type" "content-digest"\)((?:;[a-z]+=(?:\d{1,12}|"[^"\\,]{1,80}"))+))$/), sg = h('signature').match(/^sig1=:([A-Za-z0-9+\/]{86}==):$/);
+  if(!si || !sg) return false;
+  const p = {}; let twice = false;
+  for(const [, n, v] of si[2].matchAll(/;([a-z]+)=("[^"]*"|\d+)/g)){ if(n in p) twice = true; p[n] = v; }
+  const text = (n)=>/^"/.test(p[n] || '') ? p[n].slice(1, -1) : '', num = (n)=>/^\d+$/.test(p[n] || '') ? +p[n] : NaN;
+  const now = Date.now() / 1000, made = num('created'), till = num('expires'), nonce = text('nonce');
+  if(twice || !only(p, ['created', 'expires', 'nonce', 'keyid', 'alg']) || text('keyid') !== PEER.keyid || text('alg') !== 'ed25519' || !UUID4.test(nonce)) return false;
+  if(!(made <= now + 5 && now < till && till > made && till <= made + 60)) return false;
+  if(!(await crypto.subtle.verify({ name: 'Ed25519' }, k.pub, un64(sg[1]), new TextEncoder().encode(sigBase(site(env) + path, h('content-digest'), si[1]))))) return false;
+  await tables(env.DB);
+  if(Math.random() < 0.05) await env.DB.prepare('DELETE FROM fed_nonce WHERE exp < ?').bind(Math.floor(now) - 60).run();
+  // one atomic step: the same message a second time finds its number taken
+  return !!(await env.DB.prepare('INSERT INTO fed_nonce (k, exp) VALUES (?, ?) ON CONFLICT (k) DO NOTHING RETURNING k').bind(PEER.keyid + '|' + nonce, till).first());
+}
+const sigBase = (uri, dig, params)=>`"@method": POST\n"@target-uri": ${uri}\n"content-type": application/json\n"content-digest": ${dig}\n"@signature-params": ${params}`;
+
+export async function onFedPost(req, env, path, underLimit){
+  const sub = path.slice(BASE.length), k = await fedKeys(env);
+  if(!PATHS.includes(sub) || !k.ok) return out({ error: 'not_found' }, 404);
+  try{
+    const bytes = await readBody(req);
+    if(!bytes) return out({ error: 'size' }, 400);
+    if(!(await genuine(req, env, path, bytes, k))) return out({ error: 'signature' }, 403);
+    if(!(await underLimit(env.DB, 'fedin', 30000))) return out({ error: 'limit' }, 429, { 'retry-after': '3600' });
+    let d; try{ d = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }catch(e){ return out({ error: 'json' }, 400); }
+    const mine = d && OURS.exec(String(d.handle || ''));
+    if(!mine || typeof d.handle !== 'string') return out({ error: 'handle' }, 400);
+    if(sub === '/players/lookup'){
+      if(!only(d, ['handle'])) return out({ error: 'fields' }, 400);
+      const x = await player(env.DB, mine[1]);
+      return out({ player: x ? { handle: d.handle, name: x.name } : null });
+    }
+    if(typeof d.actor !== 'string' || typeof d.requestId !== 'string' || !UUID4.test(d.requestId)) return out({ error: 'fields' }, 400);
+    if(!THEIRS.test(d.actor)) return out({ error: 'actor' }, 403);
+    if(sub === '/players/profile'){
+      if(!only(d, ['actor', 'handle', 'requestId'])) return out({ error: 'fields' }, 400);
+      const e = await byId(env.DB, d.requestId), x = e && e.st === 'accepted' && e.pid === mine[1] && e.other === d.actor ? await player(env.DB, mine[1]) : null;
+      if(!x) return out({ error: 'friendship' }, 403);
+      return out({ player: { handle: d.handle, name: x.name, joined: Math.max(1, Math.floor(x.t / 86400000) * 86400000), avatarId: CARD_ID.test(x.p.av || '') ? x.p.av : null } });
+    }
+    const keys = ['op', 'requestId', 'actor', 'handle'];
+    if(!(d.op === 'request' ? only(d, keys.concat('name')) && okName(d.name) : (d.op === 'accept' || d.op === 'remove') && only(d, keys))) return out({ error: 'fields' }, 400);
+    for(let i = 0; i < 3; i++){ try{ const r = await receive(env.DB, d, mine[1]); return out(r.o, r.s || 200, r.s === 429 ? { 'retry-after': '3600' } : null); }catch(e){ if(i === 2 || !/UNIQUE/i.test(String(e && e.message))) throw e; } }   // two at the same moment: look again
+  }catch(e){ console.log('federation', sub, String(e && e.name || e)); return out({ error: 'unavailable' }, 503); }
+}
+async function receive(db, d, pid){
+  const say = (state)=>({ o: { requestId: d.requestId, state } });
+  const e = await byId(db, d.requestId);
+  if(e && (e.pid !== pid || e.other !== d.actor)) return { s: 409, o: { error: 'participants' } };
+  if(d.op === 'remove'){ await db.batch(e ? closing(db, e.id) : [tomb(db, d.requestId, pid, d.actor, 'in')]); return say('removed'); }
+  if(e && e.st === 'removed') return say('removed');
+  if(d.op === 'accept'){
+    if(!e) return { s: 409, o: { error: 'unknown' } };
+    if(e.dir !== 'out') return { s: 403, o: { error: 'recipient' } };   // only who was asked can say yes
+    const now = await db.prepare("UPDATE fed_link SET st = 'accepted', t = ? WHERE id = ? AND st = 'pending' RETURNING name").bind(Date.now(), e.id).first();
+    if(now) await tell(db, pid, (await player(db, pid) || {}).p, { k: 'friend', from: e.other, name: e.name });
+    return say(((await byId(db, e.id)) || {}).st || 'removed');
+  }
+  if(e) return e.dir === 'in' ? say(e.st) : { s: 409, o: { error: 'participants' } };
+  const x = await player(db, pid);
+  if(!x) return { s: 404, o: { error: 'player' } };
+  const cur = await active(db, pid, d.actor);
+  // one link per pair: what is there wins; of two that crossed the smaller number
+  if(cur && (cur.st === 'accepted' || cur.dir === 'in' || cur.id < d.requestId)){ await tomb(db, d.requestId, pid, d.actor, 'in').run(); return say('removed'); }
+  if(!cur && (await db.prepare("SELECT COUNT(*) AS n FROM fed_link WHERE pid = ? AND st = 'pending' AND dir = 'in'").bind(pid).first()).n >= MAX_OPEN) return { s: 429, o: { error: 'limit' } };
+  const quiet = await db.prepare("SELECT 1 AS n FROM fed_link WHERE pid = ? AND other = ? AND st = 'removed' AND dir = 'in' AND t > ? LIMIT 1").bind(pid, d.actor, Date.now() - 7 * 86400000).first();
+  await db.batch((cur ? closing(db, cur.id) : []).concat([db.prepare("INSERT INTO fed_link (id, pid, other, name, dir, st, t) VALUES (?, ?, ?, ?, 'in', 'pending', ?)").bind(d.requestId, pid, d.actor, d.name, Date.now())]));
+  if(!quiet) await tell(db, pid, x.p, { k: 'freq', from: d.actor, name: d.name, x: 'Vriendschapsverzoek \u00b7 Friend request' });   // declined less than a week ago: no second ring
+  return say('pending');
+}
+
+/* ---------- what we send ---------- */
+async function answer(r){
+  try{
+    if(r.status !== 200 || !/^application\/json\b/i.test(r.headers.get('content-type') || '')){ try{ await r.body?.cancel(); }catch(e){} return null; }
+    const bytes = await readBody({ headers: r.headers, body: r.body });
+    return bytes ? JSON.parse(new TextDecoder().decode(bytes)) : null;
+  }catch(e){ return null; }
+}
+async function signed(env, sub, data){
+  const k = await fedKeys(env), body = new TextEncoder().encode(JSON.stringify(data)), url = 'https://' + PEER.host + BASE + sub, dig = await digest(body);
+  const t = Math.floor(Date.now() / 1000) - 3, params = `${FIELDS};created=${t};expires=${t + 60};nonce="${crypto.randomUUID()}";keyid="${KEYID}";alg="ed25519"`;
+  const sig = b64(await crypto.subtle.sign({ name: 'Ed25519' }, k.priv, new TextEncoder().encode(sigBase(url, dig, params))));
+  return { url, init: { method: 'POST', redirect: 'manual', body, headers: { 'content-type': 'application/json', accept: 'application/json', 'content-digest': dig, 'signature-input': 'sig1=' + params, signature: 'sig1=:' + sig + ':' } } };
+}
+const go = async (q)=>{ try{ const r = await fetch(q.url, { ...q.init, signal: AbortSignal.timeout(WAIT) }); return { s: r.status, ra: +r.headers.get('retry-after') || 0, j: await answer(r) }; }catch(e){ return { s: 0, ra: 0, j: null }; } };
+const post = async (env, sub, data)=>go(await signed(env, sub, data));
+let info = { t: 0, caps: null };
+async function peerCaps(){
+  if(Date.now() - info.t < 60000) return info.caps;
+  let caps = null;
+  try{ const j = await answer(await fetch('https://' + PEER.host + BASE + '/info', { redirect: 'manual', headers: { accept: 'application/json' }, signal: AbortSignal.timeout(WAIT) }));
+    if(j && j.server === PEER.host && j.version === 1 && Array.isArray(j.capabilities)) caps = j.capabilities; }catch(e){}
+  info = { t: Date.now(), caps };
+  return caps;
+}
+const usable = async (env, cap)=>(await fedKeys(env)).ok && ((await peerCaps()) || []).includes(cap);
+
+/* undefined = could not ask, null = nobody */
+async function lookup(env, handle){
+  if(!(await usable(env, 'friends-v1'))) return undefined;
+  const r = await post(env, '/players/lookup', { handle });
+  if(r.s !== 200 || !r.j || !only(r.j, ['player'])) return undefined;
+  if(r.j.player === null) return null;
+  return only(r.j.player, ['handle', 'name']) && r.j.player.handle === handle && okName(r.j.player.name) ? r.j.player : undefined;
+}
+/* send what is waiting: in order per pair, each at most once at a time */
+export async function fedFlush(env, pid, other){
+  if(!(await fedKeys(env)).ok) return;
+  const db = env.DB; await tables(db);
+  for(let i = 0; i < 6; i++){
+    const now = Date.now(), one = pid ? ' AND pid = ? AND other = ?' : '';
+    const e = await db.prepare(`UPDATE fed_out SET next = ?, tries = tries + 1 WHERE seq = (SELECT seq FROM fed_out WHERE next <= ?${one} AND seq IN (SELECT MIN(seq) FROM fed_out GROUP BY pid, other) ORDER BY seq LIMIT 1) AND next <= ? RETURNING *`).bind(now + 30000, now, ...(pid ? [pid, other] : []), now).first();
+    if(!e) return;
+    const ev = { op: e.op, requestId: e.id, actor: e.pid + '@deckhand', handle: e.other }; if(e.op === 'request') ev.name = e.name;
+    const r = (await usable(env, 'friends-v1')) ? await post(env, '/friendships', ev) : { s: 0, ra: 0, j: null };
+    const st = r.s === 200 && r.j && only(r.j, ['requestId', 'state']) && r.j.requestId === e.id ? r.j.state : '';
+    const good = st === 'removed' || (st === 'accepted' && e.op !== 'remove') || (st === 'pending' && e.op === 'request');
+    const done = db.prepare('DELETE FROM fed_out WHERE seq = ?').bind(e.seq);
+    if(good) await db.batch([done].concat(st === 'removed' ? closing(db, e.id) : []));   // a receipt can close, never make a friendship
+    else if(r.s === 404 || r.s === 409) await db.batch([done].concat(closing(db, e.id)));
+    else if(r.s === 400 || r.s === 403){ await db.prepare('UPDATE fed_out SET next = ?, err = ? WHERE seq = ?').bind(STOP, r.s, e.seq).run(); console.log('federation: refused', r.s, e.op); }   // stops until the maker's check is green again
+    else { await db.prepare('UPDATE fed_out SET next = ? WHERE seq = ?').bind(now + Math.max(r.ra * 1000, Math.min(6 * 3600000, 30000 * 2 ** Math.min(e.tries, 12))) + Math.floor(Math.random() * 10000), e.seq).run(); if(pid || r.s === 0) return; }
+  }
+}
+/* now and then, after someone's request was answered: try what still waits */
+let kicked = 0;
+export function fedKick(env, ctx){
+  if(!env.FED_PRIVATE_KEY || !ctx || !ctx.waitUntil || Date.now() - kicked < 30000) return;
+  kicked = Date.now();
+  ctx.waitUntil(fedFlush(env).catch(e=>console.log('federation flush', String(e && e.name || e))));
+}
+
+/* ---------- for our own players (called by profiles.js) ---------- */
+/* q as typed -> the far address to ask about, or '' (names never leave) */
+export function farQuery(q){ const m = String(q || '').trim().replace(/^@/, '').match(/^(mage-[0-9a-f]{12})(?:@(mtgdeckhand(?:\.com)?))?$/i); return m ? { handle: m[1].toLowerCase() + '@' + PEER.alias, only: !!m[2] } : null; }
+const stOf = (e)=>!e ? '' : e.st === 'accepted' ? 'friend' : e.dir;
+export async function fedFind(env, pid, handle){
+  if(!(await fedKeys(env)).ok) return { off: 1 };
+  const p = await lookup(env, handle);
+  if(p === undefined) return { down: PEER.host };
+  if(!p) return { people: [] };
+  await tables(env.DB);
+  return { people: [{ pid: handle, handle, name: p.name, far: PEER.host, st: stOf(await active(env.DB, pid, handle)) }] };
+}
+export async function fedAct(env, pid, op, other, myName, underLimit){
+  const db = env.DB; if(!THEIRS.test(other)) return { error: 'id' };
+  if(!(await fedKeys(env)).ok) return { error: 'peer' };
+  await tables(db);
+  let cur = await active(db, pid, other);
+  if(op === 'request' && cur && cur.st === 'pending' && cur.dir === 'in') op = 'accept';
+  if(op === 'request'){
+    if(cur) return { st: stOf(cur) };
+    if((await db.prepare("SELECT COUNT(*) AS n FROM fed_link WHERE pid = ? AND st <> 'removed'").bind(pid).first()).n >= MAX_LINKS) return { error: 'full' };
+    if(!(await underLimit(db, 'pr|' + pid, 50))) return { error: 'limit' };
+    const p = await lookup(env, other), me = await player(db, pid);
+    if(p === undefined) return { error: 'peer' };
+    if(!p || !me) return { error: 'gone' };
+    const id = crypto.randomUUID();
+    try{ await db.batch([
+      db.prepare("INSERT INTO fed_link (id, pid, other, name, dir, st, t) VALUES (?, ?, ?, ?, 'out', 'pending', ?)").bind(id, pid, other, p.name, Date.now()),
+      db.prepare("INSERT INTO fed_out (id, op, pid, other, name) VALUES (?, 'request', ?, ?, ?)").bind(id, pid, other, me.name)
+    ]); }catch(e){ if(!/UNIQUE/i.test(String(e && e.message))) throw e; }   // two taps: the first one stands
+  } else if(op === 'accept'){
+    if(cur && cur.st === 'accepted') return { st: 'friend', name: cur.name };
+    if(!cur || cur.dir !== 'in') return { error: 'gone' };
+    await db.batch([
+      db.prepare("UPDATE fed_link SET st = 'accepted', t = ? WHERE id = ? AND st = 'pending' AND dir = 'in'").bind(Date.now(), cur.id),
+      db.prepare("INSERT INTO fed_out (id, op, pid, other) SELECT id, 'accept', pid, other FROM fed_link WHERE id = ? AND st = 'accepted' AND dir = 'in' ON CONFLICT DO NOTHING").bind(cur.id)
+    ]);
+  } else {
+    if(!cur) return { st: '' };
+    await db.batch(closing(db, cur.id).concat([db.prepare("INSERT INTO fed_out (id, op, pid, other) VALUES (?, 'remove', ?, ?) ON CONFLICT DO NOTHING").bind(cur.id, pid, other)]));
+  }
+  await fedFlush(env, pid, other);
+  cur = await active(db, pid, other);
+  return op === 'remove' ? { st: '' } : cur ? { st: stOf(cur), name: cur.name } : { error: 'gone' };
+}
+export async function fedList(env, pid){
+  const o = { on: 0, host: PEER.host, friends: [], inc: [], out: [] };
+  if(!env.DB || !(env.FED_PRIVATE_KEY && (await fedKeys(env)).ok)) return o;
+  o.on = 1; await tables(env.DB);
+  for(const e of (await env.DB.prepare("SELECT l.*, (SELECT COUNT(*) FROM fed_out o WHERE o.id = l.id) AS wait FROM fed_link l WHERE pid = ? AND st <> 'removed' ORDER BY t DESC LIMIT 200").bind(pid).all()).results || [])
+    o[e.st === 'accepted' ? 'friends' : e.dir === 'in' ? 'inc' : 'out'].push(Object.assign({ pid: e.other, name: e.name, t: e.t, far: PEER.host }, e.wait ? { wait: 1 } : {}, e.joined ? { joined: e.joined } : {}, e.av ? { av: e.av } : {}));
+  return o;
+}
+/* the basic profile of a far friend, asked again after an hour */
+export async function fedProfile(env, pid, other){
+  if(!THEIRS.test(other) || !(await fedKeys(env)).ok) return { error: 'peer' };
+  const db = env.DB; await tables(db);
+  const e = await active(db, pid, other); if(!e || e.st !== 'accepted') return { error: 'friend' };
+  const show = (x)=>({ name: x.name, joined: x.joined, av: x.av });
+  if(Date.now() - e.pt < 3600000 || !(await usable(env, 'profiles-v1'))) return show(e);
+  const r = await post(env, '/players/profile', { actor: pid + '@deckhand', handle: other, requestId: e.id }), p = r.j && only(r.j, ['player']) && r.j.player;
+  if(r.s !== 200 || !p || !only(p, ['handle', 'name', 'joined', 'avatarId']) || p.handle !== other || !okName(p.name) || !(Number.isInteger(p.joined) && p.joined > 0) || !(p.avatarId === null || CARD_ID.test(p.avatarId))) return { ...show(e), old: 1 };
+  const n = { name: p.name, joined: p.joined, av: p.avatarId || '' };
+  await db.prepare("UPDATE fed_link SET name = ?, joined = ?, av = ?, pt = ? WHERE id = ? AND st = 'accepted'").bind(n.name, n.joined, n.av, Date.now(), e.id).run();
+  return n;
+}
+/* the account goes: every link closes, and the other side hears it later even though the account is gone */
+export async function fedForget(db, pid){
+  await tables(db);
+  await db.batch([
+    db.prepare("DELETE FROM fed_out WHERE pid = ? AND op <> 'remove'").bind(pid),
+    db.prepare("INSERT INTO fed_out (id, op, pid, other) SELECT id, 'remove', pid, other FROM fed_link WHERE pid = ? AND st <> 'removed' ON CONFLICT DO NOTHING").bind(pid),
+    db.prepare("UPDATE fed_link SET st = 'removed', name = '', av = '', joined = 0, pt = 0, t = ? WHERE pid = ? AND st <> 'removed'").bind(Date.now(), pid)
+  ]);
+}
+/* the maker's check: keys, their fingerprints, a signed question about nobody, and the same one again */
+export async function fedCheck(env){
+  const k = await fedKeys(env), r = { set: k.set, ok: false, own: k.priv ? k.own : '', peer: k.pub ? k.peer : '', host: PEER.host };
+  if(!k.ok){ r.step = !k.set[0] || !k.set[1] ? 'missing' : k.own && k.own === k.peer ? 'same' : 'bad'; return r; }
+  info.t = 0; const caps = await peerCaps(); r.caps = caps;
+  if(!caps){ r.step = 'down'; return r; }
+  if(!caps.includes('friends-v1')){ r.step = 'caps'; return r; }
+  const q = await signed(env, '/players/lookup', { handle: 'mage-000000000000@' + PEER.alias }), a = await go(q), b = a.s === 200 ? await go(q) : { s: 0 };
+  r.first = a.s; r.again = b.s; r.ok = a.s === 200 && b.s === 403; r.step = r.ok ? 'ok' : a.s === 200 ? 'replay' : 'refused';
+  await tables(env.DB);
+  if(r.ok){ await env.DB.prepare('UPDATE fed_out SET next = 0, tries = 0, err = 0').run(); await fedFlush(env); }
+  r.wait = (await env.DB.prepare('SELECT COUNT(*) AS n FROM fed_out').first()).n;
+  return r;
+}

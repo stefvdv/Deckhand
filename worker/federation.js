@@ -15,9 +15,11 @@
    We only ever talk to the peers listed here, never to a host taken from a
    link. Nothing of the player goes along, nothing is stored, and links stay
    out of the logs (that is why the app POSTs them).
-   Later milestones (friends, Wants, comments, trades between servers) need
-   signed requests; those are not agreed yet, so nothing of them is on. */
+   4.80: friends and their basic profiles (signed) are in fedfriends.js.
+     POST /api/federation { check, device } -> the maker's check of the keys
+   Later milestones (decks, Wants, comments, trades) are not agreed yet. */
 import { kvStore } from './store.js';
+import { fedCaps, onFedPost, fedCheck } from './fedfriends.js';
 
 const PEERS = [{
   host: 'mtgdeckhand.com', name: 'mtgdeckhand.com',
@@ -79,8 +81,9 @@ export function fromOwn(p){
 
 /* ---------- what a peer asks us ---------- */
 export async function onFederation(req, env, path, underLimit){
+  if(req.method === 'POST') return onFedPost(req, env, path, underLimit);   // 4.80
   if(req.method !== 'GET' && req.method !== 'HEAD') return out({ error: 'method' }, 405);
-  if(path === '/federation/v1/info') return out({ server: new URL(env.URL || req.url).host, version: 1, capabilities: CAPS });
+  if(path === '/federation/v1/info') return out({ server: new URL(env.URL || req.url).host, version: 1, capabilities: CAPS.concat(await fedCaps(env)) });
   const m = path.match(/^\/federation\/v1\/shares\/([^/]*)$/);
   if(!m) return out({ error: 'not_found' }, 404);
   if(!SHARE_RE.test(m[1])) return out({ error: 'share' }, 400);
@@ -139,6 +142,11 @@ export async function onFederationApi(req, env, json, underLimit){
   if(req.method !== 'POST') return json({ ok: false }, 405);
   const t = await req.text(); if(t.length > 3000) return json({ ok: false, error: 'link' }, 413);
   let b; try{ b = JSON.parse(t) || {}; }catch(e){ return json({ ok: false, error: 'json' }, 400); }
+  if(b.check){   // 4.80: only on the maker's own device
+    const rec = /^[a-z0-9]{6,40}$/i.test(String(b.device || '')) ? await kvStore(env.DB, 'share-gate').get('dev:' + b.device, { type: 'json' }) : null;
+    if(!rec || !rec.owner) return json({ ok: false, error: 'owner' }, 403);
+    return json({ ok: true, fed: await fedCheck(env) });
+  }
   if(!peerLink(b.link)) return json({ ok: false, error: 'link' }, 400);
   if(!(await underLimit(env.DB, 'fo|' + await sha(req.headers.get('cf-connecting-ip') || ''), 200)) || !(await underLimit(env.DB, 'fo|all', 5000))) return json({ ok: false, error: 'limit' }, 429);
   const r = await openPeerDeck(b.link);
