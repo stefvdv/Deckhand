@@ -1,16 +1,16 @@
 /* Deckhand share gate — Netlify Functions 2.0 (ESM).
 
-   "Share the app" needs Stef's yes EVERY time (2.62): one yes = one share.
+   "Share the app" needs the maker's yes EVERY time (2.62): one yes = one share.
    1. the app asks { action:'claim', device }: an allowed request is used up
       by this call -> { status:'ok' }; otherwise the current status:
       none | pending | no | used | owner
    2. to share it sends { action:'request', device, name, to }: a record is
-      kept (Netlify Blobs) and Stef gets an e-mail through the site's Netlify
+      kept (Netlify Blobs) and the maker gets an e-mail through the site's Netlify
       Form "share-request", with a link to allow and one to refuse. The
       secret in those links is made HERE, so the asker cannot allow it themselves.
    3. the link opens a small page with a button; only that button (a POST)
       changes anything, so a mail scanner that opens links allows nothing.
-   Stef's own devices are exempt: { action:'owner', device, key } with the
+   the maker's own devices are exempt: { action:'owner', device, key } with the
    key from the Netlify variable SHARE_OWNER_KEY marks the device as the maker's.
 
    2.69: Deckhand is by invitation. A yes now hands out a personal invite
@@ -155,7 +155,7 @@ export async function handlePage(method, t, a, deps, why){
     `<form method="POST"><input type="hidden" name="t" value="${esc(token)}"><input type="hidden" name="a" value="${act}"><label for="why">Reden (optioneel, de aanvrager ziet dit)</label><textarea id="why" name="why" maxlength="300"></textarea><button type="submit">${act === 'ok' ? 'Toestaan (één keer)' : 'Weigeren'}</button></form>`) };
 }
 
-/* Stef's e-mail: a submission to the site's Netlify Form "share-request"
+/* the maker's e-mail: a submission to the site's Netlify Form "share-request"
    (index.html holds the hidden form, so Netlify knows its fields). */
 async function notifyByForm(site, fields){
   try{

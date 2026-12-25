@@ -39,6 +39,12 @@
    theirs, so it only signs in to the account it was made for: it never opens
    or joins an account that Google or a mailed code made for that address.
 
+   4.81: Deckhand needs an account, and the number of accounts is what keeps
+   the site within the free plan: ACCT_MAX places (the maker changes it in the
+   maker panel), and no new ones once the database is nearly full. Signing in
+   to an account that exists always works, and so does making one on a device
+   that already used Deckhand before accounts were needed.
+
    Switched on by GOOGLE_CLIENT_ID (or CLIENT_ID below: it is public, not a
    secret) and, for mail, RESEND_API_KEY + ACCOUNT_MAIL_FROM (an address on a
    domain of our own; Resend mails nobody else without one). */
@@ -47,6 +53,7 @@ import { idOf } from '../netlify/functions/sync.mjs';
 import { pidOf, wipeSocial } from './profiles.js';
 import { fedForget } from './fedfriends.js';   // 4.80
 import { sendMail } from './mail.js';
+import { oldAppsOut } from './release.js';
 
 const CLIENT_ID = '85355038810-lde1019h4tvctrkrklksq4dh7ad8s8e1.apps.googleusercontent.com';   // <number>-<letters>.apps.googleusercontent.com
 const CALLBACK = '/api/account/google';
@@ -92,6 +99,23 @@ export async function whoIs(db, key){
   if(r.dead || !r.pid || Date.now() - r.seen > IDLE_MS) return { dead: true };
   if(Date.now() - r.seen > 7 * DAY) await db.prepare('UPDATE acct_key SET seen = ? WHERE h = ?').bind(Date.now(), h).run();
   return { pid: r.pid, acct: { id: r.id, pid: r.pid, space: r.space, sub: r.sub, shown: r.shown } };
+}
+/* 4.81: how many accounts there are, how many fit, and is there room for one more */
+const ACCT_MAX = 100, DB_FULL = 450e6, NEEDED_SINCE = '2026-12-26';   // the free database holds 500 MB
+export async function acctRoom(db){
+  await tables(db);
+  const m = await kvStore(db, 'maker').get('acctMax', { type: 'json' }), max = m && m.n > 0 ? m.n : ACCT_MAX;
+  const r = await db.prepare('SELECT COUNT(*) AS n FROM acct').all();
+  const n = Number(r.results && r.results[0] && r.results[0].n) || 0, bytes = Number(r.meta && r.meta.size_after) || 0;
+  return { n, max, full: n >= max || bytes > DB_FULL };
+}
+export const setAcctMax = (db, n)=>kvStore(db, 'maker').setJSON('acctMax', { n: Math.max(1, Math.min(5000, Math.round(+n) || ACCT_MAX)), t: Date.now() });
+/* a device that was here before accounts were needed (worker/maker.js counts them) always gets its place */
+async function placeFor(db, device){
+  if(!(await acctRoom(db)).full) return true;
+  const dev = String(device || '').replace(/[^a-z0-9]/gi, '').slice(0, 40);
+  const s = dev.length >= 6 ? await kvStore(db, 'seen').get(dev, { type: 'json' }) : null;
+  return !!(s && s.f && s.f < NEEDED_SINCE);
 }
 /* the synced document of a signed-in device, or null */
 export async function spaceOf(db, key){
@@ -260,6 +284,7 @@ async function login(req, env, body, json, underLimit){
   if(a && c.sub && a.sub && a.sub !== c.sub) return json({ ok: false, error: 'taken' }, 409);   // this address belongs to another Google account's Deckhand account
   if(!a){
     if(body.only){ await putTix(db, k, c, CODE_MS); return json({ ok: false, error: 'noaccount' }, 404); }
+    if(!(await placeFor(db, body.device))) return json({ ok: false, error: 'full' }, 409);   // 4.81
     if(!(await underLimit(db, 'ac|all', 500))) return json({ ok: false, error: 'limit' }, 429);
     const id = crypto.randomUUID();
     try{
@@ -288,7 +313,8 @@ async function login(req, env, body, json, underLimit){
 
 export async function onAccountApi(req, env, path, json, underLimit){
   if(path === CALLBACK) return onGoogle(req, env);
-  if(req.method === 'GET') return json({ ok: true, google: !!(env.DB && clientId(env)), mail: !!(env.DB && mailOn(env)), pw: !!env.DB });
+  if(req.method === 'GET') return json({ ok: true, google: !!(env.DB && clientId(env)), mail: !!(env.DB && mailOn(env)), pw: !!env.DB,
+    full: !!(env.DB && (await acctRoom(env.DB)).full), old: await oldAppsOut(env) });   // 4.81: a place left? players still on a version with invitations?
   if(req.method !== 'POST') return json({ ok: false }, 405);
   const db = env.DB; if(!db) return json({ ok: false, error: 'store' }, 503);
   const text = await req.text(); if(text.length > 5000) return json({ ok: false, error: 'size' }, 413);
@@ -329,6 +355,7 @@ export async function onAccountApi(req, env, path, json, underLimit){
     let tix;
     if(body.make){
       if(row || await db.prepare('SELECT 1 AS n FROM acct WHERE email = ?').bind(email).first()) return json({ ok: false, error: 'exists' }, 409);
+      if(!(await placeFor(db, body.device))) return json({ ok: false, error: 'full' }, 409);   // 4.81
       if(!(await underLimit(db, 'an|' + ip, 10))) return json({ ok: false, error: 'limit' }, 429);
       const salt = rand(16);
       tix = { pw: { login: email, salt, hash: await pwHash(salt, pass) }, shown: email, name: cleanName(body.name) };

@@ -7,6 +7,7 @@
    is the one that made it with its own secret key (only a hash is kept). */
 import { onWantsPage } from './wants.js';
 import { kvStore } from './store.js';
+import { oldAppsOut } from './release.js';
 
 const MAX = 400_000;                       // characters of one shared deck
 const ID_RE = /^[A-Za-z0-9]{8}$/;
@@ -162,7 +163,7 @@ function plainText(d){
   return out.join('\n');
 }
 
-export function deckPageHtml(d, id, site){
+export function deckPageHtml(d, id, site, ask){   // ask: players still come in by invitation (before 4.81)
   const nl = d.lang === 'nl';
   const T = (a, b)=>nl ? a : b;
   const L = (Array.isArray(d.leaders) ? d.leaders : []).filter(c=>c && c.n), st = d.stats || {}, g = d.games && typeof d.games === 'object' ? d.games : null;
@@ -250,9 +251,9 @@ footer{color:var(--sub);font-size:12px;text-align:center;margin-top:20px}footer 
 <button class="btn" data-copy="txt">${T('Kopieer lijst', 'Copy list')}</button>
 <button class="btn" id="dl">${T('Download .txt', 'Download .txt')}</button>
 </div>
-<div class="ask" id="ask"><span>${T('Nog geen Deckhand? Deckhand is op uitnodiging.', 'No Deckhand yet? Deckhand is by invitation.')}</span> <button class="btn" id="askBtn" style="padding:6px 12px;margin-left:6px">${d.by ? T('Vraag ' + esc(d.by) + ' om een uitnodiging', 'Ask ' + esc(d.by) + ' for an invite') : T('Vraag een uitnodiging', 'Ask for an invite')}</button>
+${ask ? `<div class="ask" id="ask"><span>${T('Nog geen Deckhand? Deckhand is op uitnodiging.', 'No Deckhand yet? Deckhand is by invitation.')}</span> <button class="btn" id="askBtn" style="padding:6px 12px;margin-left:6px">${d.by ? T('Vraag ' + esc(d.by) + ' om een uitnodiging', 'Ask ' + esc(d.by) + ' for an invite') : T('Vraag een uitnodiging', 'Ask for an invite')}</button>
 <form id="askF"><input id="askN" maxlength="60" placeholder="${T('Je naam', 'Your name')}" autocomplete="name"><input id="askM" maxlength="200" placeholder="${T('Bericht (optioneel)', 'Message (optional)')}"><button class="btn main" type="submit">${T('Versturen', 'Send')}</button></form>
-<div class="st" id="askS"></div></div>
+<div class="st" id="askS"></div></div>` : `<div class="ask"><span>${T('Nog geen Deckhand? Maak een gratis account.', 'No Deckhand yet? Make a free account.')}</span> <a class="btn" style="padding:6px 12px;margin-left:6px" href="${esc(site)}/">${T('Begin', 'Start')}</a></div>`}
 <div class="cols"><aside>${leaders}
 <section class="box"><h2>Stats</h2><div class="kpis">
 <span><b>${num(st.cards)}</b> ${T('kaarten', 'cards')}</span><span><b>${num(st.lands)}</b> lands</span><span><b>${typeof st.avg === 'number' ? st.avg.toFixed(2) : '–'}</b> ${T('gem. MV', 'avg MV')}</span>${num(st.price) ? `<span><b>${eur(num(st.price))}</b></span>` : ''}${num(st.bracket) ? `<span>Bracket <b>~${num(st.bracket)}</b></span>` : ''}<span><b>${num(st.gc)}</b> GC</span></div>
@@ -266,7 +267,7 @@ var T=${JSON.stringify(texts).replace(/</g, '\\u003c')};
 var tt=document.getElementById('toast');function toast(s){tt.textContent=s;tt.style.display='block';clearTimeout(window._t);window._t=setTimeout(function(){tt.style.display='none'},2200)}
 document.querySelectorAll('[data-copy]').forEach(function(b){b.addEventListener('click',function(){var s=T[b.dataset.copy];(navigator.clipboard?navigator.clipboard.writeText(s):Promise.reject()).then(function(){toast(${JSON.stringify(T('Gekopieerd — plak het in de import van je site.', 'Copied — paste it into your site’s import.'))})},function(){prompt('',s)})})});
 document.getElementById('dl').addEventListener('click',function(){var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([T.txt],{type:'text/plain'}));a.download=${JSON.stringify(String(d.name || 'deck').replace(/[^\w\- ]+/g, '').trim() || 'deck')}+'.txt';a.click()});
-(function(){var ID=${JSON.stringify(id)},K='dh_ask_'+ID,S=document.getElementById('askS'),F=document.getElementById('askF'),B=document.getElementById('askBtn'),who=${JSON.stringify(d.by || T('de deler', 'the sharer'))};
+${ask ? `(function(){var ID=${JSON.stringify(id)},K='dh_ask_'+ID,S=document.getElementById('askS'),F=document.getElementById('askF'),B=document.getElementById('askBtn'),who=${JSON.stringify(d.by || T('de deler', 'the sharer'))};
 var M=${JSON.stringify({ new: T('Je vraag ligt bij ', 'Your request is with '), fwd: T(' heeft je vraag doorgestuurd naar de maker van Deckhand. Kom later terug voor het antwoord.', ' passed your request on to the maker of Deckhand. Come back later for the answer.'), ok: T('Goedgekeurd! Je persoonlijke uitnodiging: ', 'Allowed! Your personal invite: '), open: T('Open Deckhand met je uitnodiging', 'Open Deckhand with your invite'), apk: T('Android-app downloaden', 'Download the Android app'), no: T('Je vraag is afgewezen.', 'Your request was turned down.'), why: T('Reden: ', 'Reason: '), err: T('Versturen lukte niet. Probeer het later nog eens.', 'Sending failed. Try again later.'), name: T('Vul je naam in.', 'Fill in your name.') }).replace(/</g, '\\u003c')};
 var site=${JSON.stringify(site)};function rid(){try{return localStorage.getItem(K)}catch(e){return null}}
 function e(t){var x=document.createElement('span');x.textContent=t;return x.innerHTML}
@@ -278,7 +279,7 @@ var r0=rid();if(r0)fetch('/api/deck/'+ID+'/ask?rid='+r0).then(function(x){return
 B.addEventListener('click',function(){F.classList.add('on');document.getElementById('askN').focus()});
 F.addEventListener('submit',function(ev){ev.preventDefault();var n=document.getElementById('askN').value.trim();if(n.length<2){toast(M.name);return}
 var r=rid();if(!r){var a=new Uint8Array(16);crypto.getRandomValues(a);r=Array.from(a).map(function(b){return(b<16?'0':'')+b.toString(16)}).join('');try{localStorage.setItem(K,r)}catch(e){}}
-fetch('/api/deck/'+ID+'/ask',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({rid:r,name:n,msg:document.getElementById('askM').value.trim()})}).then(function(x){return x.json()}).then(function(j){if(j&&j.ok)show(j);else toast(M.err)},function(){toast(M.err)})})})();
+fetch('/api/deck/'+ID+'/ask',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({rid:r,name:n,msg:document.getElementById('askM').value.trim()})}).then(function(x){return x.json()}).then(function(j){if(j&&j.ok)show(j);else toast(M.err)},function(){toast(M.err)})})})();` : ''}
 var pv=document.getElementById('pv');if(matchMedia('(hover:hover)').matches){document.querySelectorAll('li[data-img]').forEach(function(li){li.addEventListener('mouseenter',function(){pv.src=li.dataset.img;pv.style.display='block'});li.addEventListener('mouseleave',function(){pv.style.display='none'});li.addEventListener('mousemove',function(e){var x=e.clientX+24,y=Math.min(e.clientY-120,innerHeight-350);if(x+250>innerWidth)x=e.clientX-264;pv.style.left=x+'px';pv.style.top=Math.max(8,y)+'px'})})}
 </script></body></html>`;
 }
@@ -297,5 +298,5 @@ export async function onDeckPage(req, env, path, site){
   if(!ID_RE.test(id) || !env.DB) return notFound('Deze deck-link bestaat niet (meer). · This deck link does not exist (any more).');
   const rec = await kvStore(env.DB, 'deck').get(id, { type: 'json' });
   if(!rec || !rec.d) return notFound('Deze deck-link bestaat niet (meer). · This deck link does not exist (any more).');
-  return new Response(deckPageHtml(rec.d, id, site), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' } });
+  return new Response(deckPageHtml(rec.d, id, site, await oldAppsOut(env)), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' } });
 }

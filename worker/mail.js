@@ -1,4 +1,4 @@
-/* Mail to Stef from Cloudflare: through Resend (resend.com, free up to 3000
+/* Mail to the maker from Cloudflare: through Resend (resend.com, free up to 3000
    mails a month). Two Cloudflare secrets: RESEND_API_KEY and MAIL_TO (the
    address the mails go to -- never written in the code). Without them the
    mail is not sent and the caller hears so. */

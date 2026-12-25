@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* Deckhand release check -- run from the repo root:  node deckhand-check.js
-   Every release must pass this before Stef is asked "zal ik pushen?".
+   Every release must pass this before the maker is asked "zal ik pushen?".
    1. node --check on the app script in index.html and on sw.js
    2. APP_VERSION = sw.js VERSION = version.json, form major.minor
    3. the feedback address is never written whole in index.html
@@ -65,8 +65,8 @@ say(!!vj && vj.version === av, `version.json ${vj && vj.version} = ${av}`);
 say(/^[1-9]\d*\.\d+$/.test(av || ''), `versievorm major.minor (${av})`);
 
 /* ---------- 3. the feedback address ---------- */
-const mail = ['', ''].join('@');
-say(!html.includes(mail) && !sw.includes(mail), 'feedback-adres staat nergens heel');
+const mail = (html + sw).match(/[\w.+-]+@(?:gmail|googlemail|outlook|hotmail)\.\w+|['"]gmail\.com['"]/i);
+say(!mail, 'geen e-mailadres van de maker in de app');
 
 /* ---------- 4. changelog ---------- */
 try{

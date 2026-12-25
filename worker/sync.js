@@ -1,7 +1,10 @@
-/* Deckhand sync on Cloudflare: the same two calls as on Netlify
-   (netlify/functions/sync.mjs) and the same answers, but every piece is its
-   own row in D1. A call only touches the pieces that changed, so it stays
-   quick however big an account grows. */
+/* Deckhand sync on Cloudflare: one synced document per account, every piece
+   its own row in D1. A call only touches the pieces that changed, so it stays
+   quick however big an account grows.
+     { op:'probe', key }                        -> { rev }
+     { op:'sync', key, since, changes, after }  -> { rev, changes, more }
+   4.81: only a signed-in device syncs. A link code still works for as long as
+   players are held on a version from before that (codes = true). */
 import { idOf } from '../netlify/functions/sync.mjs';
 import { ensureTables } from './store.js';
 import { spaceOf } from './accounts.js';
@@ -11,12 +14,11 @@ const MAX_DOC = 60_000_000;
 const MAX_KEY = 160;
 const MAX_PIECE = 1_900_000;     // one D1 row holds up to 2 MB
 
-export async function syncHandle(body, db){
+export async function syncHandle(body, db, codes){
   if(!db) return { status: 503, json: { ok: false, error: 'store' } };
   await ensureTables(db);
-  // 4.75: a signed-in device sends its key, an older link its code
-  const byKey = !!(body && body.key);
-  const id = byKey ? await spaceOf(db, body.key) : idOf(body && body.code);
+  const byKey = !!(body && body.key) || !codes;
+  const id = byKey ? await spaceOf(db, body && body.key) : idOf(body && body.code);
   if(!id && byKey) return { status: 401, json: { ok: false, error: 'signin' } };
   if(!id) return { status: 400, json: { ok: false, error: 'code' } };
   const revOf = async ()=>{ const r = await db.prepare('SELECT rev FROM sync_doc WHERE id = ?').bind(id).first(); return r ? +r.rev || 0 : 0; };

@@ -26,19 +26,20 @@ export async function onStats(req, env, json){
   const rec = dev.length >= 6 ? await kvStore(env.DB, 'share-gate').get('dev:' + dev, { type: 'json' }) : null;
   if(!rec || !rec.owner) return json({ ok: false, error: 'owner' }, 403);
   const db = env.DB, now = Date.now();
+  if(body.max != null) await setAcctMax(db, body.max);   // 4.81: how many accounts fit
   await ensureTables(db);
   const one = async (sql, ...a)=>{ const r = await db.prepare(sql).bind(...a).first(); return r ? Number(r.n) || 0 : 0; };
   const users30 = await one('SELECT COUNT(*) AS n FROM kv WHERE ns = ? AND t > ?', 'seen', now - 30 * DAY);
   const users1 = await one('SELECT COUNT(*) AS n FROM kv WHERE ns = ? AND t > ?', 'seen', now - DAY);
   const usersAll = await one('SELECT COUNT(*) AS n FROM kv WHERE ns = ?', 'seen');
   const synced = await one('SELECT COUNT(*) AS n FROM sync_doc');
-  let accounts = 0; try{ accounts = await one('SELECT COUNT(*) AS n FROM acct'); }catch(e){}   // 4.75 (no table before the first account)
+  const room = await acctRoom(db);   // 4.81
   const shared = await one('SELECT COUNT(*) AS n FROM kv WHERE ns = ?', 'deck');
   const syncBytes = await one('SELECT COALESCE(SUM(LENGTH(v)), 0) AS n FROM sync_key');
   const kvBytes = await one('SELECT COALESCE(SUM(LENGTH(v)), 0) AS n FROM kv');
   let dbBytes = 0;
   try{ const r = await db.prepare('SELECT 1').run(); dbBytes = Number(r && r.meta && r.meta.size_after) || 0; }catch(e){}
-  return json({ ok: true, users30, users1, usersAll, synced, accounts, shared, syncBytes, dbBytes: dbBytes || (syncBytes + kvBytes) });
+  return json({ ok: true, users30, users1, usersAll, synced, accounts: room.n, acctMax: room.max, full: room.full, shared, syncBytes, dbBytes: dbBytes || (syncBytes + kvBytes) });
 }
 
 /* 4.13: the maker panel follows the maker's PROFILE, not one device. The
@@ -48,7 +49,7 @@ export async function onStats(req, env, json){
    cookie that gives the maker the newest version during a held rollout,
    and so does any profile call from such a device, so an older held app
    on a synced device catches up by itself. */
-import { whoIs } from './accounts.js';   // 4.75: the maker's account counts as the maker's profile
+import { whoIs, acctRoom, setAcctMax } from './accounts.js';   // 4.75: the maker's account counts as the maker's profile
 const MAKER_COOKIE = 'dh_canary=1; Path=/; Max-Age=31536000; Secure; SameSite=Lax';
 const withCookie = (res)=>{ const r = new Response(res.body, res); r.headers.append('set-cookie', MAKER_COOKIE); return r; };
 const okProf = (v)=>/^[0-9a-f]{32}$/.test(String(v || ''));

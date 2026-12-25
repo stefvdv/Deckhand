@@ -36,6 +36,15 @@ async function relState(env, fresh){
   _stAt = Date.now();
   return _st;
 }
+/* 4.81: an account is needed, and link codes and invitations are gone. As long
+   as the maker holds the players on an older version, that version still gets
+   its answers here; the moment 4.81 is released to them, this turns false. */
+export async function oldAppsOut(env){
+  const st = await relState(env);
+  if(!st || !st.hold || !st.stable) return false;
+  const [a, b] = String(st.stable.v || '0.0').split('.').map(Number);
+  return !(a > 4 || (a === 4 && b >= 81));
+}
 const isCanary = (req)=>new RegExp('(?:^|;\\s*)' + COOKIE + '=1').test(req.headers.get('cookie') || '');
 
 /* index.html / sw.js / version.json: the held version for everyone but the maker */

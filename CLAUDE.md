@@ -1,25 +1,25 @@
 # Deckhand — werkafspraken voor Claude
 
-Deckhand is Stefs MTG-deckbuilder. Het is een PWA die vooral bestaat uit `index.html` (alle app-code in één bestand) en `sw.js` (de service worker), met daarnaast `version.json`, de servercode in `worker/` (Cloudflare Worker; die gebruikt ook `netlify/functions/judge.mjs` voor de AI-judge) en de Android-app in `deckhand-android.zip`.
+Deckhand is een MTG-deckbuilder. Het is een PWA die vooral bestaat uit `index.html` (alle app-code in één bestand) en `sw.js` (de service worker), met daarnaast `version.json`, de servercode in `worker/` (Cloudflare Worker; die gebruikt ook `netlify/functions/judge.mjs` voor de AI-judge) en de Android-app in `deckhand-android.zip`.
 
 - **Live zetten:** elke push naar `main` gaat via Cloudflare meteen live (deckhand.stefvandervelden.workers.dev). Het oude Netlify-adres stuurt door naar dit adres.
-- **Testen:** Stef test alleen op Android (Fairphone) en soms op een pc. Zijn screenshots en video's zijn de waarheid.
-- **Taal:** schrijf aan Stef in kort, gewoon Nederlands, zonder vakjargon. Stef is geen programmeur.
+- **Testen:** de maker test alleen op Android (Fairphone) en soms op een pc. Zijn screenshots en video's zijn de waarheid.
+- **Taal:** schrijf aan de maker in kort, gewoon Nederlands, zonder vakjargon. De maker is geen programmeur.
 
 ---
 
 ## 1. PUSHEN — de belangrijkste regel
 
-**Wat Stef vraagt, bouw je en push je meteen naar `main`. Je vraagt niet eerst om goedkeuring.**
+**Wat de maker vraagt, bouw je en push je meteen naar `main`. Je vraagt niet eerst om goedkeuring.**
 
 Zo gaat elke update:
 
-1. Stef vraagt iets: een bug, een wens of een screenshot.
+1. De maker vraagt iets: een bug, een wens of een screenshot.
 2. Je bouwt het. Daarbij hoort ook de versieverhoging (zie §3) en `node deckhand-check.js`, met als uitslag **"Alles GOED"**. Bij een "FOUT" push je niet: eerst repareren.
 3. Pushen:
-   - `git fetch`, en controleer dat `origin/main` niet veranderd is sinds je begon. Is hij wel veranderd, stop dan en vertel het Stef. Overschrijf nooit zijn werk.
+   - `git fetch`, en controleer dat `origin/main` niet veranderd is sinds je begon. Is hij wel veranderd, stop dan en vertel het de maker. Overschrijf nooit zijn werk.
    - Daarna één commit met de bestanden (normaal: `index.html`, `sw.js`, `version.json`) en een gewone `git push` naar `main`. Commitbericht bijvoorbeeld `Deckhand 1.74 — <korte samenvatting>`.
-4. Je bericht aan Stef zegt kort dat het gepusht is, met de commit-link, en bevat:
+4. Je bericht aan de maker zegt kort dat het gepusht is, met de commit-link, en bevat:
    - wat er veranderd is, in gewone taal;
    - de bottom-up check (§5);
    - de changelog-bullets in EN en NL.
@@ -29,9 +29,9 @@ Zo gaat elke update:
 Dit doe je nooit:
 - force-pushen of de geschiedenis herschrijven;
 - branches of bestanden verwijderen;
-- andere bestanden aanraken dan de drie hierboven zonder Stefs akkoord (ook `CLAUDE.md`, `deckhand-check.js` en `netlify/`). Uitzondering: `worker/` (de servercode) en `deckhand-android.zip` (de Android-app) mag je aanpassen als een wens daarom vraagt. Noem het dan in je bericht aan Stef;
-- iets doen zonder dat Stef erom vraagt;
-- geplande taken maken zonder dat Stef erom vraagt.
+- andere bestanden aanraken dan de drie hierboven zonder de maker z’n akkoord (ook `CLAUDE.md`, `deckhand-check.js` en `netlify/`). Uitzondering: `worker/` (de servercode) en `deckhand-android.zip` (de Android-app) mag je aanpassen als een wens daarom vraagt. Noem het dan in je bericht aan de maker;
+- iets doen zonder dat de maker erom vraagt;
+- geplande taken maken zonder dat de maker erom vraagt.
 
 Eén release per antwoord: één versieverhoging, ook als er meerdere fixes in zitten.
 
@@ -58,21 +58,21 @@ Eén release per antwoord: één versieverhoging, ook als er meerdere fixes in z
 - **Changelog, cumulatief:**
   1. Zet de vorige `CHANGELOG_NOTES` als nieuw item **bovenaan** `CHANGELOG_HISTORY`: `{ v: '<vorige>', d: '<datum>', en: [...], nl: [...] }`.
   2. Schrijf de nieuwe `CHANGELOG_NOTES` in EN en NL.
-  3. Elke bullet heeft **maximaal 40 tekens** en noemt alleen wat de speler merkt. Geen uitleg en geen techniek; de uitleg hoort in je bericht aan Stef.
+  3. Elke bullet heeft **maximaal 40 tekens** en noemt alleen wat de speler merkt. Geen uitleg en geen techniek; de uitleg hoort in je bericht aan de maker.
 - **`version.json`** bevat dezelfde notities als `CHANGELOG_NOTES`:
   `{ "version": "X.Y", "date": "JJJJ-MM-DD", "notes": { "en": [...], "nl": [...] } }`.
-  Het bestand wordt meegecommit. Stuur Stef nooit een .json-bestand om te downloaden; zijn telefoon blijft daarop hangen.
+  Het bestand wordt meegecommit. Stuur de maker nooit een .json-bestand om te downloaden; zijn telefoon blijft daarop hangen.
 - **Rondleiding (`tourSteps()`) en Over Deckhand (`aboutHtml()`):** alleen aanpassen bij een echt nieuwe, grote feature, altijd in EN én NL. Haal wel een zin weg die niet meer klopt.
 
 ---
 
 ## 4. Vaste regels van de app
 
-- **Feedback-adres.** Stefs e-mailadres mag **nooit heel** in index.html of sw.js staan. Het wordt in `fbMailto` in stukjes opgebouwd met `[...].join('@')`. De check controleert dit.
+- **Naam en e-mailadres van de maker** staan nergens in de repository: niet in de code, niet in teksten en niet in commits. Feedback gaat via de server (`MAIL_TO` is een geheim bij Cloudflare). De check controleert dit voor de app.
 - **Opslag.** Het voorvoegsel `admiral_app:` is onaantastbaar. Bestaande sleutels hernoem je nooit.
 - **Scryfall.** De wachtrij is strikt serieel (`sfFetch`, ongeveer 80 ms tussen verzoeken, een hoge en een lage prioriteit). Voer nooit twee lanen tegelijk in. Alle POSTs naar `/cards/collection` gaan via `postWithTimeout` (6 s).
 - **Eén app, veel formats.** Elk deck heeft een format; legaliteit gaat per kaart via Scryfall. Alleen Admiral heeft een eigen banlijst en regels (format.txt).
-- **Similar = Budget.** Budget Alternatives is Similar cards met een prijsgrens. Een wijziging aan Similar geldt ook voor Budget (`SIM_POINTS`), tenzij Stef iets anders zegt.
+- **Similar = Budget.** Budget Alternatives is Similar cards met een prijsgrens. Een wijziging aan Similar geldt ook voor Budget (`SIM_POINTS`), tenzij de maker iets anders zegt.
 - **Kleurenwet.**
   - Per kleurencombinatie zijn er zeven kleuren: main, main licht, main donker, sub, sub licht, sub donker en goud (vlak).
   - Gebruik geen nieuwe kleuren. Geen donker op donker en geen licht op licht.
@@ -90,7 +90,7 @@ De hele app is onderaan verankerd:
 - filterpanelen zijn drop-up sheets;
 - de volgorde van secties is omgedraaid.
 
-Controleer alle vier, en **schrijf de controle in je bericht aan Stef**:
+Controleer alle vier, en **schrijf de controle in je bericht aan de maker**:
 
 1. **Markup-volgorde.** In een `column-reverse`-container staat wat als eerste in de DOM staat aan de VOET. De belangrijkste inhoud schrijf je dus als eerste.
 2. **JS-invoeging.** `appendChild` op een omgedraaide container komt visueel BOVENAAN terecht. Om aan de voet te komen gebruik je `insertBefore(el, parent.firstChild)`. Controleer altijd eerst de flex-richting.
@@ -108,7 +108,7 @@ node deckhand-check.js
 Dit script controleert:
 - `node --check` op het app-script in index.html en op sw.js;
 - de versies in lockstep, plus de vorm `major.minor`;
-- dat het feedback-adres nergens heel staat;
+- dat er geen e-mailadres van de maker in de app staat;
 - de changelog: max 40 tekens per bullet, EN en NL, version.json gelijk aan `CHANGELOG_NOTES`, de historie bijgewerkt;
 - de browsertests (Playwright, telefoonformaat, offline), elk met de uitslag n/n.
 
@@ -118,20 +118,20 @@ Kunnen de browsertests niet draaien omdat Playwright of Chromium ontbreekt? Prob
 ```
 npm i --no-save playwright && npx playwright install chromium
 ```
-Lukt dat ook niet, zeg het Stef dan eerlijk en vraag of hij toch wil pushen.
+Lukt dat ook niet, zeg het de maker dan eerlijk en vraag of hij toch wil pushen.
 
 ---
 
 ## 7. Vaste afspraken uit eerdere gesprekken
 
-- **Consistent blijven.** Vraagt Stef een verandering (bijv. aantal kaartkolommen, een live-lijst met prijs, pijltjes in een lijst), kijk dan zelf of dezelfde verandering op vergelijkbare plekken hoort. Doe het waar het duidelijk hetzelfde is, en stel de twijfelgevallen voor in je bericht. Stef wil dit niet zelf hoeven vragen.
+- **Consistent blijven.** Vraagt de maker een verandering (bijv. aantal kaartkolommen, een live-lijst met prijs, pijltjes in een lijst), kijk dan zelf of dezelfde verandering op vergelijkbare plekken hoort. Doe het waar het duidelijk hetzelfde is, en stel de twijfelgevallen voor in je bericht. De maker wil dit niet zelf hoeven vragen.
 - **Servercode en Android-app** (`worker/`, `deckhand-android.zip`): mogen aangepast worden, zie §1. Bij een nieuwe Android-app geldt de APK-volgorde uit §4.
-- **Scanner, bindervel (3x3):** draait op de basis van versie 4.28, de laatste die bij Stef werkte. Bouw voorzichtig verder vanaf daar. Gedraaide kaarten (split, fuse) worden met de hand toegevoegd; de app leest geen gedraaide beelden meer (vanaf Android-app 2.5).
+- **Scanner, bindervel (3x3):** draait op de basis van versie 4.28, de laatste die bij de maker werkte. Bouw voorzichtig verder vanaf daar. Gedraaide kaarten (split, fuse) worden met de hand toegevoegd; de app leest geen gedraaide beelden meer (vanaf Android-app 2.5).
 - **AI-judge:** Gemini en Groq zijn weg; alleen Claude.
 - **Pc-versie:** overal 6 kaarten per rij (op een smaller scherm minder, nooit kleinere kaarten). Tabbladen (Similar, Recommendations, Add a card enz.) openen van rechts. Rechtsklik op een lege plek = terug; rechtsklik sluit eerst wat open staat. Dubbelklik of de muis ingedrukt houden = lang indrukken.
 - **Live-lijsten** (elke lijst die meezoekt terwijl je typt): de prijs rechts naast elke naam; bij 2 of minder treffers de kaart zelf, met prijs; op de pc pijltjes, Enter en Escape.
 - **Uitleg in de app:** liever een i-knopje dan lange teksten. Houd teksten kort.
-- **Makerspaneel:** alles wat verborgen is of alleen voor Stef bedoeld, komt in het makerspaneel. Het paneel hoort bij Stefs profiel (ook op zijn gesynchroniseerde pc).
+- **Makerspaneel:** alles wat verborgen is of alleen voor de maker bedoeld, komt in het makerspaneel. Het paneel hoort bij de maker z’n profiel (ook op zijn gesynchroniseerde pc).
 - **Opslag:** de meeste gegevens in de grote opslag (IndexedDB); in de kleine opslag (localStorage) alleen wat echt nodig is.
 - **Scryfall zo weinig mogelijk:** eerst de kaartendatabase op het toestel. Wat niet verandert (tegelplaatjes, legaliteit van oude sets) één keer ophalen of hooguit één keer per week, en onthouden.
 - **Admiral:** een kaart is legaal als er ooit een printing in Standard of de voorganger (Type 2) zat, ook als de gebruikte printing een latere herdruk is. In Admiral bestaan geen Game Changers: toon daar nergens dat teken.

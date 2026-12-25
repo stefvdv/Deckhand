@@ -25,7 +25,7 @@ import { privacyPage } from './privacy.js';
 import { onFederation, onFederationApi } from './federation.js';   // 4.78: deck links between Deckhand servers
 import { fedKick } from './fedfriends.js';   // 4.80: friends on the other server
 import { onPublicApi } from './public.js';   // 4.78: decks set to Public
-import { onRelease, releaseServe } from './release.js';   // 4.0: calmer rollout   // 3.38: profiles shared between friends   // 3.38: the maker sets the bracket limits live   // 3.28: the maker edits Admiral's format live
+import { onRelease, releaseServe, oldAppsOut } from './release.js';   // 4.0: calmer rollout   // 3.38: profiles shared between friends   // 3.38: the maker sets the bracket limits live   // 3.28: the maker edits Admiral's format live
 import { onErr, onErrs } from './errors.js';   // 3.40: errors on players' devices reach the maker
 import { onSeen, onStats, onMaker, makerCookieFor } from './maker.js';      // 2.87: user count for the maker   // 2.83: short deck links
 
@@ -146,13 +146,15 @@ export default {
           return new Response(r.html, { status: r.status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
         }
         let body; try{ body = await req.json(); }catch(e){ return json({ ok: false, error: 'json' }, 400); }
+        // 4.81: no more invitations; only the maker's own device still reports here
+        if(!(body && (body.action === 'owner' || body.action === 'peek')) && !(await oldAppsOut(env))) return json({ ok: false, error: 'gone' }, 410);
         const r = await shareJson(body, deps);
         return json(r.json, r.status);
       }
       if(path === '/.netlify/functions/sync'){
         if(req.method !== 'POST') return json({ ok: false }, 405);
         let body; try{ body = await req.json(); }catch(e){ return json({ ok: false, error: 'json' }, 400); }
-        const r = await syncHandle(body, env.DB);
+        const r = await syncHandle(body, env.DB, !(body && body.key) && await oldAppsOut(env));
         return json(r.json, r.status);
       }
       if(path === '/.netlify/functions/news'){
