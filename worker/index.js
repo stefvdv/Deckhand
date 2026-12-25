@@ -21,6 +21,7 @@ import { onProfileApi } from './profiles.js';
 import { onBackupApi } from './backup.js';   // 4.67: only wipes what 4.66 sent (backups stay on the phone now)
 import { onAccountApi } from './accounts.js';   // 4.75: sign in with Google
 import { onWantsApi } from './wants.js';   // 4.8: a shared Wants list
+import { onInviteApi } from './invite.js';   // 4.87
 import { privacyPage } from './privacy.js';
 import { onFederation, onFederationApi } from './federation.js';   // 4.78: deck links between Deckhand servers
 import { fedKick } from './fedfriends.js';   // 4.80: friends on the other server
@@ -182,6 +183,7 @@ export default {
       if(path.startsWith('/federation/')) return onFederation(req, env, path, underLimit);
       if(path === '/api/federation') return onFederationApi(req, env, json, underLimit);
       if(path === '/api/public' || path.startsWith('/api/public/')) return onPublicApi(req, env, path, json, underLimit);
+      if(path.startsWith('/api/invite/')) return onInviteApi(req, env, path, json, underLimit, await sha(req.headers.get('cf-connecting-ip') || ''));
       if(path === '/api/wants') return onWantsApi(req, env, json, underLimit);
       if(path === '/api/backup') return onBackupApi(req, env, json);
       if(path === '/api/deck' || path.startsWith('/api/deck/')) return onDeckApi(req, env, path, json, underLimit);
@@ -207,7 +209,7 @@ export default {
       if(DATA_FILES.has(name) && (req.method === 'GET' || req.method === 'HEAD')) return onData(name, req);
       { const held = await releaseServe(req, env, ctx); if(held) return held; }
     }catch(e){
-      console.log('error', path.replace(/(shares|d|deck|public)\/[^/]+/, '$1/…'), String(e && e.stack || e));
+      console.log('error', path.replace(/(shares|d|deck|public|invite)\/[^/]+/, '$1/…'), String(e && e.stack || e));
       return json({ ok: false, error: 'server' }, 500);
     }
     return env.ASSETS.fetch(req);

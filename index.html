@@ -11791,10 +11791,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.86';
+const APP_VERSION = '4.87';
 const CHANGELOG_NOTES = {
-  en: ['Friends see your deck’s games and charts', 'Shared link: game results go along', 'Collection: card count at top is gone'],
-  nl: ['Vrienden zien potjes en analyse van deck', 'Gedeelde link: speelresultaten gaan mee', 'Collectie: aantal kaarten bovenin weg']
+  en: ['Invite link: says who invites you', 'Invite is kept until you are signed in'],
+  nl: ['Uitnodigingslink: toont wie je uitnodigt', 'Uitnodiging blijft staan tot je inlogt']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -11803,6 +11803,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-25';
 const CHANGELOG_HISTORY = [
+  { v: '4.86', d: '2026-12-25', en: ['Friends see your deck’s games and charts', 'Shared link: game results go along', 'Collection: card count at top is gone'], nl: ['Vrienden zien potjes en analyse van deck', 'Gedeelde link: speelresultaten gaan mee', 'Collectie: aantal kaarten bovenin weg'] },
   { v: '4.85', d: '2026-12-25', en: ['Friends: one toolbar, just like a deck', 'Decks: the friends tile is gone'], nl: ['Vrienden: één balk, zoals bij een deck', 'Decks: de vriendentegel is weg'] },
   { v: '4.84', d: '2026-12-25', en: ['Friends menu: open your own profile', 'Settings buttons are now a cog'], nl: ['Vriendenmenu: open je eigen profiel', 'Instellingen: nu met een tandwiel'] },
   { v: '4.83', d: '2026-12-25', en: ['Maker panel: link test shows its result'], nl: ['Makerspaneel: koppeltest toont uitslag'] },
@@ -23569,19 +23570,34 @@ async function profInvite(){
   if(!_profPollT) profStartPolling();
   try{ await profPublish(); }catch(e){}
   const url = deckShareBase() + '/d/P' + j.code, nice = j.code.slice(0, 4) + '-' + j.code.slice(4);
-  const text = nl ? `${name || 'Iemand'} deelt decks met je in Deckhand. Open de link, of vul in Deckhand bij Decks → Vrienden de code ${nice} in. Daarna zien jullie wat jullie met vrienden delen.`
-                  : `${name || 'Someone'} shares decks with you in Deckhand. Open the link, or enter the code ${nice} in Deckhand under Decks → Friends. Then you see what you each share with friends.`;
+  const text = nl ? `Word vrienden met ${name || 'mij'} in Deckhand. Code: ${nice}` : `Become friends with ${name || 'me'} in Deckhand. Code: ${nice}`;   // 4.87: the page behind the link says the rest
   if(appShareText(text + '\n' + url, 'Deckhand')) return;
   if(navigator.share){ try{ await navigator.share({ title: 'Deckhand', text, url }); return; }catch(e){ if(e && e.name === 'AbortError') return; } }
   try{ await navigator.clipboard.writeText(text + '\n' + url); toast(nl ? 'Uitnodiging gekopieerd.' : 'Invite copied.'); }catch(e){ toast(nl ? 'Code: ' + nice : 'Code: ' + nice, 8000); }
 }
+/* 4.87: an invite waits here until it is accepted -- through the guide, the
+   account window, and a restart. Who it is from: /api/invite. */
+const PROF_INV_LS = 'friendInvite';
+function profInvSet(c){ try{ if(c) localStorage.setItem(LS_PREFIX + PROF_INV_LS, JSON.stringify({ c, t: Date.now() })); else localStorage.removeItem(LS_PREFIX + PROF_INV_LS); }catch(e){} }
+function profInvGet(){ try{ const o = JSON.parse(localStorage.getItem(LS_PREFIX + PROF_INV_LS) || 'null'); return o && /^[A-Z0-9]{8}$/.test(o.c || '') && Date.now() - o.t < 14 * 86400000 ? o.c : ''; }catch(e){ return ''; } }
+async function inviteWho(id){
+  try{
+    const ctl = new AbortController(), tm = setTimeout(()=>ctl.abort(), 4000);
+    const j = await fetch(deckShareBase() + '/api/invite/' + id, { signal: ctl.signal }).then(x=>x.json()).finally(()=>clearTimeout(tm));
+    if(!j || !j.ok || !j.name) return '';
+    return id[0] === 'G' ? (appLang() === 'nl' ? `Speel mee in \u201c${j.name}\u201d` : `Join \u201c${j.name}\u201d`) : appLang() === 'nl' ? `${j.name} nodigt je uit` : `${j.name} invites you`;
+  }catch(e){ return ''; }
+}
+let _profInvT = null;
+function friendInviteWait(){ const c = profInvGet(); if(!c) return; clearInterval(_profInvT); _profInvT = whenCalm(()=>{ _profInvT = null; profAccept(c); }); }
 async function profAccept(code){
   const nl = appLang() === 'nl';
   code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^P(?=[A-Z0-9]{8}$)/, '');
   if(code.length !== 8){ toast(nl ? 'Die code klopt niet.' : 'That code is not right.'); return false; }
-  if(!(await acctGate('?ds=P' + code))) return false;   // 4.75: the invite comes back after signing in
+  if(!profKey(false)){ profInvSet(code); if(!(await acctGate('?ds=P' + code, await inviteWho('P' + code)))) return false; }   // 4.75: the invite comes back after signing in (4.87: also when you close that window first)
   const name = await profEnsureName();
   const j = await profCall({ action: 'accept', code, name });
+  if(!j) profInvSet(code); else if(j.error !== 'limit') profInvSet('');
   if(!j || !j.ok){
     toast(!j ? (nl ? 'Geen verbinding — probeer het zo opnieuw.' : 'No connection — try again in a moment.')
       : j.error === 'self' ? (nl ? 'Dat is je eigen uitnodiging.' : 'That is your own invite.')
@@ -23664,9 +23680,9 @@ function profCheckLink(){
       return;
     }
     if(/^W[A-Z0-9]{8}$/.test(ds)){ history.replaceState(history.state, '', location.pathname); setTimeout(()=>openWantsOffer(ds), 900); return; }   // 4.8: a shared Wants list
-    if(!/^P[A-Z0-9]{8}$/.test(ds)) return;
+    if(!/^P[A-Z0-9]{8}$/.test(ds)){ if(profKey(false)) friendInviteWait(); return; }   // 4.87: one that still waited for the account
     history.replaceState(history.state, '', location.pathname);
-    setTimeout(()=>profAccept(ds), 600);
+    profInvSet(ds.slice(1)); friendInviteWait();
   }catch(e){}
 }
 /* 3.42: "Shared with me" is a page in My Decks, not a sheet. It looks like
@@ -24508,8 +24524,7 @@ async function groupInviteShare(g, renew){
   const j = await profCall({ action: 'ginvite', gid: g.gid, renew: !!renew }, false);
   if(!j || !j.ok || !j.code){ toast(nl ? 'Uitnodigen lukte niet \u2014 ben je online?' : 'Inviting failed \u2014 are you online?'); return; }
   const url = deckShareBase() + '/d/G' + j.code, nice = 'G-' + j.code.slice(0, 4) + '-' + j.code.slice(4);
-  const text = nl ? `${name || 'Iemand'} nodigt je uit voor de speelgroep \u201c${g.name}\u201d in Deckhand. Open de link; daarna zien jullie elkaars gedeelde decks. Of vul in Deckhand bij Decks \u2192 Vrienden de code ${nice} in.`
-                  : `${name || 'Someone'} invites you to the playgroup \u201c${g.name}\u201d in Deckhand. Open the link; then you all see each other's shared decks. Or enter the code ${nice} in Deckhand under Decks \u2192 Friends.`;
+  const text = nl ? `Speel mee in \u201c${g.name}\u201d op Deckhand. Code: ${nice}` : `Join \u201c${g.name}\u201d on Deckhand. Code: ${nice}`;
   if(appShareText(text + '\n' + url, 'Deckhand')) return;
   if(navigator.share){ try{ await navigator.share({ title: 'Deckhand', text, url }); return; }catch(e){ if(e && e.name === 'AbortError') return; } }
   try{ await navigator.clipboard.writeText(text + '\n' + url); toast(nl ? 'Uitnodiging gekopieerd.' : 'Invite copied.'); }catch(e){ toast('Code: ' + nice, 8000); }
@@ -24520,21 +24535,24 @@ function groupInviteWait(){
   let code = ''; try{ code = localStorage.getItem(LS_PREFIX + GROUP_INV_LS) || ''; }catch(e){}
   if(!/^[A-Z0-9]{8}$/.test(code)) return;
   clearInterval(_groupInvT);
+  _groupInvT = whenCalm(()=>{ _groupInvT = null; groupInviteShow(code); });
+}
+function whenCalm(go){
   let calm = 0;
-  _groupInvT = setInterval(()=>{
+  const t = setInterval(()=>{
     let welcomed = null; try{ welcomed = localStorage.getItem(LS_PREFIX + 'welcomed'); }catch(e){}
     const busy = !welcomed || state._tourI != null || window._lcPractice || state.lifeOpen
-      || ['tourScrim', 'lcTour', 'inAppPrompt', 'inAppConfirm', 'showcaseOverlay'].some(id=>document.getElementById(id));
+      || ['tourScrim', 'lcTour', 'inAppPrompt', 'inAppConfirm', 'showcaseOverlay', 'changelogScrim', 'accessGate', 'acctSheet'].some(id=>document.getElementById(id));
     calm = busy ? 0 : calm + 1;
     if(calm < 2) return;
-    clearInterval(_groupInvT); _groupInvT = null;
-    groupInviteShow(code);
-  }, 900);
+    clearInterval(t); go();
+  }, 700);
+  return t;
 }
 async function groupInviteShow(code){
   const nl = appLang() === 'nl', T = (a, b)=>nl ? a : b;
   const forget = ()=>{ try{ localStorage.removeItem(LS_PREFIX + GROUP_INV_LS); }catch(e){} };
-  if(!(await acctGate('?dg=G' + code))) return;   // 4.75
+  if(!profKey(false) && !(await acctGate('?dg=G' + code, await inviteWho('G' + code)))) return;   // 4.75
   const peek = await profCall({ action: 'gpeek', code });
   if(!peek){ toast(T('Geen verbinding \u2014 de uitnodiging komt straks terug.', 'No connection \u2014 the invite comes back later.')); return; }
   if(!peek.ok){ forget(); toast(T('Deze uitnodiging bestaat niet (meer).', 'This invite does not exist (any more).'), 4500); return; }
@@ -47431,11 +47449,11 @@ function acctLost(){
 }
 /* Before something that needs to know who you are. True: go on. False: the
    account sheet opened; `then` is the link to come back to after signing in. */
-async function acctGate(then){
+async function acctGate(then, inv){   // inv: who invites you
   if(profKey(false)) return true;
   const a = acctGet();
   if(!a && !(await acctReadyCheck())) return true;   // no accounts on the server (yet): the profile key, as before
-  openAccountSheet({ why: 1, then: then || '' });
+  openAccountSheet({ why: 1, then: then || '', inv });
   return false;
 }
 function acctHex(n){ const b = new Uint8Array(n); crypto.getRandomValues(b); return Array.from(b).map(x=>x.toString(16).padStart(2, '0')).join(''); }
@@ -47528,7 +47546,7 @@ async function acctFinish(code){
       return location.pathname + (p.then || '');   // the caller loads this, once its sheet is closed
     }
     profStartPolling(); profPublishSoon(2000); setTimeout(makerProfileCheck, 1500);
-    profRefreshFriends(); profRefreshGroups();
+    profRefreshFriends(); profRefreshGroups(); friendInviteWait(); groupInviteWait();   // 4.87
     toast(T(`Ingelogd${proMyName() ? ' als ' + proMyName() : ''}.`, `Signed in${proMyName() ? ' as ' + proMyName() : ''}.`), 3500);
     return true;
   }finally{ _acctBusy = false; }
@@ -47607,7 +47625,7 @@ function openAccountSheet(o){
       : o.need ? acctWhy()
       : profKey(false) || syncState() ? T('Je vrienden, decks en collectie gaan mee naar je account.', 'Your friends, decks and collection move along to your account.')
       : acctWhy()}</div>
-    <div class="br-title"><b>${o.link ? T('Google koppelen', 'Link Google') : a ? T('Log opnieuw in', 'Sign in again') : o.need === 'deck' ? T('Bewaar je deck met een account', 'Keep your deck with an account') : o.need ? T('Bewaar je collectie met een account', 'Keep your collection with an account') : 'Account'}</b>${o.why ? `<span>${T('Voor delen met vrienden heb je een account nodig.', 'Sharing with friends needs an account.')}</span>` : ''}</div>`;
+    <div class="br-title"><b>${o.link ? T('Google koppelen', 'Link Google') : a ? T('Log opnieuw in', 'Sign in again') : o.need === 'deck' ? T('Bewaar je deck met een account', 'Keep your deck with an account') : o.need ? T('Bewaar je collectie met een account', 'Keep your collection with an account') : o.inv ? escapeHtml(o.inv) : 'Account'}</b>${o.why ? `<span>${o.inv ? T('Met een account gaat het vanzelf verder.', 'With an account it goes on by itself.') : T('Voor delen met vrienden heb je een account nodig.', 'Sharing with friends needs an account.')}</span>` : ''}</div>`;
   el.innerHTML = `<div class="deckpick br-sheet bk-sheet">${body}</div>`;
   const chans = []; let timer = null;
   const stop = ()=>{ clearInterval(timer); chans.forEach(c=>{ try{ c.close(); }catch(e){} }); };
@@ -56753,6 +56771,8 @@ function accessGate(){
   if(_acctSite) full(); else acctReadyCheck(true).then(full);
   // where the link that brought you here leads, once you are in
   const m = /^\?(?:ds|dg)=[A-Za-z0-9]{8,9}$/.exec(location.search);
+  const iv = m && /=([PG][A-Z0-9]{8})$/.exec(m[0]);
+  if(iv) inviteWho(iv[1]).then(w=>{ if(!w) return; const b = el.querySelector('.move-txt b'); if(b) b.textContent = w; });   // 4.87
   el.querySelector('#gateGo').addEventListener('click', async (e)=>{
     const b = e.currentTarget; b.disabled = true; const on = await acctReadyCheck(); b.disabled = false;
     if(!on){ toast(acctErr(null)); return; }
