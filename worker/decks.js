@@ -46,14 +46,15 @@ export async function onDeckApi(req, env, path, json, underLimit){
   const old = id ? await st.get(id, { type: 'json' }) : null;
   if(old && old.o !== owner) id = '';                       // not this device's link: a new one
   if(body.revoke){
-    if(id && old){ await st.delete(id); }
+    // 4.78: the content goes, the fact that it was withdrawn stays (another server then hears 410, not 404)
+    if(id && old){ await st.setJSON(id, { o: owner, gone: Date.now() }); }
     return json({ ok: true });
   }
   const deck = body.deck;
   if(!deck || typeof deck !== 'object' || !deck.name) return json({ ok: false, error: 'deck' }, 400);
   const ip = req.headers.get('cf-connecting-ip') || '';
   if(!(await underLimit(db, 'dk|' + await sha(ip), 120)) || !(await underLimit(db, 'dk|all', 5000))) return json({ ok: false, error: 'limit' }, 429);
-  if(!id || !old){ for(let i = 0; i < 5; i++){ id = newId(); if(!(await st.get(id))) break; } }
+  if(!id || !old || old.gone){ for(let i = 0; i < 5; i++){ id = newId(); if(!(await st.get(id))) break; } }
   deck.t = Date.now();
   await st.setJSON(id, { o: owner, d: deck });
   return json({ ok: true, id });

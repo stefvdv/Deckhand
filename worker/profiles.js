@@ -53,19 +53,35 @@
      xans { xid, st }           -> { item }   (ok/no by the receiver; back/done by the lender; gone by the maker)
      xlist                      -> { items:[...] }  (mine, newest first)
    comment also takes card: a comment on one card of the deck.
+   4.78: sharing works as in Remo's Deckhand (github.com/rjjong/Deckhand,
+   GPL v3), so the two can be joined later (the federation). Players with an
+   account find each other and ask; a deck is Private, for Friends or Public.
+     psearch { q }              -> { people:[{ pid, name, handle, st }] }
+     freq { pid }               -> { st }     (ask; or accept, if they asked you)
+     faccept | fdecline | fcancel { pid } -> {}
+     nick { pid, name }         -> {}         (your own name for a friend)
+     conn { pid }               -> { people } (a friend's friends)
+     psoc { id } / plike { id, on } -> { likes, liked, mine }  (a public deck)
+     cedit { pid, id, cid, x }  -> {}         (your own comment)
+     clike { pid, id, cid, on } -> { likes, liked }
+   "friends" also gives me:{ handle, address }, inc and out (requests), and per
+   friend handle and seen. inbox with fg:1 means: the app is open right now.
+   Players from before accounts keep their invite codes; nothing of theirs
+   changes: what they shared stays for friends only.
    A challenge counts the games the two play together (gpost): the first to
    win the majority of "best of" wins it. */
-import { kvStore } from './store.js';
+import { kvStore, ensureTables } from './store.js';
 import { whoIs } from './accounts.js';   // 4.75: a key can belong to a signed-in device
+import { publicRow, norm } from './public.js';
 
 const MAX_SNAP = 400_000, MAX_DECKS = 80, MAX_FRIENDS = 100, INVITE_DAYS = 14;
 const MAX_GROUPS = 20, MAX_MEMBERS = 40, GROUP_INVITE_DAYS = 60;
 const MAX_EVENTS = 60, MAX_COMMENTS = 200, UPD_GAP = 20 * 3600 * 1000;
-const PREF_KEYS = ['new', 'upd', 'like', 'cmt', 'trd'];   // 4.18: trd = trade offers and cards for your Wants
+const PREF_KEYS = ['new', 'upd', 'like', 'cmt', 'trd', 'seen'];   // 4.78: seen = friends see when you are here; 4.18: trd = trade offers and cards for your Wants
 const MAX_GAMES = 400, MAX_GROUP_GAMES = 600, GAMES_OUT = 150;
 const X_KINDS = ['lend', 'trade', 'sug', 'chal'], MAX_X = 120;
 const MAX_SG = 150;   // 4.1: suggested cuts and adds per deck
-const wants = (p, k, kk)=>!(p && p.prefs && p.prefs[k === 're' || k === 'sgn' ? 'cmt' : (k === 'trade' || k === 'want' || (k === 'xans' && kk === 'trade')) ? 'trd' : (k === 'friend' || k === 'gjoin' || k === 'game' || X_KINDS.includes(k) || k === 'xans') ? 'new' : k] === false);
+const wants = (p, k, kk)=>!(p && p.prefs && p.prefs[k === 're' || k === 'sgn' ? 'cmt' : k === 'clk' ? 'like' : (k === 'trade' || k === 'want' || (k === 'xans' && kk === 'trade')) ? 'trd' : (k === 'friend' || k === 'freq' || k === 'gjoin' || k === 'game' || X_KINDS.includes(k) || k === 'xans') ? 'new' : k] === false);
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 const sha = async (s)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))).map(b=>b.toString(16).padStart(2, '0')).join('');
 export const pidOf = async (key)=>(await sha('prof|' + key)).slice(0, 16);
@@ -75,7 +91,52 @@ const FOLDER_RE = /^[A-Za-z0-9_:-]{1,60}$/;
 const cleanIcon = (v)=>{ v = String(v || ''); return v.length <= 40000 && /^(img:(data:image\/(png|jpeg|webp);base64,|https:\/\/)|g:|[a-z0-9_-]{0,30}$)/i.test(v) ? v : ''; };
 const cleanFolders = (a)=>(Array.isArray(a) ? a : []).slice(0, 80).filter(x=>x && FOLDER_RE.test(String(x.id || ''))).map(x=>({ id: str(x.id, 60), n: str(x.n, 60), icon: cleanIcon(x.icon), p: FOLDER_RE.test(String(x.p || '')) ? str(x.p, 60) : '' }));
 const cleanFmts = (o)=>{ const out = {}; if(o && typeof o === 'object') Object.keys(o).slice(0, 20).forEach(k=>{ if(/^[a-z0-9]{1,20}$/.test(k) && o[k]) out[k] = { n: str(o[k].n, 60), icon: cleanIcon(o[k].icon) }; }); return out; };
-const cleanEntry = (d)=>({ f: FOLDER_RE.test(String(d.f || '')) ? str(d.f, 60) : '', id: str(d.id, 40), n: str(d.n, 120), cmdr: str(d.cmdr, 160), img: /^https:\/\//.test(d.img || '') ? str(d.img, 400) : '', fmt: str(d.fmt, 40), ci: str(d.ci, 5).replace(/[^WUBRGC]/g, ''), h: str(d.h, 40), t: +d.t || Date.now() });
+const cleanEntry = (d)=>({ f: FOLDER_RE.test(String(d.f || '')) ? str(d.f, 60) : '', id: str(d.id, 40), n: str(d.n, 120), cmdr: str(d.cmdr, 160), img: /^https:\/\//.test(d.img || '') ? str(d.img, 400) : '', fmt: str(d.fmt, 40), ci: str(d.ci, 5).replace(/[^WUBRGC]/g, ''), h: str(d.h, 40), t: +d.t || Date.now(), v: d.v === 'public' ? 'public' : 'friends' });
+
+/* 4.78: requests, decks everyone may find, and when someone was last here */
+let socReady = null;
+export function socTables(db){
+  if(!socReady) socReady = ensureTables(db).then(()=>db.batch([
+    db.prepare("CREATE TABLE IF NOT EXISTS friend_req (id TEXT PRIMARY KEY, sender TEXT NOT NULL, recipient TEXT NOT NULL, st TEXT NOT NULL DEFAULT 'open', t INTEGER NOT NULL, UNIQUE (sender, recipient))"),
+    db.prepare('CREATE INDEX IF NOT EXISTS friend_req_to ON friend_req (recipient)'),
+    db.prepare('CREATE TABLE IF NOT EXISTS pub_deck (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, pid TEXT NOT NULL, deck TEXT NOT NULL, n TEXT, cmdr TEXT, img TEXT, fmt TEXT, ci TEXT, maker TEXT, q TEXT, likes INTEGER NOT NULL DEFAULT 0, UNIQUE (pid, deck))'),
+    db.prepare('CREATE TABLE IF NOT EXISTS prof_find (pid TEXT PRIMARY KEY, q TEXT, handle TEXT)'),
+    db.prepare('CREATE INDEX IF NOT EXISTS prof_find_q ON prof_find (q)'),
+    db.prepare('CREATE TABLE IF NOT EXISTS prof_seen (pid TEXT PRIMARY KEY, t INTEGER NOT NULL)')
+  ])).catch(e=>{ socReady = null; throw e; });
+  return socReady;
+}
+export async function wipeSocial(db, pid){
+  await socTables(db);
+  const p = await kvStore(db, 'prof').get('p:' + pid, { type: 'json' });
+  if(p && p.handle) await kvStore(db, 'prof').delete('ph:' + p.handle);
+  await db.batch([
+    db.prepare('DELETE FROM friend_req WHERE sender = ? OR recipient = ?').bind(pid, pid),
+    db.prepare('DELETE FROM pub_deck WHERE pid = ?').bind(pid),
+    db.prepare('DELETE FROM prof_find WHERE pid = ?').bind(pid),
+    db.prepare('DELETE FROM prof_seen WHERE pid = ?').bind(pid)
+  ]);
+}
+const hexId = (n)=>{ const b = new Uint8Array(n); crypto.getRandomValues(b); return Array.from(b).map(x=>x.toString(16).padStart(2, '0')).join(''); };
+/* the name and handle a player with an account can be found by */
+async function syncFind(db, pid, me){
+  await socTables(db);
+  await db.prepare('INSERT INTO prof_find (pid, q, handle) VALUES (?, ?, ?) ON CONFLICT (pid) DO UPDATE SET q = excluded.q, handle = excluded.handle WHERE prof_find.q <> excluded.q OR prof_find.handle <> excluded.handle').bind(pid, norm(me.name || '').trim(), me.handle || '').run();
+}
+/* the public decks of one player, exactly as the profile now says */
+async function syncPublic(db, pid, me, st){
+  await socTables(db);
+  const old = new Map(((await db.prepare('SELECT * FROM pub_deck WHERE pid = ?').bind(pid).all()).results || []).map(x=>[x.deck, x])), todo = [], keep = new Set();
+  for(const e of me.decks || []){
+    if(e.v !== 'public') continue;
+    keep.add(e.id);
+    const maker = me.name || '', q = norm([e.n, e.cmdr, maker].join('\n')), was = old.get(e.id), row = [e.n, e.cmdr, /^https:\/\/cards\.scryfall\.io\/[\w\/.?=-]+$/.test(e.img) ? e.img : '', /^[a-z0-9]{1,20}$/.test(e.fmt) ? e.fmt : 'commander', e.ci, maker, q];
+    if(was){ if(['n', 'cmdr', 'img', 'fmt', 'ci', 'maker', 'q'].some((k, i)=>(was[k] || '') !== (row[i] || ''))) todo.push(db.prepare('UPDATE pub_deck SET n = ?, cmdr = ?, img = ?, fmt = ?, ci = ?, maker = ?, q = ? WHERE id = ?').bind(...row, was.id)); }
+    else { const so = await st.get('ps:' + pid + ':' + e.id, { type: 'json' }); todo.push(db.prepare('INSERT INTO pub_deck (id, pid, deck, n, cmdr, img, fmt, ci, maker, q, likes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(hexId(16), pid, e.id, ...row, ((so && so.likes) || []).length)); }
+  }
+  for(const x of old.values()) if(!keep.has(x.deck)) todo.push(db.prepare('DELETE FROM pub_deck WHERE id = ?').bind(x.id));
+  if(todo.length) await db.batch(todo);
+}
 
 export async function onProfileApi(req, env, json, underLimit){
   const db = env.DB;
@@ -125,6 +186,16 @@ export async function onProfileApi(req, env, json, underLimit){
     if(!entry) return { err: json({ ok: false, error: 'gone' }, 404) };
     return { p, entry };
   };
+  const setLikes = async (fp, id, n)=>{ await socTables(db); await db.prepare('UPDATE pub_deck SET likes = ? WHERE pid = ? AND deck = ?').bind(n, fp, id).run(); };
+  const befriend = async (op, other)=>{   // both ways, and no request left between the two
+    me = me || fresh(); me.friends = me.friends || []; other.friends = other.friends || [];
+    if(!me.friends.includes(op)) me.friends.push(op);
+    if(!other.friends.includes(pid)) other.friends.push(pid);
+    await putP(pid, me); await putP(op, other);
+    await socTables(db);
+    await db.prepare('DELETE FROM friend_req WHERE (sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?)').bind(pid, op, op, pid).run();
+  };
+  const isFriend = (fp, p)=>!!(p && me && (p.friends || []).includes(pid) && (me.friends || []).includes(fp));
   const socialOf = async (fp, id)=>(await st.get('ps:' + fp + ':' + id, { type: 'json' })) || { likes: [], cm: [] };
 
   if(a === 'me'){
@@ -199,6 +270,11 @@ export async function onProfileApi(req, env, json, underLimit){
     }
     me.t = Date.now();
     await putP(pid, me);
+    if(who.acct) await syncFind(db, pid, me);
+    if(list && (who.acct || me.pub)){   // 4.78: public asks for an account; without one a deck stays with friends
+      const has = !!(who.acct && me.decks.some(d=>d.v === 'public'));
+      if(has || me.pub){ await syncPublic(db, pid, who.acct ? me : Object.assign({}, me, { decks: [] }), st); if(!!me.pub !== has){ me.pub = has ? 1 : 0; await putP(pid, me); } }
+    }
     return json({ ok: true, pid, decks: me.decks.map(d=>({ id: d.id, h: d.h })), binders: (me.binders || []).map(b=>({ id: b.id, h: b.h || '' })) });
   }
   if(a === 'invite'){
@@ -222,19 +298,24 @@ export async function onProfileApi(req, env, json, underLimit){
     me.friends = me.friends || []; other.friends = other.friends || [];
     if(me.friends.length >= MAX_FRIENDS || other.friends.length >= MAX_FRIENDS) return json({ ok: false, error: 'full' }, 400);
     const already = me.friends.includes(inv.pid) && other.friends.includes(pid);
-    if(!me.friends.includes(inv.pid)) me.friends.push(inv.pid);
-    if(!other.friends.includes(pid)) other.friends.push(pid);
-    await putP(pid, me); await putP(inv.pid, other);
+    await befriend(inv.pid, other);
     if(!already) await pushEvent(inv.pid, other, { k: 'friend' });   // 3.39 (3.43: once, not on every repeat of the link)
     return json({ ok: true, friend: { pid: inv.pid, name: other.name || '' } });
   }
   if(a === 'friends'){
     me = me || fresh();
+    await socTables(db);
+    if(who.acct && !me.handle){   // the name others can always find you by, also after you change your own
+      for(let i = 0; i < 5 && !me.handle; i++){ const h = 'mage-' + hexId(6); if(!(await st.get('ph:' + h))){ me.handle = h; await st.set('ph:' + h, pid); await putP(pid, me); } }
+    }
+    if(who.acct) await syncFind(db, pid, me);
+    const seen = new Map(((await db.prepare('SELECT pid, t FROM prof_seen').all()).results || []).map(x=>[x.pid, x.t]));
+    const extra = (f, p)=>({ handle: p.handle || '', seen: p.prefs && p.prefs.seen === false ? 0 : seen.get(f) || 0, nick: (me.nick || {})[f] || '' });
     const out = [];
     for(const f of me.friends || []){
       const p = await getP(f);
       if(!p || !(p.friends || []).includes(pid)) continue;      // only both ways
-      out.push({ pid: f, name: p.name || '', t: p.t || 0, decks: p.decks || [], folders: p.folders || [], fmts: p.fmts || {}, binders: p.binders || [], cpic: p.cpic || '' });
+      out.push({ pid: f, name: p.name || '', t: p.t || 0, decks: p.decks || [], folders: p.folders || [], fmts: p.fmts || {}, binders: p.binders || [], cpic: p.cpic || '', ...extra(f, p) });
     }
     // 3.40: the members of my groups get a folder of their own as well
     const have = new Set(out.map(x=>x.pid).concat([pid]));
@@ -246,7 +327,12 @@ export async function onProfileApi(req, env, json, underLimit){
         have.add(m); out.push({ pid: m, name: p.name || '', t: p.t || 0, decks: p.decks || [], folders: p.folders || [], fmts: p.fmts || {}, binders: p.binders || [], cpic: p.cpic || '', via: 'g', groups: [gid] });
       }
     }
-    return json({ ok: true, pid, friends: out });
+    const inc = [], sent = [];
+    for(const x of (await db.prepare("SELECT sender, recipient, st, t FROM friend_req WHERE (recipient = ? AND st = 'open') OR sender = ? ORDER BY t DESC LIMIT 100").bind(pid, pid).all()).results || []){
+      const o = x.sender === pid ? x.recipient : x.sender, p = await getP(o);
+      if(p) (x.sender === pid ? sent : inc).push({ pid: o, name: p.name || '', handle: p.handle || '', t: x.t });
+    }
+    return json({ ok: true, pid, friends: out, inc, out: sent, me: { name: me.name || '', handle: me.handle || '', address: me.handle ? me.handle + '@' + new URL(env.URL || req.url).host : '' } });
   }
   if(a === 'deck'){
     const fp = String(body.pid || ''), id = String(body.id || '');
@@ -271,7 +357,114 @@ export async function onProfileApi(req, env, json, underLimit){
     if(me){ me.friends = (me.friends || []).filter(x=>x !== fp); await putP(pid, me); }
     const p = await getP(fp);
     if(p){ p.friends = (p.friends || []).filter(x=>x !== pid); await putP(fp, p); }
+    await socTables(db);
+    await db.prepare('DELETE FROM friend_req WHERE (sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?)').bind(pid, fp, fp, pid).run();
     return json({ ok: true });
+  }
+  /* ---------- 4.78: find players, ask them, public decks ---------- */
+  if(a === 'psearch' || a === 'freq'){
+    if(!who.acct) return json({ ok: false, error: 'account' }, 403);
+    await socTables(db);
+  }
+  if(a === 'psearch'){
+    if(!(await underLimit(db, 'pq|' + pid, 300))) return json({ ok: false, error: 'limit' }, 429);
+    let q = str(String(body.q || '').normalize('NFC').trim(), 120);
+    const at = q.match(/^@?([^@\s]+)@([a-z0-9.-]+)$/i), host = new URL(env.URL || req.url).host;
+    if(at){ if(at[2].toLowerCase() !== host && at[2].toLowerCase() !== 'deckhand') return json({ ok: false, error: 'peer', host: at[2].toLowerCase() }, 400); q = at[1]; }
+    if(q.length < 2 || q.length > 50) return json({ ok: false, error: 'query' }, 400);
+    // only players with an account, only on the whole name or the handle: no list to browse through
+    const rows = (await db.prepare('SELECT f.pid FROM prof_find f JOIN acct a ON a.pid = f.pid WHERE f.pid <> ? AND (f.handle = ? OR f.q = ?) LIMIT 10').bind(pid, q.toLowerCase(), norm(q)).all()).results || [];
+    const reqs = (await db.prepare('SELECT sender, recipient, st FROM friend_req WHERE sender = ? OR recipient = ?').bind(pid, pid).all()).results || [];
+    const people = [];
+    for(const x of rows){ const p = await getP(x.pid); if(!p) continue; people.push({ pid: x.pid, name: p.name || '', handle: p.handle || '', st: isFriend(x.pid, p) ? 'friend' : reqs.some(o=>o.sender === pid && o.recipient === x.pid) ? 'out' : reqs.some(o=>o.recipient === pid && o.sender === x.pid && o.st === 'open') ? 'in' : '' }); }
+    return json({ ok: true, people });
+  }
+  if(['freq', 'faccept', 'fdecline', 'fcancel'].includes(a)){
+    const fp = String(body.pid || '');
+    if(!/^[0-9a-f]{16}$/.test(fp) || fp === pid) return json({ ok: false, error: 'id' }, 400);
+    await socTables(db);
+    const row = (s, r)=>db.prepare('SELECT * FROM friend_req WHERE sender = ? AND recipient = ?').bind(s, r).first();
+    if(a === 'fcancel' || a === 'fdecline'){
+      // a declined request stays for a week: asking again at once does not ring twice
+      if(a === 'fcancel') await db.prepare("DELETE FROM friend_req WHERE sender = ? AND recipient = ? AND st = 'open'").bind(pid, fp).run();
+      else await db.prepare("UPDATE friend_req SET st = 'no', t = ? WHERE sender = ? AND recipient = ?").bind(Date.now(), fp, pid).run();
+      return json({ ok: true });
+    }
+    const other = await getP(fp);
+    if(!other) return json({ ok: false, error: 'gone' }, 404);
+    me = me || fresh();
+    if(isFriend(fp, other)) return json({ ok: true, st: 'friend' });
+    const theirs = await row(fp, pid);
+    if(a === 'faccept' && (!theirs || theirs.st !== 'open')) return json({ ok: false, error: 'gone' }, 404);   // withdrawn in the meantime
+    if((me.friends || []).length >= MAX_FRIENDS || (other.friends || []).length >= MAX_FRIENDS) return json({ ok: false, error: 'full' }, 400);
+    if(theirs){ await befriend(fp, other); await pushEvent(fp, other, { k: 'friend' }); return json({ ok: true, st: 'friend', friend: { pid: fp, name: other.name || '' } }); }
+    if(!(await db.prepare('SELECT 1 AS n FROM acct WHERE pid = ?').bind(fp).first())) return json({ ok: false, error: 'gone' }, 404);
+    if(!(await underLimit(db, 'pr|' + pid, 50))) return json({ ok: false, error: 'limit' }, 429);
+    const mine = await row(pid, fp);
+    if(mine && (mine.st === 'open' || Date.now() - mine.t < 7 * 86400000)) return json({ ok: true, st: 'out' });
+    await db.prepare("INSERT INTO friend_req (id, sender, recipient, st, t) VALUES (?, ?, ?, 'open', ?) ON CONFLICT (sender, recipient) DO UPDATE SET id = excluded.id, st = 'open', t = excluded.t").bind(hexId(16), pid, fp, Date.now()).run();
+    await pushEvent(fp, other, { k: 'freq', x: 'Vriendschapsverzoek \u00b7 Friend request' });   // the Android app shows x for a kind it does not know
+    return json({ ok: true, st: 'out' });
+  }
+  if(a === 'nick' || a === 'conn'){
+    const fp = String(body.pid || ''), p = /^[0-9a-f]{16}$/.test(fp) ? await getP(fp) : null;
+    if(!isFriend(fp, p)) return json({ ok: false, error: 'friend' }, 403);
+    if(a === 'nick'){
+      const n = str(String(body.name || '').replace(/\s+/g, ' ').trim(), 40);
+      me.nick = me.nick || {}; if(n) me.nick[fp] = n; else delete me.nick[fp];
+      await putP(pid, me);
+      return json({ ok: true, nick: n });
+    }
+    if(!(await underLimit(db, 'pn|' + pid, 200))) return json({ ok: false, error: 'limit' }, 429);
+    await socTables(db);
+    const reqs = (await db.prepare('SELECT sender, recipient, st FROM friend_req WHERE sender = ? OR recipient = ?').bind(pid, pid).all()).results || [], people = [];
+    for(const f of p.friends || []){
+      if(f === pid) continue;
+      const o = await getP(f); if(!o || !(o.friends || []).includes(fp)) continue;
+      const acct = await db.prepare('SELECT 1 AS n FROM acct WHERE pid = ?').bind(f).first();
+      people.push({ pid: f, name: o.name || '', handle: o.handle || '', st: isFriend(f, o) ? 'friend' : reqs.some(x=>x.sender === pid && x.recipient === f) ? 'out' : reqs.some(x=>x.recipient === pid && x.sender === f && x.st === 'open') ? 'in' : acct ? '' : 'none' });
+    }
+    return json({ ok: true, people });
+  }
+  if(a === 'psoc' || a === 'plike'){
+    const r = await publicRow(db, String(body.id || ''));
+    if(!r) return json({ ok: false, error: 'gone' }, 404);
+    const so = await socialOf(r.pid, r.deck); so.likes = so.likes || [];
+    if(a === 'plike'){
+      if(!who.acct) return json({ ok: false, error: 'account' }, 403);
+      if(r.pid === pid) return json({ ok: false, error: 'self' }, 400);
+      if(!(await underLimit(db, 'pl|' + pid, 300))) return json({ ok: false, error: 'limit' }, 429);
+      const had = so.likes.includes(pid), on = !!body.on;
+      if(on !== had){
+        so.likes = on ? so.likes.concat([pid]) : so.likes.filter(x=>x !== pid);
+        const tell = on && !(so.told = so.told || []).includes(pid); if(tell) so.told.push(pid);
+        await st.setJSON('ps:' + r.pid + ':' + r.deck, so); await setLikes(r.pid, r.deck, so.likes.length);
+        if(tell){ const op = await getP(r.pid); if(op) await pushEvent(r.pid, op, { k: 'like', deck: r.deck, dn: r.n }); }
+      }
+    }
+    return json({ ok: true, likes: so.likes.length, liked: so.likes.includes(pid), mine: r.pid === pid });
+  }
+  if(a === 'cedit' || a === 'clike'){
+    const fp = String(body.pid || ''), id = String(body.id || '');
+    const acc = await deckAccess(fp, id); if(acc.err) return acc.err;
+    const so = await socialOf(fp, id), c = (so.cm || []).find(o=>o.id === String(body.cid || ''));
+    if(!c) return json({ ok: false, error: 'gone' }, 404);
+    if(!(await underLimit(db, 'pl|' + pid, 300))) return json({ ok: false, error: 'limit' }, 429);
+    if(a === 'cedit'){
+      const x = str(String(body.x || '').trim(), 1000);
+      if(c.by !== pid) return json({ ok: false, error: 'mine' }, 403);
+      if(!x) return json({ ok: false, error: 'empty' }, 400);
+      c.x = x; c.ed = Date.now();
+      await st.setJSON('ps:' + fp + ':' + id, so);
+      return json({ ok: true, x, ed: c.ed });
+    }
+    if(c.by === pid) return json({ ok: false, error: 'self' }, 400);
+    const had = (c.lk || []).includes(pid), on = !!body.on;
+    c.lk = (c.lk || []).filter(x=>x !== pid); if(on) c.lk.push(pid);
+    const tell = on && !had && !(c.lt || []).includes(pid); if(tell) c.lt = (c.lt || []).concat([pid]);
+    await st.setJSON('ps:' + fp + ':' + id, so);
+    if(tell){ const p = c.by === fp ? acc.p : await getP(c.by); if(p) await pushEvent(c.by, p, { k: 'clk', owner: fp, deck: id, dn: acc.entry.n, x: c.x.length > 90 ? c.x.slice(0, 88) + '\u2026' : c.x }); }
+    return json({ ok: true, likes: c.lk.length, liked: on });
   }
   /* ---------- 3.39: likes, comments, notifications ---------- */
   // 3.43: how many likes and comments each public deck of a person has
@@ -296,7 +489,7 @@ export async function onProfileApi(req, env, json, underLimit){
     const nameOf = async (x)=>{ if(names[x] == null){ const p = x === pid ? me : await getP(x); names[x] = (p && p.name) || ''; } return names[x]; };
     const likers = []; for(const x of so.likes || []) likers.push(await nameOf(x));
     const comments = [];
-    for(const c of so.cm || []) comments.push({ id: c.id, name: c.name || await nameOf(c.by), x: c.x, t: c.t, card: c.card || '', re: c.re || '', mine: c.by === pid, del: c.by === pid || fp === pid });   // 4.45: re = the comment it answers
+    for(const c of so.cm || []) comments.push({ id: c.id, name: c.name || await nameOf(c.by), x: c.x, t: c.t, card: c.card || '', re: c.re || '', mine: c.by === pid, del: c.by === pid || fp === pid, ed: c.ed || 0, l: (c.lk || []).length, me: (c.lk || []).includes(pid) });   // 4.45: re = the comment it answers
     const sg = [];   // 4.1: the shared list of suggested cuts and adds
     for(const x of so.sg || []) sg.push({ id: x.id, k: x.k, card: x.card, n: x.n || 1, x: x.x || '', name: x.name || await nameOf(x.by), t: x.t, upd: x.upd || 0, ename: x.ename || '', mine: x.by === pid, edit: x.by === pid || fp === pid });
     return json({ ok: true, likes: (so.likes || []).length, liked: (so.likes || []).includes(pid), likers, comments, sg, owner: fp === pid });
@@ -312,6 +505,7 @@ export async function onProfileApi(req, env, json, underLimit){
     if(on && !had) so.likes.push(pid);
     if(!on && had) so.likes = so.likes.filter(x=>x !== pid);
     await st.setJSON('ps:' + fp + ':' + id, so);
+    if(on !== had) await setLikes(fp, id, so.likes.length);   // 4.78
     if(on && !had){
       so.told = so.told || [];
       if(!so.told.includes(pid)){ so.told.push(pid); await st.setJSON('ps:' + fp + ':' + id, so); await pushEvent(fp, acc.p, { k: 'like', deck: id, dn: acc.entry.n }); }
@@ -321,7 +515,7 @@ export async function onProfileApi(req, env, json, underLimit){
   if(a === 'comment'){
     const fp = String(body.pid || ''), id = String(body.id || '');
     const acc = await deckAccess(fp, id); if(acc.err) return acc.err;
-    const x = str(String(body.x || '').trim(), 500);
+    const x = str(String(body.x || '').trim(), 1000);
     if(!x) return json({ ok: false, error: 'empty' }, 400);
     if(!(await underLimit(db, 'pc|' + pid, 150))) return json({ ok: false, error: 'limit' }, 429);
     const so = await socialOf(fp, id);
@@ -386,13 +580,17 @@ export async function onProfileApi(req, env, json, underLimit){
   }
   if(a === 'inbox'){
     const since = +body.since || 0;
+    if(body.fg){   // 4.78: the app is open; the Android app's own check in the background does not count
+      await socTables(db);
+      await db.prepare('INSERT INTO prof_seen (pid, t) VALUES (?, ?) ON CONFLICT (pid) DO UPDATE SET t = excluded.t WHERE prof_seen.t < excluded.t - 60000').bind(pid, Date.now()).run();
+    }
     const box = (await st.get('pn:' + pid, { type: 'json' })) || { seq: 0, ev: [] };
-    return json({ ok: true, pid, last: box.seq || 0, events: (box.ev || []).filter(e=>e.n > since), prefs: Object.assign({ new: true, upd: true, like: true, cmt: true, trd: true }, (me && me.prefs) || {}) });
+    return json({ ok: true, pid, last: box.seq || 0, events: (box.ev || []).filter(e=>e.n > since), prefs: Object.assign({ new: true, upd: true, like: true, cmt: true, trd: true, seen: true }, (me && me.prefs) || {}) });
   }
   if(a === 'prefs'){
     me = me || fresh();
     const p = body.prefs || {};
-    me.prefs = {}; PREF_KEYS.forEach(k=>{ me.prefs[k] = p[k] !== false; });
+    const was = me.prefs || {}; me.prefs = {}; PREF_KEYS.forEach(k=>{ me.prefs[k] = (k in p ? p[k] : was[k]) !== false; });   // 4.78: an older app does not know every switch
     await putP(pid, me);
     return json({ ok: true, prefs: me.prefs });
   }

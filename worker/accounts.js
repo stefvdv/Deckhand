@@ -9,16 +9,20 @@
      - every device that signs in gets a key of its own, which works wherever
        the old profile key worked and dies at sign-out;
      - the synced data hangs on the account instead of on a code.
-   No passwords: Google proves who you are, or a one-time code by mail.
+   Google proves who you are, or (4.78) an e-mail address with a password, or
+   a one-time code by mail once we can send mail.
 
    GET  /api/account                      -> { google, mail }  what is switched on
    POST /api/account { op, ... }
      start  { challenge }                 -> { url, state }    (the Google page)
      mail   { challenge, email, lang }    -> {}                (mails a code)
+     pw     { challenge, email, pass, make } -> { code }       (4.78: a password)
      login  { verifier, code, name, only, adopt:{ prof, sync } }
                                           -> { key, user, created, space }
      me     { key }                       -> { user }
      logout { key }                       -> {}
+     setpw  { key, email, pass }          -> { user }          (4.78: set or change it)
+     link   { key, verifier, code }       -> { user }          (4.78: add Google)
      delete { key, confirm:'DELETE' }     -> {}
    POST /api/account/google               Google sends its answer here
 
@@ -27,12 +31,20 @@
    verifier + code together sign in. So a link someone else sends you never
    signs THEM in, and a code read over your shoulder is useless.
 
+   Passwords (4.78): the app never sends the password itself. It stretches it
+   on the device (PBKDF2, 600,000 rounds, salted with the address) and sends
+   the outcome; the server keeps only a salted hash of that. So neither the
+   server nor a stolen database holds anything you could sign in with, and the
+   heavy work does not run on the server. Nobody has proven such an address is
+   theirs, so it only signs in to the account it was made for: it never opens
+   or joins an account that Google or a mailed code made for that address.
+
    Switched on by GOOGLE_CLIENT_ID (or CLIENT_ID below: it is public, not a
    secret) and, for mail, RESEND_API_KEY + ACCOUNT_MAIL_FROM (an address on a
    domain of our own; Resend mails nobody else without one). */
 import { kvStore, ensureTables } from './store.js';
 import { idOf } from '../netlify/functions/sync.mjs';
-import { pidOf } from './profiles.js';
+import { pidOf, wipeSocial } from './profiles.js';
 import { sendMail } from './mail.js';
 
 const CLIENT_ID = '85355038810-lde1019h4tvctrkrklksq4dh7ad8s8e1.apps.googleusercontent.com';   // <number>-<letters>.apps.googleusercontent.com
@@ -62,6 +74,7 @@ function tables(db){
     db.prepare('CREATE TABLE IF NOT EXISTS acct (id TEXT PRIMARY KEY, sub TEXT UNIQUE, email TEXT UNIQUE, shown TEXT, pid TEXT NOT NULL UNIQUE, space TEXT NOT NULL UNIQUE, t INTEGER NOT NULL)'),
     db.prepare('CREATE TABLE IF NOT EXISTS acct_key (h TEXT PRIMARY KEY, id TEXT NOT NULL, seen INTEGER NOT NULL, dead INTEGER NOT NULL DEFAULT 0)'),
     db.prepare('CREATE INDEX IF NOT EXISTS acct_key_id ON acct_key (id)'),
+    db.prepare('CREATE TABLE IF NOT EXISTS acct_pw (login TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE, salt TEXT NOT NULL, hash TEXT NOT NULL, t INTEGER NOT NULL)'),
     db.prepare('CREATE TABLE IF NOT EXISTS acct_tix (k TEXT PRIMARY KEY, v TEXT NOT NULL, exp INTEGER NOT NULL)')
   ])).catch(e=>{ ready = null; throw e; });
   return ready;
@@ -93,6 +106,8 @@ async function takeTix(db, k){   // read and gone in one step: every ticket work
   const r = await db.prepare('DELETE FROM acct_tix WHERE k = ? RETURNING v, exp').bind(k).first();
   return r && r.exp > Date.now() ? JSON.parse(r.v) : null;
 }
+const pwHash = (salt, pass)=>sha('pw|' + salt + '|' + pass);
+const same = (a, b)=>{ let d = a.length ^ b.length; for(let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ (b.charCodeAt(i) || 0); return d === 0; };
 const codeKey = async (challenge, code)=>'c:' + await sha(challenge + '|' + code);
 
 /* ---------- Google ---------- */
@@ -167,7 +182,8 @@ const byId = (db, id)=>db.prepare('SELECT * FROM acct WHERE id = ?').bind(id).fi
 const revOf = async (db, space)=>{ const r = await db.prepare('SELECT rev FROM sync_doc WHERE id = ?').bind(space).first(); return r ? +r.rev || 0 : 0; };
 async function userOut(db, a){
   const p = await kvStore(db, 'prof').get('p:' + a.pid, { type: 'json' });
-  return { id: a.id, pid: a.pid, address: a.pid + '@deckhand', email: a.shown || '', google: !!a.sub, name: (p && p.name) || '' };
+  const w = await db.prepare('SELECT login FROM acct_pw WHERE id = ?').bind(a.id).first();
+  return { id: a.id, pid: a.pid, address: a.pid + '@deckhand', email: a.shown || (w && w.login) || '', google: !!a.sub, login: (w && w.login) || '', name: (p && p.name) || '' };
 }
 /* A device that signs in to an account that already has a profile, while it
    had one of its own: its friends and groups move along to the account. */
@@ -196,6 +212,7 @@ async function mergeProfile(db, from, to){
   await wipeProfile(db, from);
 }
 async function wipeProfile(db, pid){
+  await wipeSocial(db, pid);   // 4.78: handle, requests, public decks
   const st = kvStore(db, 'prof'), p = (await st.get('p:' + pid, { type: 'json' })) || {};
   for(const f of p.friends || []){
     const o = await st.get('p:' + f, { type: 'json' });
@@ -233,7 +250,8 @@ async function login(req, env, body, json, underLimit){
   const oldSpace = ad.sync ? idOf(ad.sync) : null;
   const spaceFree = async ()=>!!(oldSpace && await revOf(db, oldSpace) && !(await db.prepare('SELECT 1 AS n FROM acct WHERE space = ?').bind(oldSpace).first()));
 
-  const find = async ()=>(c.sub && await db.prepare('SELECT * FROM acct WHERE sub = ?').bind(c.sub).first())
+  const find = async ()=>(c.id && await byId(db, c.id))   // 4.78: the password was right for this account
+    || (c.sub && await db.prepare('SELECT * FROM acct WHERE sub = ?').bind(c.sub).first())
     || (c.email && await db.prepare('SELECT * FROM acct WHERE email = ?').bind(c.email).first()) || null;
   let a = await find(), created = false;
   if(a && c.sub && a.sub && a.sub !== c.sub) return json({ ok: false, error: 'taken' }, 409);   // this address belongs to another Google account's Deckhand account
@@ -242,11 +260,15 @@ async function login(req, env, body, json, underLimit){
     if(!(await underLimit(db, 'ac|all', 500))) return json({ ok: false, error: 'limit' }, 429);
     const id = crypto.randomUUID();
     try{
-      await db.prepare('INSERT INTO acct (id, sub, email, shown, pid, space, t) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .bind(id, c.sub || null, c.email || null, c.shown || c.email || '', oldPid || rand(8), (await spaceFree()) ? oldSpace : rand(32), Date.now()).run();
+      const ins = [db.prepare('INSERT INTO acct (id, sub, email, shown, pid, space, t) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .bind(id, c.sub || null, c.email || null, c.shown || c.email || '', oldPid || rand(8), (await spaceFree()) ? oldSpace : rand(32), Date.now())];
+      if(c.pw) ins.push(db.prepare('INSERT INTO acct_pw (login, id, salt, hash, t) VALUES (?, ?, ?, ?, ?)').bind(c.pw.login, id, c.pw.salt, c.pw.hash, Date.now()));
+      await db.batch(ins);   // both or neither
+      if(c.pw) c.id = id;
       created = true;
     }catch(e){ console.log('acct insert', String(e)); }
     a = await find();
+    if(!a && c.pw) return json({ ok: false, error: 'exists' }, 409);
     if(!a) return json({ ok: false, error: 'server' }, 500);
   } else {
     if(c.sub && !a.sub){ await db.prepare('UPDATE acct SET sub = ? WHERE id = ? AND sub IS NULL').bind(c.sub, a.id).run(); a = await byId(db, a.id); }
@@ -263,7 +285,7 @@ async function login(req, env, body, json, underLimit){
 
 export async function onAccountApi(req, env, path, json, underLimit){
   if(path === CALLBACK) return onGoogle(req, env);
-  if(req.method === 'GET') return json({ ok: true, google: !!(env.DB && clientId(env)), mail: !!(env.DB && mailOn(env)) });
+  if(req.method === 'GET') return json({ ok: true, google: !!(env.DB && clientId(env)), mail: !!(env.DB && mailOn(env)), pw: !!env.DB });
   if(req.method !== 'POST') return json({ ok: false }, 405);
   const db = env.DB; if(!db) return json({ ok: false, error: 'store' }, 503);
   const text = await req.text(); if(text.length > 5000) return json({ ok: false, error: 'size' }, 413);
@@ -293,11 +315,63 @@ export async function onAccountApi(req, env, path, json, underLimit){
         `Enter this code in Deckhand to sign in:\n\n${nice}\n\nIt works for 10 minutes. Did not ask for it? Then you need not do anything. Give the code to nobody.`) });
     return ok ? json({ ok: true }) : json({ ok: false, error: 'mail' }, 502);
   }
+  if(op === 'pw'){
+    const challenge = String(body.challenge || ''), email = normalizeEmail(body.email), pass = String(body.pass || '');
+    if(!HEX64.test(challenge)) return json({ ok: false, error: 'challenge' }, 400);
+    if(!email) return json({ ok: false, error: 'email' }, 400);
+    if(!HEX64.test(pass)) return json({ ok: false, error: 'pass' }, 400);
+    const ip = await sha(req.headers.get('cf-connecting-ip') || ''), who = await sha(email);
+    if(!(await underLimit(db, 'aw|' + ip, 60)) || !(await underLimit(db, 'aw|' + who + '|' + ip, 20)) || !(await underLimit(db, 'aw|' + who, 200))) return json({ ok: false, error: 'limit' }, 429);
+    const row = await db.prepare('SELECT * FROM acct_pw WHERE login = ?').bind(email).first();
+    let tix;
+    if(body.make){
+      if(row || await db.prepare('SELECT 1 AS n FROM acct WHERE email = ?').bind(email).first()) return json({ ok: false, error: 'exists' }, 409);
+      if(!(await underLimit(db, 'an|' + ip, 10))) return json({ ok: false, error: 'limit' }, 429);
+      const salt = rand(16);
+      tix = { pw: { login: email, salt, hash: await pwHash(salt, pass) }, shown: email, name: cleanName(body.name) };
+    } else {
+      const good = same(await pwHash(row ? row.salt : '0', pass), row ? row.hash : '');
+      if(!row || !good) return json({ ok: false, error: 'credentials' }, 401);
+      tix = { id: row.id, name: '' };
+    }
+    const code = newCode();   // from here on the same road as Google: a one-time code for this device only
+    await putTix(db, await codeKey(challenge, code), tix, CODE_MS);
+    return json({ ok: true, code });
+  }
   // everything below: a signed-in device
   const key = String(body.key || '');
   const w = HEX32.test(key) ? await whoIs(db, key) : { dead: true };
   if(op === 'logout'){ await db.prepare('UPDATE acct_key SET dead = 1 WHERE h = ?').bind(await sha('acct|' + key)).run(); return json({ ok: true }); }
   if(w.dead || !w.acct) return json({ ok: false, error: 'signin' }, 401);
+  if(op === 'setpw'){
+    const pass = String(body.pass || ''), had = await db.prepare('SELECT login FROM acct_pw WHERE id = ?').bind(w.acct.id).first();
+    // the address of the account itself: what Google vouched for, else the one already in use
+    const a = await byId(db, w.acct.id), email = had ? had.login : (a.email || normalizeEmail(a.shown));
+    if(!email) return json({ ok: false, error: 'email' }, 400);
+    if(normalizeEmail(body.email) !== email) return json({ ok: false, error: 'email', email }, 400);   // the app salted with another address
+    if(!HEX64.test(pass)) return json({ ok: false, error: 'pass' }, 400);
+    if(!(await underLimit(db, 'aq|' + w.acct.id, 20))) return json({ ok: false, error: 'limit' }, 429);
+    const other = await db.prepare('SELECT id FROM acct_pw WHERE login = ?').bind(email).first();
+    if(other && other.id !== a.id) return json({ ok: false, error: 'exists' }, 409);
+    const salt = rand(16);
+    await db.batch([
+      db.prepare('INSERT INTO acct_pw (login, id, salt, hash, t) VALUES (?, ?, ?, ?, ?) ON CONFLICT (login) DO UPDATE SET salt = excluded.salt, hash = excluded.hash, t = excluded.t WHERE acct_pw.id = excluded.id').bind(email, a.id, salt, await pwHash(salt, pass), Date.now()),
+      // whoever got in with the old password is out; this device stays
+      ...(had ? [db.prepare('UPDATE acct_key SET dead = 1 WHERE id = ? AND h <> ?').bind(a.id, await sha('acct|' + key))] : [])
+    ]);
+    return json({ ok: true, user: await userOut(db, a) });
+  }
+  if(op === 'link'){
+    const verifier = String(body.verifier || ''), code = cleanCode(body.code);
+    const c = HEX64.test(verifier) && code.length === 8 ? await takeTix(db, await codeKey(await sha(verifier), code)) : null;
+    if(!c || !c.sub) return json({ ok: false, error: 'code' }, 401);
+    const a = await byId(db, w.acct.id);
+    if(a.sub && a.sub !== c.sub) return json({ ok: false, error: 'linked' }, 409);
+    const own = await db.prepare('SELECT id FROM acct WHERE sub = ? OR (email IS NOT NULL AND email = ?)').bind(c.sub, c.email || '').all();
+    if((own.results || []).some(x=>x.id !== a.id)) return json({ ok: false, error: 'taken' }, 409);
+    await db.prepare('UPDATE acct SET sub = ?, email = COALESCE(email, ?) WHERE id = ?').bind(c.sub, c.email || null, a.id).run();
+    return json({ ok: true, user: await userOut(db, await byId(db, a.id)) });
+  }
   if(op === 'me') return json({ ok: true, user: await userOut(db, w.acct) });
   if(op === 'delete'){
     if(body.confirm !== 'DELETE') return json({ ok: false, error: 'confirm' }, 400);
@@ -306,6 +380,7 @@ export async function onAccountApi(req, env, path, json, underLimit){
       db.prepare('DELETE FROM sync_key WHERE id = ?').bind(w.acct.space),
       db.prepare('DELETE FROM sync_doc WHERE id = ?').bind(w.acct.space),
       db.prepare('UPDATE acct_key SET dead = 1 WHERE id = ?').bind(w.acct.id),
+      db.prepare('DELETE FROM acct_pw WHERE id = ?').bind(w.acct.id),
       db.prepare('DELETE FROM acct WHERE id = ?').bind(w.acct.id)
     ]);
     return json({ ok: true });

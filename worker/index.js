@@ -22,6 +22,8 @@ import { onBackupApi } from './backup.js';   // 4.67: only wipes what 4.66 sent 
 import { onAccountApi } from './accounts.js';   // 4.75: sign in with Google
 import { onWantsApi } from './wants.js';   // 4.8: a shared Wants list
 import { privacyPage } from './privacy.js';
+import { onFederation, onFederationApi } from './federation.js';   // 4.78: deck links between Deckhand servers
+import { onPublicApi } from './public.js';   // 4.78: decks set to Public
 import { onRelease, releaseServe } from './release.js';   // 4.0: calmer rollout   // 3.38: profiles shared between friends   // 3.38: the maker sets the bracket limits live   // 3.28: the maker edits Admiral's format live
 import { onErr, onErrs } from './errors.js';   // 3.40: errors on players' devices reach the maker
 import { onSeen, onStats, onMaker, makerCookieFor } from './maker.js';      // 2.87: user count for the maker   // 2.83: short deck links
@@ -173,6 +175,9 @@ export default {
       if(path === '/api/account' || path === '/api/account/google') return onAccountApi(req, env, path, json, underLimit);
       if(path === '/api/maker') return onMaker(req, env, json);   // 4.13: the maker panel follows the maker's profile
       if(path === '/api/release') return onRelease(req, env, json);
+      if(path.startsWith('/federation/')) return onFederation(req, env, path, underLimit);
+      if(path === '/api/federation') return onFederationApi(req, env, json, underLimit);
+      if(path === '/api/public' || path.startsWith('/api/public/')) return onPublicApi(req, env, path, json, underLimit);
       if(path === '/api/wants') return onWantsApi(req, env, json, underLimit);
       if(path === '/api/backup') return onBackupApi(req, env, json);
       if(path === '/api/deck' || path.startsWith('/api/deck/')) return onDeckApi(req, env, path, json, underLimit);
@@ -198,7 +203,7 @@ export default {
       if(DATA_FILES.has(name) && (req.method === 'GET' || req.method === 'HEAD')) return onData(name, req);
       { const held = await releaseServe(req, env, ctx); if(held) return held; }
     }catch(e){
-      console.log('error', path, String(e && e.stack || e));
+      console.log('error', path.replace(/(shares|d|deck|public)\/[^/]+/, '$1/…'), String(e && e.stack || e));
       return json({ ok: false, error: 'server' }, 500);
     }
     return env.ASSETS.fetch(req);
