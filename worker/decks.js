@@ -5,6 +5,7 @@
    GET /api/deck/<code> gives the app the deck back ("Open in Deckhand").
    Sharing the same deck again updates the same link: the device proves it
    is the one that made it with its own secret key (only a hash is kept). */
+import { INVITE_RE, onInvitePage } from './invite.js';
 import { onWantsPage } from './wants.js';
 import { kvStore } from './store.js';
 import { oldAppsOut } from './release.js';
@@ -295,10 +296,9 @@ var pv=document.getElementById('pv');if(matchMedia('(hover:hover)').matches){doc
 
 export async function onDeckPage(req, env, path, site){
   const id = path.split('/')[2] || '';
-  // 3.38: /d/P<code> is a profile invite -- the Android app opens /d/ links itself
-  if(/^P[A-Z0-9]{8}$/.test(id)) return Response.redirect(site.replace(/\/$/, '') + '/?ds=' + id, 302);
-  // 3.40: /d/G<code> is a playgroup invite
-  if(/^G[A-Z0-9]{8}$/.test(id)) return Response.redirect(site.replace(/\/$/, '') + '/?dg=' + id, 302);
+  // 3.38, 3.40: /d/P<code> and /d/G<code> invite you as a friend or to a playgroup
+  // (the Android app opens /d/ links itself); 4.87: with a page that says so
+  if(INVITE_RE.test(id)) return onInvitePage(req, env, id, site.replace(/\/$/, ''));
   // 4.75: /d/A<code> brings a sign-in back into the app
   if(/^A[A-Z0-9]{8}$/.test(id)) return Response.redirect(site.replace(/\/$/, '') + '/?ds=' + id, 302);
   // 4.8: /d/W<code> is a shared Wants list
