@@ -11791,10 +11791,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.89';
+const APP_VERSION = '4.90';
 const CHANGELOG_NOTES = {
-  en: ['mtgdeckhand friends: see who is online', 'And roughly what they are doing'],
-  nl: ['Vrienden op mtgdeckhand: wie is online', 'En ongeveer wat ze aan het doen zijn']
+  en: ['Links also work with mtgdeckhand.com', 'Shared deck: become friends', 'Paste a mtgdeckhand link to add a friend'],
+  nl: ['Links werken ook met mtgdeckhand.com', 'Gedeeld deck: word vrienden', 'Plak een mtgdeckhand-link: vriend erbij']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -11803,6 +11803,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-26';
 const CHANGELOG_HISTORY = [
+  { v: '4.89', d: '2026-12-26', en: ['mtgdeckhand friends: see who is online', 'And roughly what they are doing'], nl: ['Vrienden op mtgdeckhand: wie is online', 'En ongeveer wat ze aan het doen zijn'] },
   { v: '4.88', d: '2026-12-25', en: ['Sync: uses much less data'], nl: ['Synchroniseren: veel minder data'] },
   { v: '4.87', d: '2026-12-25', en: ['Invite link: says who invites you', 'Invite is kept until you are signed in'], nl: ['Uitnodigingslink: toont wie je uitnodigt', 'Uitnodiging blijft staan tot je inlogt'] },
   { v: '4.86', d: '2026-12-25', en: ['Friends see your deck’s games and charts', 'Shared link: game results go along', 'Collection: card count at top is gone'], nl: ['Vrienden zien potjes en analyse van deck', 'Gedeelde link: speelresultaten gaan mee', 'Collectie: aantal kaarten bovenin weg'] },
@@ -23037,7 +23038,7 @@ function linkGamesSoon(d){
   clearTimeout(_linkGT[d.id]);
   _linkGT[d.id] = setTimeout(async ()=>{ try{
     const p = await deckSharePayload(d, true);
-    const q = await fetch(deckShareBase() + '/api/deck', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: deckShareKey(), id: d.shareId, games: p.games, wr: p.x.wr }) });
+    const q = await fetch(deckShareBase() + '/api/deck', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: deckShareKey(), id: d.shareId, games: p.games, wr: p.x.wr, fid: acctOn() ? profPid() : '' }) });
     if(q.ok || q.status === 404) linkGSeen(d, true);   // 404: withdrawn, or another device's link
   }catch(e){} }, 6000);
 }
@@ -23102,7 +23103,7 @@ async function publishDeckShare(d){
   const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const tm = setTimeout(()=>{ try{ ctl && ctl.abort(); }catch(e){} }, 9000);
   try{
-    const deck = await deckSharePayload(d, true);
+    const deck = await deckSharePayload(d, true); if(acctOn()) deck.fid = profPid();   // 4.90: so the one who opens it can become friends
     { const fc = new Map(), put = (c, b)=>{ if(!c || !c.name) return; const k = b + '|' + c.name + '|' + (c.id || ''), e = fc.get(k); if(e) e.q += (c.qty || 1); else fc.set(k, { n: c.name, q: c.qty || 1, b, s: c.id || '', o: c.oracle_id || '' }); };   // 4.78: for other Deckhand servers
       deckLeaders(d).forEach(c=>put(c, 'commander')); (d.cards || []).forEach(c=>put(c, 'main')); (d.maybeboard || []).forEach(c=>put(c, 'maybeboard')); deck.fc = [...fc.values()]; }
     const r = await fetch(deckShareBase() + '/api/deck', { method: 'POST', headers: { 'content-type': 'application/json' },
@@ -23585,7 +23586,7 @@ async function profInvite(){
    account window, and a restart. Who it is from: /api/invite. */
 const PROF_INV_LS = 'friendInvite';
 function profInvSet(c){ try{ if(c) localStorage.setItem(LS_PREFIX + PROF_INV_LS, JSON.stringify({ c, t: Date.now() })); else localStorage.removeItem(LS_PREFIX + PROF_INV_LS); }catch(e){} }
-function profInvGet(){ try{ const o = JSON.parse(localStorage.getItem(LS_PREFIX + PROF_INV_LS) || 'null'); return o && /^[A-Z0-9]{8}$/.test(o.c || '') && Date.now() - o.t < 14 * 86400000 ? o.c : ''; }catch(e){ return ''; } }
+function profInvGet(){ try{ const o = JSON.parse(localStorage.getItem(LS_PREFIX + PROF_INV_LS) || 'null'); return o && (/^[A-Z0-9]{8}$/.test(o.c || '') || o.c === friendIdOf(o.c)) && Date.now() - o.t < 14 * 86400000 ? o.c : ''; }catch(e){ return ''; } }
 async function inviteWho(id){
   try{
     const ctl = new AbortController(), tm = setTimeout(()=>ctl.abort(), 4000);
@@ -23596,8 +23597,30 @@ async function inviteWho(id){
 }
 let _profInvT = null;
 function friendInviteWait(){ const c = profInvGet(); if(!c) return; clearInterval(_profInvT); _profInvT = whenCalm(()=>{ _profInvT = null; profAccept(c); }); }
+/* 4.90: the ID of a player in a text or a link: ours (16 hex) or one on
+   mtgdeckhand.com. That is a friend request, not a code: the other accepts. */
+function friendIdOf(v){
+  v = String(v || '').trim();
+  let m = v.match(/^mage-?([0-9a-f]{12})(?:@mtgdeckhand)?$/) || v.match(/\/\/mtgdeckhand\.com\/[^\s#]*[?&]invite=mage-([0-9a-f]{12})(?![0-9a-z])/) || v.match(/\/d\/mage-?([0-9a-f]{12})(?![0-9A-Za-z])/);
+  if(m) return 'mage-' + m[1] + '@mtgdeckhand';
+  m = v.match(/^([0-9a-f]{16})(?:@deckhand)?$/) || v.match(/\/d\/([0-9a-f]{16})(?![0-9A-Za-z])/);
+  return m ? m[1] : '';
+}
+async function profAskId(id){
+  const nl = appLang() === 'nl', ds = id.replace(/^mage-|@.*$/g, x=>x[0] === 'm' ? 'mage' : '');
+  if(!acctOn()){
+    profInvSet(id); if(!(await acctReadyCheck())) return;
+    openAccountSheet({ why: 1, then: '?ds=' + ds, inv: ds === id ? await inviteWho(id) : nl ? 'Een speler op mtgdeckhand.com nodigt je uit' : 'A player on mtgdeckhand.com invites you' });
+    return;
+  }
+  profInvSet('');
+  if(id === profPid()){ toast(nl ? 'Dat is je eigen uitnodiging.' : 'That is your own invite.'); return; }
+  if(profFriends().concat(profFar()).some(f=>f.pid === id)){ openSharedSheet(id); return; }
+  openFriendAdd(null, id);
+}
 async function profAccept(code){
   const nl = appLang() === 'nl';
+  if(friendIdOf(code)) return profAskId(friendIdOf(code));
   code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^P(?=[A-Z0-9]{8}$)/, '');
   if(code.length !== 8){ toast(nl ? 'Die code klopt niet.' : 'That code is not right.'); return false; }
   if(!profKey(false)){ profInvSet(code); if(!(await acctGate('?ds=P' + code, await inviteWho('P' + code)))) return false; }   // 4.75: the invite comes back after signing in (4.87: also when you close that window first)
@@ -23686,6 +23709,7 @@ function profCheckLink(){
       return;
     }
     if(/^W[A-Z0-9]{8}$/.test(ds)){ history.replaceState(history.state, '', location.pathname); setTimeout(()=>openWantsOffer(ds), 900); return; }   // 4.8: a shared Wants list
+    if(friendIdOf(ds)){ history.replaceState(history.state, '', location.pathname); profInvSet(friendIdOf(ds)); friendInviteWait(); return; }   // 4.90
     if(!/^P[A-Z0-9]{8}$/.test(ds)){ if(profKey(false)) friendInviteWait(); return; }   // 4.87: one that still waited for the account
     history.replaceState(history.state, '', location.pathname);
     profInvSet(ds.slice(1)); friendInviteWait();
@@ -23747,14 +23771,14 @@ function peerToShare(p, server){
 }
 /* One field for everything: a name, an address, an invite code or a link.
    With fr: the friends of that friend. */
-function openFriendAdd(fr){
+function openFriendAdd(fr, q){   // q (4.90): look for this one at once
   const nl = appLang() === 'nl', T = (a, b)=>nl ? a : b, me = profReqs().me;
   const el = xSheet('frSheet', `
     ${fr ? `<button type="button" class="ghost-btn" data-xclose style="margin:0;width:100%;">${T('Sluiten', 'Close')}</button>` : `<div class="soc-write"><input id="frQ" maxlength="300" autocapitalize="none" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="${T('Naam, adres, code of link', 'Name, address, code or link')}" aria-label="${T('Zoek een speler', 'Find a player')}"><button type="button" class="primary-btn" id="frGo">${T('Zoek', 'Find')}</button></div>`}
     <div class="pev-list" id="frList" aria-live="polite"></div>
     ${fr ? '' : `<button type="button" class="ghost-btn" id="frInv" style="margin:0;width:100%;">${T('Nodig iemand uit met een link', 'Invite someone with a link')}</button>
     ${me && me.address ? `<button type="button" class="pev" id="frMine"><span class="ib">${ICONS.copy || ICONS.people}</span><span class="pev-t"><b class="pev-c">${T('Jouw adres', 'Your address')}</b> ${escapeHtml(me.address)}</span></button>` : ''}`}
-    <div class="bc-head"><div><b>${fr ? T('Vrienden van ', 'Friends of ') + escapeHtml(fr.name || '') : T('Vriend zoeken', 'Find a friend')}</b>${fr ? '' : `<span>${T('De hele naam, zoals je vriend hem in Deckhand heeft.', 'The whole name, as your friend has it in Deckhand.')}${profReqs().fed.on ? ' ' + T('Of het ID van iemand op mtgdeckhand.com.', 'Or the ID of someone on mtgdeckhand.com.') : ''}</span>`}</div></div>`);
+    <div class="bc-head"><div><b>${fr ? T('Vrienden van ', 'Friends of ') + escapeHtml(fr.name || '') : T('Vriend zoeken', 'Find a friend')}</b>${fr ? '' : `<span>${T('De hele naam, zoals je vriend hem in Deckhand heeft.', 'The whole name, as your friend has it in Deckhand.')}${profReqs().fed.on ? ' ' + T('Of het ID of de link van iemand op mtgdeckhand.com.', 'Or the ID or link of someone on mtgdeckhand.com.') : ''}</span>`}</div></div>`);
   const list = el.querySelector('#frList'), note = (t)=>{ list.innerHTML = `<p class="hint" style="margin:0;">${escapeHtml(t)}</p>`; };
   const show = (people)=>{
     list.innerHTML = people.map(x=>`<div class="pev">${avHtml(x)}<span class="pev-t"><b>${escapeHtml(x.name || T('Naamloos', 'No name'))}</b>${x.handle ? `<br><small>${escapeHtml(x.far ? T('op ', 'on ') + x.far : x.handle)}</small>` : ''}</span>${
@@ -23780,6 +23804,7 @@ function openFriendAdd(fr){
   const find = async ()=>{
     const v = inp.value.trim(); if(!v) return;
     if(deckLinkKind(v)){ await leave(); deckLinkOpen(v); return; }
+    const fid = friendIdOf(v);   // 4.90
     const inv = v.match(/\/d\/([PG])([A-Za-z0-9]{8})(?:[/?#]|$)/) || v.match(/^([PG])?([A-Za-z0-9]{4}-[A-Za-z0-9]{4})$/i);
     const useCode = async (g, c)=>{ await leave(); if(String(g || '').toUpperCase() === 'G') groupInviteShow(c.toUpperCase().replace('-', '')); else profAccept(c); };
     if(inv){ useCode(inv[1], inv[2]); return; }
@@ -23789,7 +23814,7 @@ function openFriendAdd(fr){
       await leave(); openAccountSheet({ why: 1 }); return;
     }
     note('…');
-    const j = await profCall({ action: 'psearch', q: v }, false);
+    const j = await profCall({ action: 'psearch', q: fid || v }, false);
     if(!el.isConnected) return;
     if(!j || !j.ok){ note(j && j.error === 'query' ? T('Typ de hele naam.', 'Type the whole name.') : friendErr(j)); return; }
     const down = j.down ? T(`Zoeken bij ${j.down} lukt nu even niet. Probeer het zo nog eens.`, `Searching at ${j.down} does not work right now. Try again in a moment.`) : '';   // 4.80
@@ -23802,6 +23827,7 @@ function openFriendAdd(fr){
   inp.addEventListener('keydown', e=>{ if(e.key === 'Enter') find(); });
   el.querySelector('#frInv').addEventListener('click', async ()=>{ await leave(); profInvite(); });
   el.querySelector('#frMine')?.addEventListener('click', async ()=>{ try{ await navigator.clipboard.writeText(me.address); toast(T('Je adres is gekopieerd.', 'Your address is copied.')); }catch(e){} });
+  if(q){ inp.value = q; find(); }
 }
 /* decks set to Public, by everyone */
 const _pub = { q: '', fmt: '', sort: 'new', list: null, next: '', n: 0, err: 0, find: 0 };
@@ -24849,6 +24875,7 @@ function dvWire(d){
     const nl = appLang() === 'nl', T = (a, b)=>nl ? a : b;
     openTileMenu(ev.currentTarget, [
       { label: T('Vergelijk met\u2026', 'Compare with\u2026'), fn: ()=>openDeckVsDeck(d) },
+      ...(v.fid && v.fid !== profPid() && !profFriends().some(f=>f.pid === v.fid) ? [{ label: T('Word vrienden', 'Become friends'), fn: ()=>profAskId(v.fid) }] : []),   // 4.90
       ...(!v.pid ? [] : [
       { label: T('Voorstellen: erbij en eruit', 'Suggestions: adds and cuts'), fn: ()=>openSgList(d) },
       { label: T('Daag uit met dit deck', 'Challenge this deck'), fn: ()=>openXNew('chal', { pid: v.pid, name: v.by, tdeck: d.name }) },
@@ -24902,7 +24929,7 @@ async function viewDeckShow(sh, o){
     format: (x.f && FMT_SPEC[x.f]) ? x.f : (adm ? 'commander' : 'standard'), createdAt: Date.now(), updatedAt: Date.now() };
   if(sh.prints && sh.prints.length) try{ await viewPrints(d, sh.prints); }catch(e){}   // without them: the usual printing
   adm = d.admiral; par = d.partner;
-  d._view = { pid, id, pub: o.pub || '', peer: o.peer || '', by: o.by || (fr && fr.name) || x.by || sh.by || '', counts: o.counts || { l: 0, c: 0, me: 0 } };
+  d._view = { pid, id, pub: o.pub || '', peer: o.peer || '', fid: o.fid || '', by: o.by || (fr && fr.name) || x.by || sh.by || '', counts: o.counts || { l: 0, c: 0, me: 0 } };
   d._view.frozen = { name: d.name, admiral: adm, partner: par, cards: d.cards.slice(), maybeboard: d.maybeboard.slice(), primer: d.primer, description: d.description, playLog: log.slice() };
   d._view.sig = DV_SIG(d);
   if(!state._viewDeck || state.activeDeckId !== state._viewDeck.id) state._viewPrev = state.activeDeckId;
@@ -25846,17 +25873,19 @@ function pendingShareToken(){
     if(q) return q;
     const ds = new URL(location.href).searchParams.get('ds');   // 2.83: a short deck link
     if(ds && /^[A-Za-z0-9]{8}$/.test(ds)) return 'ds:' + ds;
+    if(ds && /^s[A-Za-z0-9_-]{22}$/.test(ds)) return 'peer:' + ds;   // 4.90: a deck shared from mtgdeckhand.com
   }catch(e){}
   const h = location.hash || '';
   if(h.startsWith('#deck=')) return h.slice(6);   // legacy links keep working
   return null;
 }
-async function linkDeckShow(sh){ await viewDeckShow(sh, { pid: '', id: 'link', link: 1, by: sh.by || (sh.x && sh.x.by) || '' }); }
+async function linkDeckShow(sh){ await viewDeckShow(sh, { pid: '', id: 'link', link: 1, fid: /^[0-9a-f]{16}$/.test(sh.fid || '') ? sh.fid : '', by: sh.by || (sh.x && sh.x.by) || '' }); }
 async function checkShareLink(){
   const token = pendingShareToken();
   if(!token) return false;
   history.replaceState({screen:'home'}, '', location.pathname); // don't re-import on refresh
   let payload;
+  if(token.indexOf('peer:') === 0){ appReady(); return deckLinkOpen('https://mtgdeckhand.com/share?deck=' + token.slice(5)); }
   if(token.indexOf('ds:') === 0){   // 2.83
     try{
       const r = await fetch(deckShareBase() + '/api/deck/' + token.slice(3));
@@ -46851,7 +46880,7 @@ function aboutHtml(){
     ['Je account', 'de Deckhand-site (Cloudflare) bewaart je e-mailadres, je naam en een nummer dat Google voor jou gebruikt, met een kopie van je decks, collectie, mappen, tags en instellingen. Kies je een wachtwoord, dan verlaat dat je toestel nooit: de site krijgt en bewaart alleen een versleutelde vingerafdruk. Met wachtwoord controleren we niet of het e-mailadres van jou is, en herstellen per mail kan nog niet. Je vrienden zien je naam, nooit je e-mailadres. In Extra\u2019s \u2192 Account verwijder je alles; reacties die je bij anderen schreef blijven staan.'],
     ['Gedeelde decks', 'deel je een deck met een link, dan staat dat deck (met primer, potjes en wijzigingen) op de Deckhand-site (Cloudflare) en kan iedereen met de link het zien, tot je op Stop met delen tikt.'],
     ['Vrienden, likes en reacties', 'wat je met vrienden deelt (decks, mappen, Wants) staat op de Deckhand-site (Cloudflare), samen met likes en reacties. Alleen je vrienden en speelgroepen zien het. Wie jouw hele naam of adres kent, kan je een verzoek sturen; jij beslist. Zet je een deck op Openbaar, dan kan iedereen het vinden, met jouw naam en zonder je potjes. Vrienden zien wanneer je er voor het laatst was en ongeveer wat je doet, zoals \u201cBewerkt een deck\u201d; dat zet je uit bij Meldingen instellen, onder je berichten. Word je vrienden met iemand op mtgdeckhand.com, de Deckhand van Remo, dan krijgt die site je naam, je ID, sinds wanneer je meedoet en de kaart op je profiel, niet je decks.'],
-    ['Decklinks van andere Deckhand-sites', 'plak je een link van mtgdeckhand.com, dan haalt onze site dat deck daar op. Van jou gaat niets mee en het deck wordt niet bewaard. Andersom kan die site een deck ophalen dat jij met een link deelde, zonder je naam.'],
+    ['Links van en naar mtgdeckhand.com', 'wie jouw uitnodiging of decklink opent en die app gebruikt, kan daar verder: vrienden worden of het deck overnemen. Plak je een link van mtgdeckhand.com, dan haalt onze site dat deck daar op. Van jou gaat niets mee en het deck wordt niet bewaard. Andersom kan die site een deck ophalen dat jij met een link deelde, zonder je naam.'],
     ['De verhuizing', 'toen Deckhand naar een nieuw adres ging, gingen je gegevens één keer via de Deckhand-site (Cloudflare) van het oude naar het nieuwe adres, met een eenmalige code. Zodra de app ze ophaalt, zijn ze daar weer weg.'],
     ['Beschermde opslag', 'de app vraagt Android of zijn opslag beschermd mag blijven, zodat het systeem hem niet opruimt als je telefoon vol raakt. In Extra\u2019s → Back-up zie je of dat gelukt is.']
   ] : [
@@ -46866,7 +46895,7 @@ function aboutHtml(){
     ['Your account', 'the Deckhand site (Cloudflare) keeps your email address, your name and a number Google uses for you, with a copy of your decks, collection, binders, tags and settings. Choose a password and it never leaves your device: the site gets and keeps only a scrambled fingerprint. With a password we do not check that the email address is yours, and a reset by mail is not possible yet. Friends see your name, never your email address. Extras \u2192 Account deletes it all; comments you wrote on other people\u2019s decks stay.'],
     ['Shared decks', 'share a deck by link and that deck (with primer, games and changes) is kept on the Deckhand site (Cloudflare), where anyone with the link can see it, until you tap Stop sharing.'],
     ['Friends, likes and comments', 'what you share with friends (decks, binders, Wants) is kept on the Deckhand site (Cloudflare), together with likes and comments. Only your friends and playgroups see it. Whoever knows your whole name or address can send you a request; you decide. Set a deck to Public and everyone can find it, with your name and without your games. Friends see when you were last here and roughly what you do, such as \u201cEditing a deck\u201d; switch that off under Notification settings, below your messages. Befriend someone on mtgdeckhand.com, Remo\u2019s Deckhand, and that site gets your name, your ID, since when you play here and the card on your profile, not your decks.'],
-    ['Deck links of other Deckhand sites', 'paste a link from mtgdeckhand.com and our site fetches that deck there. Nothing about you goes along and the deck is not kept. The other way round, that site can fetch a deck you shared by link, without your name.'],
+    ['Links to and from mtgdeckhand.com', 'whoever opens your invite or deck link and uses that app can go on there: become friends or take the deck. Paste a link from mtgdeckhand.com and our site fetches that deck there. Nothing about you goes along and the deck is not kept. The other way round, that site can fetch a deck you shared by link, without your name.'],
     ['The move', 'when Deckhand went to a new address, your data went once through the Deckhand site (Cloudflare) from the old address to the new one, with a one-time code. As soon as the app picks it up, it is gone from there.'],
     ['Protected storage', 'the app asks Android to keep its storage protected, so the system does not clean it up when your phone runs full. Extras → Backup shows whether that worked.']
   ];
@@ -54410,6 +54439,7 @@ function classifyShared(text){
     const m = url.match(/scryfall\.com\/card\/([a-z0-9]+)\/([a-z0-9★†]+)/i);
     if(m) return { kind: 'scryfall', set: m[1].toLowerCase(), num: m[2], url };
     if(deckLinkKind(url)) return { kind: 'deckLink', url };   // 4.78
+    if(friendIdOf(url)) return { kind: 'friend', id: friendIdOf(url) };   // 4.90
     if(/edhrec\.com|moxfield\.com|archidekt\.com/i.test(url)) return { kind: 'deckSource', url };
     return { kind: 'url', url };
   }
@@ -54427,6 +54457,7 @@ async function handleSharedIncoming(raw){
     setTimeout(()=>{ const ta = document.getElementById('pasteDeckText'); if(ta){ ta.value = text; ta.scrollTop = 0; } }, 120);
   };
   if(c.kind === 'deckLink'){ deckLinkOpen(c.url); return; }
+  if(c.kind === 'friend'){ profAskId(c.id); return; }
   if(c.kind === 'decklist'){ pasteWith(c.text); return; }
   if(c.kind === 'deckSource' || c.kind === 'url'){ pasteWith(c.url); toast('Link received — paste-import opened.'); return; }
   if(c.kind === 'scryfall' || c.kind === 'cardname'){
