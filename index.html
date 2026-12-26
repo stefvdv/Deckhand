@@ -11791,18 +11791,19 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.88';
+const APP_VERSION = '4.89';
 const CHANGELOG_NOTES = {
-  en: ['Sync: uses much less data'],
-  nl: ['Synchroniseren: veel minder data']
+  en: ['mtgdeckhand friends: see who is online', 'And roughly what they are doing'],
+  nl: ['Vrienden op mtgdeckhand: wie is online', 'En ongeveer wat ze aan het doen zijn']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
    above and set APP_DATE. The start-up note shows every release since the
    player's last visit; Extras -> What's new shows the past month (the
    button appears once there is a history: 1.0 is the starting point). */
-const APP_DATE = '2026-12-25';
+const APP_DATE = '2026-12-26';
 const CHANGELOG_HISTORY = [
+  { v: '4.88', d: '2026-12-25', en: ['Sync: uses much less data'], nl: ['Synchroniseren: veel minder data'] },
   { v: '4.87', d: '2026-12-25', en: ['Invite link: says who invites you', 'Invite is kept until you are signed in'], nl: ['Uitnodigingslink: toont wie je uitnodigt', 'Uitnodiging blijft staan tot je inlogt'] },
   { v: '4.86', d: '2026-12-25', en: ['Friends see your deck’s games and charts', 'Shared link: game results go along', 'Collection: card count at top is gone'], nl: ['Vrienden zien potjes en analyse van deck', 'Gedeelde link: speelresultaten gaan mee', 'Collectie: aantal kaarten bovenin weg'] },
   { v: '4.85', d: '2026-12-25', en: ['Friends: one toolbar, just like a deck', 'Decks: the friends tile is gone'], nl: ['Vrienden: één balk, zoals bij een deck', 'Decks: de vriendentegel is weg'] },
@@ -23168,23 +23169,25 @@ function profReqs(){ try{ const o = JSON.parse(localStorage.getItem(LS_PREFIX + 
 function profFar(){ return profReqs().fed.friends || []; }
 function frSeenAt(pid){ return (state._frSeen || {})[pid] || 0; }
 function frAgo(pid){ return Date.now() + (state._srvSkew || 0) - frSeenAt(pid); }   // the server's clock, not the phone's
-function frOnline(pid){ return !!frSeenAt(pid) && frAgo(pid) < 200000; }   // 4.79: the open app reports every two minutes
+function frOnline(pid){ return !!frSeenAt(pid) && frAgo(pid) < (String(pid).includes('@') ? 120000 : 200000); }   // 4.79: the open app reports every two minutes
 function profSeenText(pid){
   const nl = appLang() === 'nl'; if(!frSeenAt(pid)) return '';
   return frOnline(pid) ? 'online' : (nl ? 'gezien ' : 'seen ') + profAgo(Date.now() - frAgo(pid));
 }
 /* 4.80: roughly what a friend is doing, as in Remo's Deckhand */
 const FR_ACTS = { home: ['Op de startpagina', 'On the home page'], decks: ['Bladert door decks', 'Browsing decks'], deck: ['Bewerkt een deck', 'Editing a deck'], read: ['Bekijkt een deck', 'Viewing a deck'], col: ['In de collectie', 'In the collection'],
-  search: ['Zoekt kaarten', 'Searching cards'], insp: ['Zoekt inspiratie', 'Looking for inspiration'], spoil: ['Bekijkt nieuwe kaarten', 'Viewing new cards'], life: ['Speelt een potje', 'Playing a game'], trade: ['Stelt een ruil samen', 'Putting a trade together'], judge: ['Bij de judge', 'Asking the judge'], friends: ['Bij de vrienden', 'With friends'] };
+  search: ['Zoekt kaarten', 'Searching cards'], insp: ['Zoekt inspiratie', 'Looking for inspiration'], spoil: ['Bekijkt nieuwe kaarten', 'Viewing new cards'], life: ['Speelt een potje', 'Playing a game'], trade: ['Stelt een ruil samen', 'Putting a trade together'], judge: ['Bij de judge', 'Asking the judge'], friends: ['Bij de vrienden', 'With friends'],
+  scan: ['Scant kaarten', 'Scanning cards'], news: ['Leest het nieuws', 'Reading the news'], browse: ['Kijkt rond in Deckhand', 'Browsing Deckhand'] };   // 4.89
 function profActNow(){
   if(state.lifeOpen) return 'life';
+  if(document.getElementById('scanScreen')) return 'scan';
   if(state.screen === 'decklist'){ const d = getDeck(state.activeDeckId); return d && d._view ? 'read' : 'deck'; }
   if(state.screen === 'decks') return state.folderNav === SHARED_NAV ? 'friends' : 'decks';
   return { home: 'home', collection: 'col', search: 'search', browse: 'insp', spoilers: 'spoil', trade: 'trade' }[state.screen] || '';
 }
 function profDoText(pid){
   const k = appLang() === 'nl' ? 0 : 1, far = profFar().find(x=>x.pid === pid);
-  if(far) return (k ? 'On ' : 'Op ') + (far.far || '');
+  if(far && !frSeenAt(pid)) return (k ? 'On ' : 'Op ') + (far.far || '');   // 4.89: like any friend, when their site says when they were there
   if(!frSeenAt(pid)) return '';
   if(frOnline(pid)) return (FR_ACTS[(state._frAct || {})[pid]] || ['Online', 'Online'])[k];
   return (k ? 'Last online ' : 'Laatst online ') + profAgoLong(Date.now() - frAgo(pid));
@@ -23249,8 +23252,9 @@ async function openMyProfile(){
   if(!profPid()) await profRefreshFriends();
   if(shPerson(profPid())) openSharedSheet(profPid()); else toast(appLang() === 'nl' ? 'Je profiel kon niet geladen worden. Ben je online?' : 'Your profile could not be loaded. Are you online?');
 }
+let capFriendsPaint = ()=>{};
 function openCapFriends(){
-  const paint = ()=>{
+  const paint = capFriendsPaint = ()=>{
     const old = document.querySelector('#capFriends .cd-list'), y = old ? old.scrollTop : 0;
     const el = capDrop('capFriends', 'capFr', capFriendsHtml()), go = (fn)=>capDropGo('capFriends', fn);
     el.querySelector('.cd-list').scrollTop = y;
@@ -23282,6 +23286,7 @@ async function profRefreshFriends(){
   if(!j || !j.ok || !Array.isArray(j.friends)) return null;
   profPidSave(j.pid);
   const seen = {}, act = {}; j.friends.forEach(f=>{ seen[f.pid] = f.seen || 0; act[f.pid] = f.act || ''; delete f.seen; delete f.act; if(f.nick) { f.real = f.name; f.name = f.nick; } });
+  profFar().forEach(f=>{ if(frSeenAt(f.pid)){ seen[f.pid] = frSeenAt(f.pid); act[f.pid] = (state._frAct || {})[f.pid] || ''; } });   // 4.89: those come by profFarSeen
   state._frSeen = seen; state._frAct = act;   // 4.78: online changes all the time: no reason to draw the page again
   if(j.now) state._srvSkew = j.now - Date.now();
   const fd = j.fed || { on: 0, friends: [], inc: [], out: [] };   // 4.80
@@ -24337,7 +24342,7 @@ function shPersonHtml(fr, s, groups, grid, label){
     <div class="pr-ban${art ? '' : ' plain'}">${art ? `<div class="pr-art" style="background-image:url('${escapeHtml(art)}')"></div>` : ''}
       <div class="pr-id">${avHtml(fr, 2)}<b>${escapeHtml(fr.name || T('Naamloos', 'No name'))}</b></div>
       ${row(T('Naam', 'Name'), fr.nick && fr.real ? escapeHtml(fr.real) : '')}${row(T('Speelt op', 'Plays on'), far ? escapeHtml(fr.far) : '')}${row(T('Lid sinds', 'Joined'), fr.joined ? day(fr.joined) : '')}
-      ${far || fr.self ? '' : row(on ? 'Online' : T('Laatst online', 'Last online'), frSeenAt(fr.pid) ? escapeHtml(on ? (FR_ACTS[(state._frAct || {})[fr.pid]] || [T('Nu', 'Now'), 'Now'])[nl ? 0 : 1] : profAgoLong(Date.now() - frAgo(fr.pid))) : '')}
+      ${fr.self ? '' : row(on ? 'Online' : T('Laatst online', 'Last online'), frSeenAt(fr.pid) ? escapeHtml(on ? (FR_ACTS[(state._frAct || {})[fr.pid]] || [T('Nu', 'Now'), 'Now'])[nl ? 0 : 1] : profAgoLong(Date.now() - frAgo(fr.pid))) : '')}
       ${row(T('Laatst bewerkt', 'Last edited'), last && last.t ? escapeHtml(last.n || '') : '')}${row(T('Via', 'Through'), escapeHtml(gn.join(', ')))}
       ${fr.self && fr.address ? `<button type="button" class="pr-r" id="shAddr"><span>ID</span><b>${escapeHtml(fr.address)}</b></button>` : far ? row('ID', escapeHtml(fr.pid.split('@')[0])) : ''}</div>
     ${all.length ? label((fr.self ? T('Wat anderen zien', 'What others see') : T('Gedeelde decks', 'Shared decks')) + ' \u00b7 ' + all.length, fr.self ? T('Deze decks staan op Vrienden of Openbaar. Houd een deck vast om dat te wijzigen.', 'These decks are set to Friends or Public. Hold a deck to change that.') : T('Tik een deck: lijst, stats en decklog. Aanpassen kan niet, wel wijzigingen voorstellen.', 'Tap a deck: list, stats and deck log. You can\u2019t change it, but you can suggest changes.')) + grid(all.map(d=>shDeckTile(d, fr.self ? { attr: 'mdeck' } : { pid: fr.pid })).join('')) : ''}
@@ -24461,7 +24466,14 @@ function wireSharedPage(){
   on('#shLook', ()=>openMyLook());
   on('#shAddr', async ()=>{ try{ await navigator.clipboard.writeText(fr.address); toast(T('Je ID is gekopieerd.', 'Your ID is copied.')); }catch(e){} });
   on('[data-mdeck]', (t)=>openDeck(t.dataset.mdeck));
-  if(fr && fr.far) profCall({ action: 'fprof', pid: fr.pid }, false).then(j=>{ if(j && j.ok && !j.old && (j.name !== fr.name || (j.joined || 0) !== (fr.joined || 0) || (j.av || '') !== (fr.av || ''))) profRefreshFriends(); });
+  if(fr && fr.far && Date.now() - ((state._frAsk || {})[fr.pid] || 0) > 5000){
+    state._frAsk = Object.assign({}, state._frAsk, { [fr.pid]: Date.now() });
+    profCall({ action: 'fprof', pid: fr.pid }, false).then(async j=>{
+      if(!j || !j.ok) return;
+      if('seen' in j){ const was = profDoText(fr.pid); profSeenPut({ [fr.pid]: j.seen }, { [fr.pid]: j.act }); if(profDoText(fr.pid) !== was && state.folderNav === SHARED_NAV && !document.querySelector('.deckpick-scrim')) render(); }   // 4.89
+      if(!j.old && ['name', 'joined', 'av', 'ban'].some(k=>(j[k] || '') !== (fr[k] || ''))) profRefreshFriends();
+    });
+  }
   on('#gInvite', ()=>{ if(g) groupInviteShare(g); });
   on('#gMore', (t, ev)=>{
     if(!g) return;
@@ -24924,6 +24936,15 @@ async function profOpenFriendDeck(pid, id, openSocial){
   if(typeof openViewDeck === 'function'){ openViewDeck(pid, id, openSocial); return; }   // 3.43: a decklist, like your own
   openShowcase(j.deck.x, { share: j.deck, social: { pid, id, open: !!openSocial } });   // inside the app: back closes it like any page
 }
+function profSeenPut(on, act){ state._frSeen = Object.assign({}, state._frSeen, on); state._frAct = Object.assign({}, state._frAct, act); profSeenPaint(); }
+/* 4.89: the same for friends on the other Deckhand, by way of our server */
+async function profFarSeen(){
+  if(!profFar().length || document.visibilityState !== 'visible') return;
+  const was = capFriends().map(f=>f.pid + frOnline(f.pid)).join(), j = await profCall({ action: 'fseen' }, false);
+  if(!j || !j.ok) return;
+  profSeenPut(j.on || {}, j.act || {});
+  if(document.getElementById('capFriends') && capFriends().map(f=>f.pid + frOnline(f.pid)).join() !== was) capFriendsPaint();
+}
 let _profPollT = null, _profPollBusy = false, _profHeavyAt = 0;
 async function profPollInbox(){
   if(_profPollBusy || !profKey(false)) return;
@@ -24935,7 +24956,8 @@ async function profPollInbox(){
     profPidSave(j.pid);
     const fresh = (j.events || []).filter(e=>e && e.n > since);
     if(j.now) state._srvSkew = j.now - Date.now();
-    if(j.on){ state._frSeen = Object.assign({}, state._frSeen, j.on); state._frAct = Object.assign({}, state._frAct, j.act); profSeenPaint(); }   // 4.79: who is here, a light look
+    if(j.on) profSeenPut(j.on, j.act);
+    profFarSeen();   // 4.79: who is here, a light look; 4.89: on the other Deckhand too
     if(fresh.length || Date.now() - _profHeavyAt > 280000){   // the friends' decks and my counts: every five minutes, as before
       _profHeavyAt = Date.now();
       profCountsRefresh(fresh.some(e=>e.k === 'like' || e.k === 'cmt'));   // 3.43
@@ -24981,8 +25003,8 @@ function profStartPolling(){
   try{ const n = window.DeckhandNotify; if(n && typeof n.setSocialWatch === 'function') n.setSocialWatch(profKey(false)); }catch(e){}
   setTimeout(profAskBattery, 4000);
   clearInterval(_profPollT);
-  let n = 0;   // 4.80: with the friends in view every half minute, else every two
-  _profPollT = setInterval(()=>{ n++; if(document.visibilityState !== 'visible') return; if(n % 4 === 0 || document.getElementById('capFriends') || (state.screen === 'decks' && state.folderNav === SHARED_NAV)) profPollInbox(); }, 30000);
+  let n = 0;   // 4.80: with the friends in view every half minute, else every two (4.89: a minute and a half with a friend on the other Deckhand, where online means: heard from within two minutes)
+  _profPollT = setInterval(()=>{ n++; if(document.visibilityState !== 'visible') return; if(n % (profFar().length ? 3 : 4) === 0 || document.getElementById('capFriends') || (state.screen === 'decks' && state.folderNav === SHARED_NAV)) profPollInbox(); }, 30000);
   profPollInbox();
 }
 document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState === 'visible' && profKey(false)) setTimeout(profPollInbox, 1500); });
