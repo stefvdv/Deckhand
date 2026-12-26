@@ -11791,10 +11791,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.90';
+const APP_VERSION = '4.91';
 const CHANGELOG_NOTES = {
-  en: ['Links also work with mtgdeckhand.com', 'Shared deck: become friends', 'Paste a mtgdeckhand link to add a friend'],
-  nl: ['Links werken ook met mtgdeckhand.com', 'Gedeeld deck: word vrienden', 'Plak een mtgdeckhand-link: vriend erbij']
+  en: ['mtgdeckhand links: also on a new device'],
+  nl: ['mtgdeckhand-links: ook op nieuw toestel']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -11803,6 +11803,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-26';
 const CHANGELOG_HISTORY = [
+  { v: '4.90', d: '2026-12-26', en: ['Links also work with mtgdeckhand.com', 'Shared deck: become friends', 'Paste a mtgdeckhand link to add a friend'], nl: ['Links werken ook met mtgdeckhand.com', 'Gedeeld deck: word vrienden', 'Plak een mtgdeckhand-link: vriend erbij'] },
   { v: '4.89', d: '2026-12-26', en: ['mtgdeckhand friends: see who is online', 'And roughly what they are doing'], nl: ['Vrienden op mtgdeckhand: wie is online', 'En ongeveer wat ze aan het doen zijn'] },
   { v: '4.88', d: '2026-12-25', en: ['Sync: uses much less data'], nl: ['Synchroniseren: veel minder data'] },
   { v: '4.87', d: '2026-12-25', en: ['Invite link: says who invites you', 'Invite is kept until you are signed in'], nl: ['Uitnodigingslink: toont wie je uitnodigt', 'Uitnodiging blijft staan tot je inlogt'] },
@@ -23588,6 +23589,7 @@ const PROF_INV_LS = 'friendInvite';
 function profInvSet(c){ try{ if(c) localStorage.setItem(LS_PREFIX + PROF_INV_LS, JSON.stringify({ c, t: Date.now() })); else localStorage.removeItem(LS_PREFIX + PROF_INV_LS); }catch(e){} }
 function profInvGet(){ try{ const o = JSON.parse(localStorage.getItem(LS_PREFIX + PROF_INV_LS) || 'null'); return o && (/^[A-Z0-9]{8}$/.test(o.c || '') || o.c === friendIdOf(o.c)) && Date.now() - o.t < 14 * 86400000 ? o.c : ''; }catch(e){ return ''; } }
 async function inviteWho(id){
+  if(/^mage/.test(id)) return appLang() === 'nl' ? 'Een speler op mtgdeckhand.com nodigt je uit' : 'A player on mtgdeckhand.com invites you';   // 4.90
   try{
     const ctl = new AbortController(), tm = setTimeout(()=>ctl.abort(), 4000);
     const j = await fetch(deckShareBase() + '/api/invite/' + id, { signal: ctl.signal }).then(x=>x.json()).finally(()=>clearTimeout(tm));
@@ -23610,7 +23612,7 @@ async function profAskId(id){
   const nl = appLang() === 'nl', ds = id.replace(/^mage-|@.*$/g, x=>x[0] === 'm' ? 'mage' : '');
   if(!acctOn()){
     profInvSet(id); if(!(await acctReadyCheck())) return;
-    openAccountSheet({ why: 1, then: '?ds=' + ds, inv: ds === id ? await inviteWho(id) : nl ? 'Een speler op mtgdeckhand.com nodigt je uit' : 'A player on mtgdeckhand.com invites you' });
+    openAccountSheet({ why: 1, then: '?ds=' + ds, inv: await inviteWho(ds) });
     return;
   }
   profInvSet('');
@@ -47766,7 +47768,7 @@ function openAccountSheet(o){
     }, { ok: T('Verwijderen', 'Delete'), danger: true }));
     return;
   }
-  const pend = { v: acctHex(32), t: Date.now(), gate: o.gate ? 1 : 0, link: o.link ? 1 : 0, then: /^\?d[sg]=[A-Za-z0-9]{8,9}$/.test(o.then || '') ? o.then : '' };
+  const pend = { v: acctHex(32), t: Date.now(), gate: o.gate ? 1 : 0, link: o.link ? 1 : 0, then: /^\?d[sg]=(?:[A-Za-z0-9]{8,9}|[0-9a-f]{16}|mage-?[0-9a-f]{12})$/.test(o.then || '') ? o.then : '' };
   const waitCode = (hint)=>{ el.querySelector('#acWait').hidden = false; el.querySelector('#acHint').textContent = hint;
     setTimeout(()=>{ el.querySelector('.bk-actions').hidden = true; const f = el.querySelector('#acForm'); if(f) f.hidden = true; }, 50); };   // after the tap itself has opened the window
   const finish = async (code)=>{
@@ -56865,8 +56867,8 @@ function accessGate(){
   const full = ()=>{ const f = el.querySelector('#gateFull'); if(f) f.hidden = used || !(_acctSite && _acctSite.full); };
   if(_acctSite) full(); else acctReadyCheck(true).then(full);
   // where the link that brought you here leads, once you are in
-  const m = /^\?(?:ds|dg)=[A-Za-z0-9]{8,9}$/.exec(location.search);
-  const iv = m && /=([PG][A-Z0-9]{8})$/.exec(m[0]);
+  const m = /^\?(?:ds|dg)=(?:[A-Za-z0-9]{8,9}|[0-9a-f]{16}|mage-?[0-9a-f]{12})$/.exec(location.search);   // 4.90: also the ID of a player
+  const iv = m && /=([PG][A-Z0-9]{8}|[0-9a-f]{16}|mage-?[0-9a-f]{12})$/.exec(m[0]);
   if(iv) inviteWho(iv[1]).then(w=>{ if(!w) return; const b = el.querySelector('.move-txt b'); if(b) b.textContent = w; });   // 4.87
   el.querySelector('#gateGo').addEventListener('click', async (e)=>{
     const b = e.currentTarget; b.disabled = true; const on = await acctReadyCheck(); b.disabled = false;
@@ -57415,7 +57417,7 @@ lsBigReady().then(()=>loadDecksIndex()).then(async ()=>{
   try{ if(await moveOut()) return; if(await moveIn()) return; }catch(e){}   // 2.67: the move
   try{ acctCheckLink(); }catch(e){}   // 4.75: back from signing in
   // 4.81: with an account. 4.82: said once, then you can look around; a shared deck opens right away
-  if(!accessOk() && !localStorage.getItem(LS_PREFIX + 'acctLook') && !/^ds:/.test(pendingShareToken() || '') && (!accessUsed() || await accessReach())){ accessGate(); return; }
+  if(!accessOk() && !localStorage.getItem(LS_PREFIX + 'acctLook') && !/^(?:ds|peer):/.test(pendingShareToken() || '') && (!accessUsed() || await accessReach())){ accessGate(); return; }
   accessCleanUrl();
   try{ profCheckLink(); }catch(e){}   // 3.38: a profile invite
   setTimeout(()=>{ try{ wantsAutoSync(); }catch(e){} }, 15000);   // 4.8: the shared Wants list stays up to date
