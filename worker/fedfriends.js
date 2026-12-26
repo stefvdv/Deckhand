@@ -24,6 +24,9 @@ import { kvStore } from './store.js';
 import { acctTables } from './accounts.js';
 
 const PEER = { alias: 'mtgdeckhand', host: 'mtgdeckhand.com', keyid: 'mtgdeckhand-1' };
+/* 4.90: straight to the friends page of the other Deckhand, with the ID of one of our players */
+export const farFriendUrl = (pid)=>'https://' + PEER.host + '/share?go=playgroup&invite=' + pid + '@deckhand';
+export const farDeckUrl = (list)=>'https://' + PEER.host + '/?share_text=' + encodeURIComponent(list);
 const KEYID = 'deckhand-1', BASE = '/federation/v1';
 const OURS = /^([0-9a-f]{16})@deckhand$/, THEIRS = /^mage-[0-9a-f]{12}@mtgdeckhand$/;
 const UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -84,7 +87,7 @@ const closing = (db, id)=>[
 ];
 const tomb = (db, id, pid, other, dir)=>db.prepare("INSERT INTO fed_link (id, pid, other, dir, st, t) VALUES (?, ?, ?, ?, 'removed', ?) ON CONFLICT (id) DO NOTHING").bind(id, pid, other, dir, Date.now());
 /* a player of ours, as others may see them: only with an account */
-async function player(db, pid){
+export async function player(db, pid){
   const a = await db.prepare('SELECT t FROM acct WHERE pid = ?').bind(pid).first(); if(!a) return null;
   const p = (await kvStore(db, 'prof').get('p:' + pid, { type: 'json' })) || {};
   const n = String(p.name || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 80).trim();

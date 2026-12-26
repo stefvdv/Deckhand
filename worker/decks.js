@@ -9,9 +9,10 @@ import { INVITE_RE, onInvitePage } from './invite.js';
 import { onWantsPage } from './wants.js';
 import { kvStore } from './store.js';
 import { oldAppsOut } from './release.js';
+import { fedCaps, player, farDeckUrl } from './fedfriends.js';
 
 const MAX = 400_000;                       // characters of one shared deck
-const ID_RE = /^[A-Za-z0-9]{8}$/;
+const ID_RE = /^[A-Za-z0-9]{8}$/, FID = /^[0-9a-f]{16}$/;   // fid (4.90): who shares it, to become friends with
 const esc = (s)=>String(s == null ? '' : s).replace(/[&<>"']/g, c=>({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sha = async (s)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))).map(b=>b.toString(16).padStart(2, '0')).join('');
 const newId = ()=>{
@@ -56,7 +57,7 @@ export async function onDeckApi(req, env, path, json, underLimit){
     if(!id || !old || !old.d) return json({ ok: false, error: 'gone' }, 404);
     if(!(await underLimit(db, 'dk|' + await sha(req.headers.get('cf-connecting-ip') || ''), 120)) || !(await underLimit(db, 'dk|all', 5000))) return json({ ok: false, error: 'limit' }, 429);
     const g = body.games && typeof body.games === 'object' ? body.games : null, wr = body.wr && typeof body.wr === 'object' ? { w: +body.wr.w || 0, l: +body.wr.l || 0 } : null;
-    const d = Object.assign({}, old.d, { games: g, t: Date.now() }); if(d.x) d.x = Object.assign({}, d.x, { wr });
+    const d = Object.assign({}, old.d, { games: g, t: Date.now() }); if(FID.test(body.fid || '')) d.fid = body.fid; if(d.x) d.x = Object.assign({}, d.x, { wr });
     if(JSON.stringify(d).length > MAX) return json({ ok: false, error: 'size' }, 413);
     await st.setJSON(id, { o: owner, d });
     return json({ ok: true, id });
@@ -173,7 +174,12 @@ function plainText(d){
   return out.join('\n');
 }
 
-export function deckPageHtml(d, id, site, ask){   // ask: players still come in by invitation (before 4.81)
+/* 4.90: the list for the import of mtgdeckhand.com */
+function farList(d){
+  const out = ['Commander'].concat(arr(d.leaders).map(c=>'1 ' + c.n), '', 'Deck', cardsOf(d).map(c=>qn(c) + ' ' + c.n));
+  return (arr(d.leaders).length ? out : out.slice(3)).join('\n');
+}
+export function deckPageHtml(d, id, site, ask, o = {}){   // o: { far, friend } (4.90)   // ask: players still come in by invitation (before 4.81)
   const nl = d.lang === 'nl';
   const T = (a, b)=>nl ? a : b;
   const L = (Array.isArray(d.leaders) ? d.leaders : []).filter(c=>c && c.n), st = d.stats || {}, g = d.games && typeof d.games === 'object' ? d.games : null;
@@ -203,7 +209,7 @@ export function deckPageHtml(d, id, site, ask){   // ask: players still come in 
   const log = Array.isArray(d.log) && d.log.length ? `<details class="box fold"><summary><h2>${T('Wijzigingen', 'Changes')} <span>${d.log.length}</span></h2></summary><ul class="log">${d.log.map(e=>`<li><span class="d">${esc(e.d)}</span><span class="a ${esc(e.k)}">${esc(e.a)}</span> ${esc(e.n)}</li>`).join('')}</ul></details>` : '';
   const desc = d.desc ? `<section class="box"><h2>${T('Over dit deck', 'About this deck')}</h2><p class="pre">${esc(d.desc)}</p></section>` : '';
   const primer = d.primer ? `<section class="box"><h2>Primer</h2><p class="pre">${esc(d.primer)}</p></section>` : '';
-  const texts = { mox: moxText(d), arch: archText(d), txt: plainText(d) };
+  const texts = { mox: moxText(d), arch: archText(d), txt: plainText(d), far: farList(d) };
   const openUrl = site + '/?ds=' + id;
   let updated = ''; try{ updated = d.t ? new Date(num(d.t)).toISOString().slice(0, 10) : ''; }catch(e){}
   return `<!doctype html><html lang="${nl ? 'nl' : 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -256,11 +262,13 @@ footer{color:var(--sub);font-size:12px;text-align:center;margin-top:20px}footer 
 <div class="wrap">
 <div class="btns">
 <a class="btn main" href="${esc(openUrl)}">${T('Open in Deckhand', 'Open in Deckhand')}</a>
+${o.far && !adm && cardsOf(d).length ? `<a class="btn" id="far" target="_blank" rel="noopener" href="${esc(farDeckUrl(texts.far))}">${T('Open in mtgdeckhand.com', 'Open in mtgdeckhand.com')}</a>` : ''}
 <button class="btn" data-copy="mox">${T('Kopieer voor Moxfield', 'Copy for Moxfield')}</button>
 <button class="btn" data-copy="arch">${T('Kopieer voor Archidekt', 'Copy for Archidekt')}</button>
 <button class="btn" data-copy="txt">${T('Kopieer lijst', 'Copy list')}</button>
 <button class="btn" id="dl">${T('Download .txt', 'Download .txt')}</button>
 </div>
+${o.friend ? `<div class="ask"><span>${T('Gedeeld door', 'Shared by')} <b>${esc(o.friend.name)}</b></span> <a class="btn" style="padding:6px 12px;margin-left:6px" href="${esc(site)}/d/${o.friend.pid}">${T('Word vrienden', 'Become friends')}</a></div>` : ''}
 ${ask ? `<div class="ask" id="ask"><span>${T('Nog geen Deckhand? Deckhand is op uitnodiging.', 'No Deckhand yet? Deckhand is by invitation.')}</span> <button class="btn" id="askBtn" style="padding:6px 12px;margin-left:6px">${d.by ? T('Vraag ' + esc(d.by) + ' om een uitnodiging', 'Ask ' + esc(d.by) + ' for an invite') : T('Vraag een uitnodiging', 'Ask for an invite')}</button>
 <form id="askF"><input id="askN" maxlength="60" placeholder="${T('Je naam', 'Your name')}" autocomplete="name"><input id="askM" maxlength="200" placeholder="${T('Bericht (optioneel)', 'Message (optional)')}"><button class="btn main" type="submit">${T('Versturen', 'Send')}</button></form>
 <div class="st" id="askS"></div></div>` : `<div class="ask"><span>${T('Nog geen Deckhand? Maak een gratis account.', 'No Deckhand yet? Make a free account.')}</span> <a class="btn" style="padding:6px 12px;margin-left:6px" href="${esc(site)}/">${T('Begin', 'Start')}</a></div>`}
@@ -276,6 +284,7 @@ ${types ? `<div class="kpis" style="margin-top:10px;font-size:13px">${types}</di
 var T=${JSON.stringify(texts).replace(/</g, '\\u003c')};
 var tt=document.getElementById('toast');function toast(s){tt.textContent=s;tt.style.display='block';clearTimeout(window._t);window._t=setTimeout(function(){tt.style.display='none'},2200)}
 document.querySelectorAll('[data-copy]').forEach(function(b){b.addEventListener('click',function(){var s=T[b.dataset.copy];(navigator.clipboard?navigator.clipboard.writeText(s):Promise.reject()).then(function(){toast(${JSON.stringify(T('Gekopieerd — plak het in de import van je site.', 'Copied — paste it into your site’s import.'))})},function(){prompt('',s)})})});
+${o.far ? `(function(){var f=document.getElementById('far');if(f)f.addEventListener('click',function(){try{navigator.clipboard.writeText(T.far).then(function(){toast(${JSON.stringify(T('Lijst ook gekopieerd, voor als hij daar niet klaarstaat.', 'List copied too, in case it is not waiting there.'))})},function(){})}catch(e){}})})();` : ''}
 document.getElementById('dl').addEventListener('click',function(){var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([T.txt],{type:'text/plain'}));a.download=${JSON.stringify(String(d.name || 'deck').replace(/[^\w\- ]+/g, '').trim() || 'deck')}+'.txt';a.click()});
 ${ask ? `(function(){var ID=${JSON.stringify(id)},K='dh_ask_'+ID,S=document.getElementById('askS'),F=document.getElementById('askF'),B=document.getElementById('askBtn'),who=${JSON.stringify(d.by || T('de deler', 'the sharer'))};
 var M=${JSON.stringify({ new: T('Je vraag ligt bij ', 'Your request is with '), fwd: T(' heeft je vraag doorgestuurd naar de maker van Deckhand. Kom later terug voor het antwoord.', ' passed your request on to the maker of Deckhand. Come back later for the answer.'), ok: T('Goedgekeurd! Je persoonlijke uitnodiging: ', 'Allowed! Your personal invite: '), open: T('Open Deckhand met je uitnodiging', 'Open Deckhand with your invite'), apk: T('Android-app downloaden', 'Download the Android app'), no: T('Je vraag is afgewezen.', 'Your request was turned down.'), why: T('Reden: ', 'Reason: '), err: T('Versturen lukte niet. Probeer het later nog eens.', 'Sending failed. Try again later.'), name: T('Vul je naam in.', 'Fill in your name.') }).replace(/</g, '\\u003c')};
@@ -307,5 +316,6 @@ export async function onDeckPage(req, env, path, site){
   if(!ID_RE.test(id) || !env.DB) return notFound('Deze deck-link bestaat niet (meer). · This deck link does not exist (any more).');
   const rec = await kvStore(env.DB, 'deck').get(id, { type: 'json' });
   if(!rec || !rec.d) return notFound('Deze deck-link bestaat niet (meer). · This deck link does not exist (any more).');
-  return new Response(deckPageHtml(rec.d, id, site, await oldAppsOut(env)), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' } });
+  const caps = await fedCaps(env).catch(()=>[]), by = FID.test(rec.d.fid || '') ? await player(env.DB, rec.d.fid).catch(()=>null) : null;   // the name as the profile has it, not as the link says
+  return new Response(deckPageHtml(rec.d, id, site, await oldAppsOut(env), { far: caps.includes('friends-v1'), friend: by && by.name !== rec.d.fid ? { pid: rec.d.fid, name: by.name } : null }), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' } });
 }
