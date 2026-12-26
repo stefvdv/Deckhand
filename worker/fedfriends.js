@@ -5,9 +5,13 @@
      POST /federation/v1/players/lookup   { handle }  -> { player: { handle, name } | null }
      POST /federation/v1/friendships      { op, requestId, actor, handle, name? } -> { requestId, state }
      POST /federation/v1/players/profile  { actor, handle, requestId } -> { player: { handle, name, joined, avatarId } }
+     4.89, profiles-v2: with version: 2 in the question, player also holds
+     { bannerId, seen, activity } -- null for what is not shared.
 
-   Every one is signed (RFC 9421, Ed25519) and works once. No decks, cards,
-   friends or activity cross; the app hides what a far friend cannot do.
+   Every one is signed (RFC 9421, Ed25519) and works once. No decks, cards
+   or friends cross; the app hides what a far friend cannot do. When someone
+   was here and what they do only goes to an accepted friend, never when they
+   switched that off, and what we hear stays in memory, not in the database.
 
    It is on when the Worker has two secrets (Cloudflare -> deckhand ->
    Settings -> Variables and Secrets, both of the type Secret):
@@ -56,7 +60,7 @@ export async function fedKeys(env){
   mem = { a, b, k };
   return k;
 }
-export async function fedCaps(env){ return (await fedKeys(env)).ok ? ['friends-v1', 'profiles-v1'] : []; }
+export async function fedCaps(env){ return (await fedKeys(env)).ok ? ['friends-v1', 'profiles-v1', 'profiles-v2'] : []; }
 
 /* ---------- tables ---------- */
 let ready = null;
@@ -67,14 +71,15 @@ function tables(db){
     db.prepare('CREATE INDEX IF NOT EXISTS fed_link_pid ON fed_link (pid, st)'),
     db.prepare("CREATE TABLE IF NOT EXISTS fed_out (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, op TEXT NOT NULL, pid TEXT NOT NULL, other TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', next INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0, err INTEGER NOT NULL DEFAULT 0, UNIQUE (id, op))"),
     db.prepare('CREATE TABLE IF NOT EXISTS fed_nonce (k TEXT PRIMARY KEY, exp INTEGER NOT NULL)')
-  ])).catch(e=>{ ready = null; throw e; });
+  ])).then(async ()=>{ try{ await db.prepare('SELECT ban FROM fed_link LIMIT 1').first(); }catch(e){ try{ await db.prepare("ALTER TABLE fed_link ADD COLUMN ban TEXT NOT NULL DEFAULT ''").run(); }catch(e2){ if(!/duplicate/i.test(String(e2 && e2.message))) throw e2; } } })   // 4.89
+    .catch(e=>{ ready = null; throw e; });
   return ready;
 }
 const byId = (db, id)=>db.prepare('SELECT * FROM fed_link WHERE id = ?').bind(id).first();
 const active = (db, pid, other)=>db.prepare("SELECT * FROM fed_link WHERE pid = ? AND other = ? AND st <> 'removed'").bind(pid, other).first();
 /* closed for good; what had not been sent yet stays home */
 const closing = (db, id)=>[
-  db.prepare("UPDATE fed_link SET st = 'removed', name = '', av = '', joined = 0, pt = 0, t = ? WHERE id = ? AND st <> 'removed'").bind(Date.now(), id),
+  db.prepare("UPDATE fed_link SET st = 'removed', name = '', av = '', ban = '', joined = 0, pt = 0, t = ? WHERE id = ? AND st <> 'removed'").bind(Date.now(), id),
   db.prepare("DELETE FROM fed_out WHERE id = ? AND op <> 'remove'").bind(id)
 ];
 const tomb = (db, id, pid, other, dir)=>db.prepare("INSERT INTO fed_link (id, pid, other, dir, st, t) VALUES (?, ?, ?, ?, 'removed', ?) ON CONFLICT (id) DO NOTHING").bind(id, pid, other, dir, Date.now());
@@ -84,6 +89,17 @@ async function player(db, pid){
   const p = (await kvStore(db, 'prof').get('p:' + pid, { type: 'json' })) || {};
   const n = String(p.name || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 80).trim();
   return { p, t: a.t, name: n && !/^\S+@\S+\.\S+$/.test(n) ? n : pid };
+}
+/* 4.89: when a player of ours was here and roughly what they do, in the words both servers know */
+const HERE = 120000;
+const SAY = { home: 'news', spoil: 'news', decks: 'decks', read: 'decks', deck: 'edit', col: 'collection', search: 'search', insp: 'inspiration', life: 'life', trade: 'trade', scan: 'scan', judge: 'browse', friends: 'group' };
+const HEAR = { news: 'news', decks: 'decks', edit: 'deck', collection: 'col', search: 'search', inspiration: 'insp', life: 'life', trade: 'trade', scan: 'scan', browse: 'browse', group: 'friends' };
+async function presence(db, pid, p){
+  const none = { seen: null, activity: null };
+  if(p.prefs && p.prefs.seen === false) return none;
+  let x = null; try{ x = await db.prepare('SELECT t, act FROM prof_seen WHERE pid = ?').bind(pid).first(); }catch(e){}   // no such table yet: nobody was ever here
+  if(!x || !(x.t > 0)) return none;
+  return { seen: Math.floor(x.t), activity: Date.now() - x.t < HERE ? SAY[x.act] || null : null };
 }
 /* a message for one of our own players (as pushEvent in profiles.js) */
 async function tell(db, pid, p, ev){
@@ -140,10 +156,11 @@ export async function onFedPost(req, env, path, underLimit){
     if(typeof d.actor !== 'string' || typeof d.requestId !== 'string' || !UUID4.test(d.requestId)) return out({ error: 'fields' }, 400);
     if(!THEIRS.test(d.actor)) return out({ error: 'actor' }, 403);
     if(sub === '/players/profile'){
-      if(!only(d, ['actor', 'handle', 'requestId'])) return out({ error: 'fields' }, 400);
+      const v2 = Object.prototype.hasOwnProperty.call(d, 'version');
+      if(v2 ? d.version !== 2 || !only(d, ['actor', 'handle', 'requestId', 'version']) : !only(d, ['actor', 'handle', 'requestId'])) return out({ error: 'fields' }, 400);
       const e = await byId(env.DB, d.requestId), x = e && e.st === 'accepted' && e.pid === mine[1] && e.other === d.actor ? await player(env.DB, mine[1]) : null;
       if(!x) return out({ error: 'friendship' }, 403);
-      return out({ player: { handle: d.handle, name: x.name, joined: Math.max(1, Math.floor(x.t / 86400000) * 86400000), avatarId: CARD_ID.test(x.p.av || '') ? x.p.av : null } });
+      return out({ player: { handle: d.handle, name: x.name, joined: Math.max(1, Math.floor(x.t / 86400000) * 86400000), avatarId: CARD_ID.test(x.p.av || '') ? x.p.av : null, ...(v2 ? { bannerId: CARD_ID.test(x.p.ban || '') ? x.p.ban : null, ...await presence(env.DB, mine[1], x.p) } : {}) } });
     }
     const keys = ['op', 'requestId', 'actor', 'handle'];
     if(!(d.op === 'request' ? only(d, keys.concat('name')) && okName(d.name) : (d.op === 'accept' || d.op === 'remove') && only(d, keys))) return out({ error: 'fields' }, 400);
@@ -288,21 +305,46 @@ export async function fedList(env, pid){
   if(!env.DB || !(env.FED_PRIVATE_KEY && (await fedKeys(env)).ok)) return o;
   o.on = 1; await tables(env.DB);
   for(const e of (await env.DB.prepare("SELECT l.*, (SELECT COUNT(*) FROM fed_out o WHERE o.id = l.id) AS wait FROM fed_link l WHERE pid = ? AND st <> 'removed' ORDER BY t DESC LIMIT 200").bind(pid).all()).results || [])
-    o[e.st === 'accepted' ? 'friends' : e.dir === 'in' ? 'inc' : 'out'].push(Object.assign({ pid: e.other, name: e.name, t: e.t, far: PEER.host }, e.wait ? { wait: 1 } : {}, e.joined ? { joined: e.joined } : {}, e.av ? { av: e.av } : {}));
+    o[e.st === 'accepted' ? 'friends' : e.dir === 'in' ? 'inc' : 'out'].push(Object.assign({ pid: e.other, name: e.name, t: e.t, far: PEER.host }, e.wait ? { wait: 1 } : {}, e.joined ? { joined: e.joined } : {}, e.av ? { av: e.av } : {}, e.ban ? { ban: e.ban } : {}));
   return o;
 }
-/* the basic profile of a far friend, asked again after an hour */
+/* The profile of a far friend. Name, picture and banner are kept; when they
+   were here and what they do only stays in this Worker's memory, per
+   friendship (a new one starts empty), and is asked again after 25 seconds. */
+const NOW_MS = 25000, near = new Map(); let hold = 0;
+async function askProfile(env, e, v2){
+  const r = await post(env, '/players/profile', { actor: e.pid + '@deckhand', handle: e.other, requestId: e.id, ...(v2 ? { version: 2 } : {}) }), p = r.j && only(r.j, ['player']) && r.j.player, was = near.get(e.id) || {};
+  if(r.s === 429) hold = Date.now() + Math.max(30000, Math.min(3600000, r.ra * 1000));
+  if(near.size > 2000) near.clear();
+  near.set(e.id, { t: Date.now(), seen: was.seen || 0, act: was.act || '' });   // no answer: the last one stands, it ages by itself
+  const two = v2 && only(p, ['handle', 'name', 'joined', 'avatarId', 'bannerId', 'seen', 'activity']), pic = (x)=>x === null || CARD_ID.test(x);
+  if(r.s !== 200 || !p || !(two || only(p, ['handle', 'name', 'joined', 'avatarId'])) || p.handle !== e.other || !okName(p.name) || !(Number.isInteger(p.joined) && p.joined > 0) || !pic(p.avatarId)) return null;
+  if(two && (!pic(p.bannerId) || !(p.seen === null || (Number.isInteger(p.seen) && p.seen > 0)))) return null;
+  const n = { name: p.name, joined: p.joined, av: p.avatarId || '', ban: two ? p.bannerId || '' : e.ban || '' };
+  near.set(e.id, { t: Date.now(), seen: two && p.seen ? Math.min(p.seen, Date.now()) : 0, act: two && Object.prototype.hasOwnProperty.call(HEAR, String(p.activity)) ? HEAR[p.activity] : '' });
+  if(Date.now() - e.pt >= 3600000 || ['name', 'joined', 'av', 'ban'].some(k=>n[k] !== e[k])) await env.DB.prepare("UPDATE fed_link SET name = ?, joined = ?, av = ?, ban = ?, pt = ? WHERE id = ? AND st = 'accepted'").bind(n.name, n.joined, n.av, n.ban, Date.now(), e.id).run();
+  return n;
+}
 export async function fedProfile(env, pid, other){
   if(!THEIRS.test(other) || !(await fedKeys(env)).ok) return { error: 'peer' };
   const db = env.DB; await tables(db);
   const e = await active(db, pid, other); if(!e || e.st !== 'accepted') return { error: 'friend' };
-  const show = (x)=>({ name: x.name, joined: x.joined, av: x.av });
-  if(Date.now() - e.pt < 3600000 || !(await usable(env, 'profiles-v1'))) return show(e);
-  const r = await post(env, '/players/profile', { actor: pid + '@deckhand', handle: other, requestId: e.id }), p = r.j && only(r.j, ['player']) && r.j.player;
-  if(r.s !== 200 || !p || !only(p, ['handle', 'name', 'joined', 'avatarId']) || p.handle !== other || !okName(p.name) || !(Number.isInteger(p.joined) && p.joined > 0) || !(p.avatarId === null || CARD_ID.test(p.avatarId))) return { ...show(e), old: 1 };
-  const n = { name: p.name, joined: p.joined, av: p.avatarId || '' };
-  await db.prepare("UPDATE fed_link SET name = ?, joined = ?, av = ?, pt = ? WHERE id = ? AND st = 'accepted'").bind(n.name, n.joined, n.av, Date.now(), e.id).run();
-  return n;
+  const show = (x)=>{ const m = near.get(e.id); return { name: x.name, joined: x.joined, av: x.av, ban: x.ban || '', ...(m ? { seen: m.seen, act: m.act } : {}) }; };
+  const v2 = await usable(env, 'profiles-v2'), m = near.get(e.id);
+  if((v2 ? Date.now() - ((m && m.t) || 0) < NOW_MS : Date.now() - e.pt < 3600000 || !(await usable(env, 'profiles-v1'))) || Date.now() < hold) return show(e);
+  const n = await askProfile(env, e, v2);
+  return n ? show(n) : { ...show(e), old: 1 };
+}
+/* who of the far friends is here: a dozen at a time, the ones asked longest ago first */
+export async function fedSeen(env, pid){
+  const o = { on: {}, act: {} };
+  if(!env.DB || !env.FED_PRIVATE_KEY || !(await fedKeys(env)).ok) return o;
+  await tables(env.DB);
+  const all = (await env.DB.prepare("SELECT * FROM fed_link WHERE pid = ? AND st = 'accepted' LIMIT 100").bind(pid).all()).results || [], age = (e)=>(near.get(e.id) || { t: 0 }).t;
+  if(!all.length || !(await usable(env, 'profiles-v2'))) return o;
+  if(Date.now() >= hold) await Promise.all(all.filter(e=>Date.now() - age(e) >= NOW_MS).sort((a, b)=>age(a) - age(b)).slice(0, 12).map(e=>askProfile(env, e, true).catch(()=>null)));
+  for(const e of all){ const m = near.get(e.id); if(m){ o.on[e.other] = m.seen; o.act[e.other] = m.act; } }
+  return o;
 }
 /* the account goes: every link closes, and the other side hears it later even though the account is gone */
 export async function fedForget(db, pid){
@@ -310,7 +352,7 @@ export async function fedForget(db, pid){
   await db.batch([
     db.prepare("DELETE FROM fed_out WHERE pid = ? AND op <> 'remove'").bind(pid),
     db.prepare("INSERT INTO fed_out (id, op, pid, other) SELECT id, 'remove', pid, other FROM fed_link WHERE pid = ? AND st <> 'removed' ON CONFLICT DO NOTHING").bind(pid),
-    db.prepare("UPDATE fed_link SET st = 'removed', name = '', av = '', joined = 0, pt = 0, t = ? WHERE pid = ? AND st <> 'removed'").bind(Date.now(), pid)
+    db.prepare("UPDATE fed_link SET st = 'removed', name = '', av = '', ban = '', joined = 0, pt = 0, t = ? WHERE pid = ? AND st <> 'removed'").bind(Date.now(), pid)
   ]);
 }
 /* the maker's check: keys, their fingerprints, a signed question about nobody, and the same one again */

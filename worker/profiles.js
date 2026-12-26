@@ -78,7 +78,7 @@
 import { kvStore, ensureTables } from './store.js';
 import { whoIs } from './accounts.js';   // 4.75: a key can belong to a signed-in device
 import { publicRow, norm } from './public.js';
-import { farHandle, farQuery, fedFind, fedAct, fedList, fedProfile, CARD_ID } from './fedfriends.js';   // 4.80
+import { farHandle, farQuery, fedFind, fedAct, fedList, fedProfile, fedSeen, CARD_ID } from './fedfriends.js';   // 4.80
 
 const MAX_SNAP = 400_000, MAX_DECKS = 80, MAX_FRIENDS = 100, INVITE_DAYS = 14;
 const MAX_GROUPS = 20, MAX_MEMBERS = 40, GROUP_INVITE_DAYS = 60;
@@ -125,7 +125,7 @@ export async function wipeSocial(db, pid){
   ]);
 }
 /* 4.79: when these players were last here */
-const ACTS = ['home', 'decks', 'deck', 'read', 'col', 'search', 'insp', 'spoil', 'life', 'trade', 'judge', 'friends'];   // 4.80: roughly what someone is busy with
+const ACTS = ['home', 'decks', 'deck', 'read', 'col', 'search', 'insp', 'spoil', 'life', 'trade', 'judge', 'friends', 'scan'];   // 4.80: roughly what someone is busy with
 const looks = (p)=>({ av: CARD_ID.test(p.av || '') ? p.av : '', ban: CARD_ID.test(p.ban || '') ? p.ban : '' });
 async function joinedOf(db, pids){
   const m = {};
@@ -386,6 +386,10 @@ export async function onProfileApi(req, env, json, underLimit){
     await socTables(db);
     await db.prepare('DELETE FROM friend_req WHERE (sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?)').bind(pid, fp, fp, pid).run();
     return json({ ok: true });
+  }
+  if(a === 'fseen'){   // 4.89: who is here on the other server; also only in the open app
+    if(!who.acct) return json({ ok: false, error: 'account' }, 403);
+    return json({ ok: true, now: Date.now(), ...await fedSeen(env, pid) });
   }
   if(a === 'fprof'){   // 4.80
     if(!who.acct) return json({ ok: false, error: 'account' }, 403);
