@@ -9360,9 +9360,17 @@ function undoDeckChange(d, entryId){
       ok=true; msg = e.prev ? `${e.prev.name} reinstated as Admiral (undo).` : 'Admiral position vacated (undo).'; break;
     }
     case 'admiralOff': {
-      if(d.admiral){ msg=`${d.admiral.name} now holds command.`; break; }
       if(!e.card){ msg='Nothing stored to restore.'; break; }
-      d.admiral = e.card; ok=true; msg=`${e.name} reinstated as Admiral (undo).`; break;
+      if(e.seat === 'partner'){   // 4.101: the second seat
+        if(d.partner || !d.admiral || !canPair(d.admiral, e.card)){ msg = d.partner ? `${d.partner.name} now holds that seat.` : `${e.name} no longer pairs.`; break; }
+        d.partner = e.card;
+      } else {
+        const back = e.second && d.admiral && d.admiral.name === e.second && !d.partner ? d.admiral : null;
+        if(d.admiral && !back){ msg=`${d.admiral.name} now holds command.`; break; }
+        d.admiral = e.card; if(back) d.partner = back;
+      }
+      { const arr = e.to === 'main' ? d.cards : e.to === 'maybe' ? ensureMaybeboard(d) : null; const i = arr ? arr.findIndex(x=>x.name === e.name) : -1; if(i >= 0) arr.splice(i, 1); }
+      ok=true; msg=`${e.name} reinstated as Admiral (undo).`; break;
     }
   }
   if(ok){
@@ -11952,10 +11960,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.100';
+const APP_VERSION = '4.101';
 const CHANGELOG_NOTES = {
-  en: ['Bulk edit: card names as you type', 'Bulk edit: unknown names underlined', 'Card lists: same help when importing', 'Collection: + hides behind open filter'],
-  nl: ['Bulk bewerken: kaartnamen tijdens typen', 'Bulk bewerken: onbekende naam onderlijnd', 'Ook bij importeren en andere lijsten', 'Collectie: + weg bij open filter']
+  en: ['Commander card page: minus button', 'Commander: to main deck or maybeboard', 'Change Commander: picker stays open'],
+  nl: ['Kaartpagina commander: min-knop erbij', 'Commander: naar main deck of maybeboard', 'Commander wisselen: keuze blijft open']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -11964,6 +11972,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-27';
 const CHANGELOG_HISTORY = [
+  { v: '4.100', d: '2026-12-27', en: ['Bulk edit: card names as you type', 'Bulk edit: unknown names underlined', 'Card lists: same help when importing', 'Collection: + hides behind open filter'], nl: ['Bulk bewerken: kaartnamen tijdens typen', 'Bulk bewerken: onbekende naam onderlijnd', 'Ook bij importeren en andere lijsten', 'Collectie: + weg bij open filter'] },
   { v: '4.99', d: '2026-12-27', en: ['Wants: filter finds every set now', 'Wants: shows the card from that set', 'Binder: filter lists that binder’s sets'], nl: ['Wants: filter vindt nu elke set', 'Wants: toont de kaart uit die set', 'Map: filter toont sets uit die map'] },
   { v: '4.98', d: '2026-12-27', en: ['Life counter: 2 or 4 players by format', 'Duel Commander: commander tax is back', 'Search: recent searches off the page', 'Filters are empty after you leave a page'], nl: ['Levensteller: 2 of 4 spelers per format', 'Duel Commander: commander tax erbij', 'Zoeken: geen geschiedenis in beeld', 'Filters leeg na verlaten van de pagina'] },
   { v: '4.97', d: '2026-12-27', en: ['Life counter: − and + further apart', 'Life counter: winner badge in full view'], nl: ['Levensteller: − en + verder uit elkaar', 'Levensteller: winnaar goed in beeld'] },
@@ -29843,6 +29852,51 @@ function removePartner(d){
   state.inspireCache = {};
   scheduleSave(d);
 }
+/* 4.101: a leader leaves its seat: to the main deck, the maybeboard, or out of
+   the deck. A second leader that can lead alone takes the first seat. */
+function leaderLbl(d, seat){
+  const nl = appLang() === 'nl', two = seat === 'partner';
+  return { main: nl ? 'Naar main deck' : 'To main deck', maybe: nl ? 'Naar maybeboard' : 'To maybeboard', out: nl ? 'Verwijderen' : 'Remove',
+    change: nl ? `${two ? 'Tweede ' : ''}${fmtName(d)} wisselen` : `Change ${two ? 'second ' : ''}${fmtName(d)}` };
+}
+function leaderBtnsHtml(d, seat){
+  const L = leaderLbl(d, seat), b = (id, ico, txt, red)=>`<button class="ghost-btn" id="${id}" style="width:100%;${red ? 'color:var(--danger);border-color:var(--danger);' : ''}"><span class="ib">${ico}</span>${escapeHtml(txt)}</button>`;
+  return { main: b('csLeadMain', ICONS.addOne, L.main), maybe: b('csLeadMaybe', ICONS.maybe, L.maybe), out: b('csLeadOut', ICONS.removeOne, L.out, true), change: b(seat === 'partner' ? 'csSwitchPartner' : 'csSwitchAdmiral', ICONS.swap, L.change) };
+}
+function leaderLeave(d, seat, to){
+  const nl = appLang() === 'nl', c = d && d[seat]; if(!c) return false;
+  const single = !allowsDuplicates(c), mb = ensureMaybeboard(d);
+  if(to === 'maybe' && single && mb.some(x=>x.name === c.name)){ toast(nl ? `${c.name} staat al in de Maybeboard.` : `${c.name} is already in the Maybeboard.`); return false; }
+  const inDeck = (x)=>{ if(!(d.cards || []).some(y=>y.name === x.name) || allowsDuplicates(x)) d.cards.push(x); };
+  let second = '';
+  if(seat === 'admiral'){
+    const p = d.partner; d.admiral = null; d.partner = null;
+    if(p){ if(canLeadIn(p, deckFormat(d))){ d.admiral = p; second = p.name; } else inDeck(p); }
+  } else d.partner = null;
+  if(to === 'main') inDeck(c); else if(to === 'maybe') mb.push(c);
+  logDeckChange(d, { type: 'admiralOff', name: c.name, card: c, to, seat, second });
+  state.inspireCache = {};
+  scheduleSave(d);
+  const w = to === 'main' ? (nl ? 'naar het main deck' : 'moved to the main deck') : to === 'maybe' ? (nl ? 'naar de Maybeboard' : 'moved to the Maybeboard') : (nl ? `uit ${d.name} gehaald` : `removed from ${d.name}`);
+  toast(`${c.name} ${w}.${second ? (nl ? ` ${second} heeft nu het commando.` : ` ${second} now leads.`) : ''}`);
+  return true;
+}
+function leaderChange(d, seat){
+  if(seat === 'partner'){ closeOverlayThen(()=>openPartnerSearch(d, (c)=>{ removePartner(d); setPartner(d, c); render(); })); return; }
+  // Head to the browse page in switch mode: tapping ANY eligible leader
+  // there — its art, its ⚔ button, or + — swaps command directly, and the
+  // current leader joins the main deck. A compatible partner stays seated.
+  // 4.101: only once the card page is really gone -- its own step back used to
+  // land after the jump and brought the deck back at once.
+  closeOverlayThen(()=>{
+    state.searchPinnedDeckId = d.id;
+    state._pinArm = true;
+    state.searchFormat = deckFormat(d);
+    state.switchSeat = d.id;
+    toast(appLang() === 'nl' ? `Kies een nieuwe ${fmtName(d)} voor ${d.name}: tik op een kaart.` : `Choosing a new ${fmtName(d)} for ${d.name} — tap any leader to swap.`);
+    switchPage('browse');
+  });
+}
 /* Partner picker: opens pre-filled with every leader that can legally share
    command with the sitting one; typing narrows the list by name. */
 function openPartnerSearch(d, onDone, opts){
@@ -31085,17 +31139,15 @@ function renderCardSheet(d, card, loc, idx){
     actions.push(_sg ? _shr : _prt, _sg ? _prt : _cmb);
     if(_sg) actions.push(_cmb);
   } else if(loc==='admiral'){
-    actions.push(`<button class="ghost-btn" id="csSwitchAdmiral" style="width:100%;">${fmtFolderGlyph(deckFormat(d), 14)} Switch ${fmtName(d)}</button>`, _reco);
-    actions.push(_coll, _sim);
-    if(!d.partner && pairAbility(card)){
-      actions.push(`<button class="ghost-btn" id="csAddPartner" style="width:100%;color:var(--brass);border-color:var(--brass);">＋ Add second ${fmtName(d)} (${escapeHtml(pairAbility(card).label)})</button>`, _shr);
-      actions.push(_prt, _pairTC);
-    } else actions.push(_prt, _trio);
+    // 4.101: what the seat can do -- To main deck, To maybeboard, Remove, Change
+    // Commander. On the phone these four live behind the bar's minus.
+    const LB = leaderBtnsHtml(d, 'admiral'), canAdd2 = !d.partner && pairAbility(card);
+    actions.push(LB.change, _reco, LB.main, _sim, LB.maybe, _coll, LB.out, _prt);
+    if(canAdd2) actions.push(`<button class="ghost-btn" id="csAddPartner" style="width:100%;color:var(--brass);border-color:var(--brass);">＋ Add second ${fmtName(d)} (${escapeHtml(pairAbility(card).label)})</button>`, _trio);
+    else actions.push(_shr, _pairTC);
   } else if(loc==='partner'){
-    actions.push(`<button class="ghost-btn" id="csSwitchPartner" style="width:100%;">${deckFormat(d)==="admiral"?anchorSvg(14):"⚔"} Switch second ${fmtName(d)}</button>`, _reco);
-    actions.push(_coll, _sim);
-    actions.push(`<button class="ghost-btn" id="csRemovePartner" style="width:100%;color:var(--danger);border-color:var(--danger);">Step down (to main deck)</button>`, _shr);
-    actions.push(_prt, _pairTC);
+    const LB = leaderBtnsHtml(d, 'partner');
+    actions.push(LB.change, _reco, LB.main, _sim, LB.maybe, _coll, LB.out, _prt, _shr, _pairTC);
   } else {
     // Add one | Recommendations · Remove one | Similar · To maybeboard |
     // Share · Change printing | Tags · ∞. A card that can lead takes
@@ -31335,25 +31387,11 @@ function renderCardSheet(d, card, loc, idx){
   document.getElementById('csAddPartner')?.addEventListener('click', ()=>{
     closeOverlayThen(()=>openPartnerSearch(d));
   });
-  document.getElementById('csSwitchPartner')?.addEventListener('click', ()=>{
-    closeOverlayThen(()=>openPartnerSearch(d, (c)=>{ removePartner(d); setPartner(d, c); render(); }));
-  });
-  document.getElementById('csRemovePartner')?.addEventListener('click', ()=>{
-    removePartner(d);
-    closeOverlayThen(()=>render());   // the command zone itself changed — full redraw
-  });
-  document.getElementById('csSwitchAdmiral')?.addEventListener('click', ()=>{
-    // Head to the browse page in switch mode: tapping ANY eligible leader
-    // there — its art, its ⚔ button, or + — swaps command directly, and the
-    // current leader joins the main deck. A compatible partner stays seated.
-    state.searchPinnedDeckId = d.id;
-    state._pinArm = true;
-    state.searchFormat = deckFormat(d);
-    state.switchSeat = d.id;
-    closeTopOverlay();
-    toast(`Choosing a new ${fmtName(d)} for ${d.name} — tap any leader to swap.`);
-    switchPage('browse');
-  });
+  document.getElementById('csSwitchPartner')?.addEventListener('click', ()=>leaderChange(d, 'partner'));
+  [['csLeadMain', 'main'], ['csLeadMaybe', 'maybe'], ['csLeadOut', 'out']].forEach(([id, to])=>document.getElementById(id)?.addEventListener('click', ()=>{
+    if(leaderLeave(d, loc, to)) closeOverlayThen(()=>render());   // the command zone itself changed — full redraw
+  }));
+  document.getElementById('csSwitchAdmiral')?.addEventListener('click', ()=>leaderChange(d, 'admiral'));
   loadRulings(card);
   loadCardPrice(card, true);   // 2.48: the deck's own price
   // 1.122: the main deck's row starts with the commander (and partner); the
@@ -32090,7 +32128,11 @@ function csDeckStep(step, card, d, refreshFn){
   function paint(){
     const w = where();
     let minusFn = null, plusFn = null, q = false;
-    if(w.main){
+    const seat = d.admiral && d.admiral.name === nm ? 'admiral' : d.partner && d.partner.name === nm ? 'partner' : '';
+    if(seat){   // 4.101: the leader itself
+      const LL = leaderLbl(d, seat), go = (to)=>()=>{ if(leaderLeave(d, seat, to)) closeOverlayThen(()=>render()); };
+      minusFn = (b)=>ask(b, [{ l: LL.main, fn: go('main') }, { l: LL.maybe, fn: go('maybe') }, { l: LL.out, fn: go('out'), danger: true }, { l: LL.change, fn: ()=>leaderChange(d, seat) }]);
+    } else if(w.main){
       minusFn = (b)=>ask(b, [{ l: L.toMaybe, fn: toMaybe }, { l: L.out, fn: rmMain, danger: true }]);
       if(!atCopyLimit(d, card)) plusFn = (b)=>ask(b, [{ l: L.main, fn: addMain }, { l: L.maybe, fn: addMaybe }]);
     } else if(w.maybe){
@@ -32236,6 +32278,9 @@ function csInfoPanel(el, cfg){
     // (no question in between)
     plus = take(byId('csToMain')); minus = take(byId('csRemove'));
     count = ()=>copiesIn(ensureMaybeboard(d), card.name);
+  } else if(d && (loc === 'admiral' || loc === 'partner')){   // 4.101: top to bottom as listed
+    const a4 = ['csLeadMain', 'csLeadMaybe', 'csLeadOut', loc === 'partner' ? 'csSwitchPartner' : 'csSwitchAdmiral'].map(id=>take(byId(id))).filter(Boolean);
+    if(a4.length === 4){ minus = a4[2]; minusAsk = a4; }
   } else if(d && loc === 'main'){
     plus = take(byId('csAddOne'));
     const rem = take(byId('csRemove')), mv = take(byId('csToMaybe'));
