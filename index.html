@@ -11960,10 +11960,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.101';
+const APP_VERSION = '4.102';
 const CHANGELOG_NOTES = {
-  en: ['Commander card page: minus button', 'Commander: to main deck or maybeboard', 'Change Commander: picker stays open'],
-  nl: ['Kaartpagina commander: min-knop erbij', 'Commander: naar main deck of maybeboard', 'Commander wisselen: keuze blijft open']
+  en: ['Card page: swipe follows your speed', 'Card page: tap stops a fast swipe', 'Card page: swipe again to go further'],
+  nl: ['Kaartpagina: swipe volgt je snelheid', 'Kaartpagina: tik stopt snelle swipe', 'Kaartpagina: swipe door = nog verder']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -11972,6 +11972,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-27';
 const CHANGELOG_HISTORY = [
+  { v: '4.101', d: '2026-12-27', en: ['Commander card page: minus button', 'Commander: to main deck or maybeboard', 'Change Commander: picker stays open'], nl: ['Kaartpagina commander: min-knop erbij', 'Commander: naar main deck of maybeboard', 'Commander wisselen: keuze blijft open'] },
   { v: '4.100', d: '2026-12-27', en: ['Bulk edit: card names as you type', 'Bulk edit: unknown names underlined', 'Card lists: same help when importing', 'Collection: + hides behind open filter'], nl: ['Bulk bewerken: kaartnamen tijdens typen', 'Bulk bewerken: onbekende naam onderlijnd', 'Ook bij importeren en andere lijsten', 'Collectie: + weg bij open filter'] },
   { v: '4.99', d: '2026-12-27', en: ['Wants: filter finds every set now', 'Wants: shows the card from that set', 'Binder: filter lists that binder’s sets'], nl: ['Wants: filter vindt nu elke set', 'Wants: toont de kaart uit die set', 'Map: filter toont sets uit die map'] },
   { v: '4.98', d: '2026-12-27', en: ['Life counter: 2 or 4 players by format', 'Duel Commander: commander tax is back', 'Search: recent searches off the page', 'Filters are empty after you leave a page'], nl: ['Levensteller: 2 of 4 spelers per format', 'Duel Commander: commander tax erbij', 'Zoeken: geen geschiedenis in beeld', 'Filters leeg na verlaten van de pagina'] },
@@ -35088,6 +35089,30 @@ function ccFadeText(x){
     t.replaceWith(sp); sp.appendChild(t);
   });
 }
+/* 4.102: how fast the finger went as it let go, in px per ms (to the left is
+   on, so positive). A line through its last 90 ms, the newest
+   moves weighing most; a finger that came to rest first counts for less and
+   less, down to nothing. pts = [[time, x], ...] */
+const CC_ONE = 2.4;
+function ccFlickSpeed(pts, now){
+  const last = pts && pts[pts.length - 1]; if(!last) return 0;
+  const idle = now - last[0]; if(idle > 110) return 0;
+  const P = pts.filter(p=>last[0] - p[0] <= 90);
+  if(P.length < 2 || last[0] - P[0][0] < 14) return 0;   // two moves a hair apart are no measure
+  let w = 0, t = 0, x = 0;
+  const W = P.map(p=>Math.exp((p[0] - last[0]) / 28));
+  P.forEach((p, i)=>{ w += W[i]; t += W[i] * (p[0] - last[0]); x += W[i] * p[1]; });
+  t /= w; x /= w;
+  let a = 0, b = 0;
+  P.forEach((p, i)=>{ const dt = p[0] - last[0] - t; a += W[i] * dt * (p[1] - x); b += W[i] * dt * dt; });
+  const v = b > 0 ? -a / b : 0;
+  return Math.max(-9, Math.min(9, v * (idle > 34 ? Math.exp(-(idle - 34) / 40) : 1)));
+}
+/* cards for a speed above CC_ONE: 3 px/ms 2, 3.6 four, 5 nine, 6.5 seventeen */
+function ccFlickCards(v){
+  const u = Math.max(0, Math.min(11, v) - CC_ONE);
+  return Math.max(2, Math.round(1 + 1.6 * u + 0.55 * u * u));
+}
 /* meta.seq = { n, cur, src(i), open(i) }: the whole list, where we are in
    it, a picture for any card in it, and how to show card i. */
 function cardCarousel(el, meta){
@@ -35218,33 +35243,37 @@ function cardCarousel(el, meta){
     try{ if(el._ccPin) el._ccPin(); }catch(e){}
   };
   /* 1.121: the row moves by the app's own hand -- the finger drags it, and
-     on letting go it glides to a card on one curve:
-       a short or slow swipe  -> exactly one card on
-       a hard, fast swipe     -> flies through the cards, further the harder
-     The glide is short (about 0.2 s for one card) and the card's page is
-     shown the moment it lands. */
+     on letting go it glides to a card. 4.102: no steps any more. The row
+     leaves at the very speed the finger had and slows down from there:
+       up to CC_ONE px/ms  -> exactly one card on, quicker the quicker the swipe
+       above it            -> every bit faster brings it further (2, 3, 4 ...)
+     A flight can be caught with a finger, or pushed on with another swipe. */
   const zoomOf = ()=>{ const w = strip.offsetWidth; return w ? (strip.getBoundingClientRect().width / w || 1) : 1; };
   const clampI = (i)=>Math.max(0, Math.min(S.n - 1, i));
-  let anim = 0;
-  const stopAnim = ()=>{ if(anim){ cancelAnimationFrame(anim); anim = 0; } };
+  let anim = 0, aim = null, vel = 0;   // the card it is gliding to, and its speed now (row px per ms)
+  const stopAnim = ()=>{ if(anim){ cancelAnimationFrame(anim); anim = 0; } aim = null; vel = 0; };
   const land = (i)=>{
     S.moving = false;
     if(i !== S.cur) show(i); else runDeferred();
     hero.classList.remove('cc-moving');
   };
-  const glide = (i, dur)=>{
+  const glide = (i, dur, v0)=>{
     stopAnim();
     i = clampI(i);
     const from = strip.scrollLeft, to = i * S.pitch, dist = to - from;
     if(Math.abs(dist) < 0.5){ strip.scrollLeft = to; land(i); return; }
     S.moving = true; hero.classList.add('cc-moving');
+    // m: the slope the curve starts with. From a finger it is the finger's own
+    // speed (3 at most, or it would shoot past); 3 is the plain soft ease-out.
+    const m = v0 == null ? 3 : Math.max(0, Math.min(3, v0 * dur / dist));
+    aim = i;
     const t0 = performance.now();
     const step = (now)=>{
-      const p = Math.min(1, (now - t0) / dur);
-      const e = 1 - Math.pow(1 - p, 3);   // ease-out: starts at the finger's speed, settles softly
-      strip.scrollLeft = from + dist * e;
+      const p = Math.max(0, Math.min(1, (now - t0) / dur));
+      strip.scrollLeft = from + dist * (m * p * (1 - p) * (1 - p) + p * p * (3 - 2 * p));
+      vel = dist / dur * (m * (1 - p) * (1 - 3 * p) + 6 * p * (1 - p));
       if(p < 1) anim = requestAnimationFrame(step);
-      else { anim = 0; strip.scrollLeft = to; land(i); }
+      else { anim = 0; aim = null; vel = 0; strip.scrollLeft = to; land(i); }
     };
     anim = requestAnimationFrame(step);
   };
@@ -35253,11 +35282,12 @@ function cardCarousel(el, meta){
   const ccTS = (e)=>{
     if(e.touches.length !== 1){ G = null; return; }
     const t = e.touches[0];
+    const was = anim ? { aim, vel } : null;   // 4.102: caught in flight
     stopAnim();
     // 1.122: times come from the touch events themselves -- moves that queued
     // up while the page was busy carry their real moments, not "all at once"
     const now = e.timeStamp || performance.now();
-    G = { x0: t.clientX, y0: t.clientY, sl0: strip.scrollLeft, eng: false, dead: false, z: zoomOf(), pts: [[now, t.clientX]] };
+    G = { x0: t.clientX, y0: t.clientY, sl0: strip.scrollLeft, eng: false, dead: false, z: zoomOf(), was, pts: [[now, t.clientX]] };
     S.touching = true;
   };
   strip.addEventListener('touchstart', ccTS, {passive:true});
@@ -35272,7 +35302,7 @@ function cardCarousel(el, meta){
     }
     if(e.cancelable) e.preventDefault();
     const now = e.timeStamp || performance.now();
-    G.pts.push([now, t.clientX]); if(G.pts.length > 12) G.pts.shift();
+    G.pts.push([now, t.clientX]); if(G.pts.length > 24) G.pts.shift();
     const max = (S.n - 1) * S.pitch;
     strip.scrollLeft = Math.max(0, Math.min(max, G.sl0 - dx / G.z));
   };
@@ -35281,42 +35311,31 @@ function cardCarousel(el, meta){
     S.touching = false;
     const g = G; G = null;
     if(!g || !g.eng){
+      if(g && g.was) strip._noClickUntil = Date.now() + 350;   // a tap that stops the flight opens nothing
       if(!anim){ const i = nearest(); if(Math.abs(strip.scrollLeft - i * S.pitch) > 0.5) glide(i, 160); else land(i); }
       return;
     }
-    // the finger's speed over its last ~100 ms, in row pixels per ms -- over
-    // at least 30 ms (two moves a hair apart are no measure), none at all
-    // when the finger had come to rest, and never beyond a real flick
     const now = (ev && ev.timeStamp) || performance.now();
-    const last = g.pts[g.pts.length - 1];
-    let v = 0;
-    if(last && now - last[0] < 90){
-      const pts = g.pts.filter(p=>last[0] - p[0] < 110);
-      const a = pts[0];
-      const dt = last[0] - a[0];
-      if(dt >= 30) v = -(last[1] - a[1]) / dt / g.z;
-    }
-    v = Math.max(-8, Math.min(8, v));
-    const x = strip.scrollLeft, start = Math.round(g.sl0 / S.pitch), drag = x - g.sl0;
+    const v = ccFlickSpeed(g.pts, now) / g.z, av = Math.abs(v);
+    const x = strip.scrollLeft, at0 = g.sl0 / S.pitch, drag = x - g.sl0;
+    // caught within a card of where it was going: count from that card, so
+    // quick swipes one after another each bring one card
+    const start = g.was && g.was.aim != null && Math.abs(g.was.aim - at0) <= 1 ? g.was.aim : Math.round(at0);
     let target, dur;
-    // 4.69: a wider band for one card (up to 2.4 px/ms, was 1.8), and above it
-    // three fixed steps instead of one sliding scale: fast 3 cards, faster 6,
-    // fastest 12 -- a swipe of the same strength always goes the same way
-    const av = Math.abs(v);
-    const FLY = [[5.0, 12, 620], [3.6, 6, 440], [2.4, 3, 300]];   // [from speed, cards, glide ms]
-    const tier = FLY.find(f=>av > f[0]);
-    if(tier){
-      target = clampI(start + Math.sign(v) * tier[1]);
-      dur = tier[2];
+    if(av > CC_ONE){
+      // pushed on in flight: what speed was left comes on top
+      const push = g.was && Math.sign(g.was.vel) === Math.sign(v) ? Math.abs(g.was.vel) * 0.5 : 0;
+      target = clampI(start + Math.sign(v) * ccFlickCards(av + push));
+      dur = Math.max(260, Math.min(1100, 1.5 * Math.abs(target * S.pitch - x) / av));
+      S.fill(target); S.fill(nearest());   // the pictures where it lands first
     } else {
-      // a short or slow swipe: one card on (or back when it barely moved)
-      const dir = Math.abs(drag) > S.pitch * 0.06 ? Math.sign(drag) : (Math.abs(v) > 0.25 ? Math.sign(v) : 0);
-      target = clampI(start + dir);
-      const restPx = Math.abs(target * S.pitch - x);
-      dur = Math.max(140, Math.min(240, restPx / Math.max(Math.abs(v), 1) * 3));
+      // one card on -- or back, when it barely moved or the finger turned round
+      const dd = Math.abs(drag) > S.pitch * 0.06 ? Math.sign(drag) : 0, dv = av > 0.25 ? Math.sign(v) : 0;
+      target = clampI(start + (dd && dv && dd !== dv ? 0 : (dd || dv)));
+      dur = Math.max(130, Math.min(320, 1.9 * Math.abs(target * S.pitch - x) / Math.max(av, 0.6)));
     }
     strip._noClickUntil = Date.now() + 250;
-    glide(target, dur);
+    glide(target, dur, v);
   };
   strip.addEventListener('touchend', release, {passive:true});
   strip.addEventListener('touchcancel', release, {passive:true});
