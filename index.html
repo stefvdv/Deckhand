@@ -11938,10 +11938,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.95';
+const APP_VERSION = '4.96';
 const CHANGELOG_NOTES = {
-  en: ['Game nights: one page, share a picture', 'Records of all your games', 'Games have a name, and you can search', 'Shorter text in the search fields'],
-  nl: ['Speelavond: één pagina, deel als beeld', 'Records van al je potjes', 'Potjes hebben een naam en zijn te zoeken', 'Kortere tekst in de zoekbalken']
+  en: ['Android app 2.7: opens mtgdeckhand links', 'Shared deck: no pop-ups on top of it'],
+  nl: ['Android-app 2.7: opent mtgdeckhand-links', 'Gedeeld deck: geen meldingen eroverheen']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -11950,6 +11950,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-27';
 const CHANGELOG_HISTORY = [
+  { v: '4.95', d: '2026-12-27', en: ['Game nights: one page, share a picture', 'Records of all your games', 'Games have a name, and you can search', 'Shorter text in the search fields'], nl: ['Speelavond: één pagina, deel als beeld', 'Records van al je potjes', 'Potjes hebben een naam en zijn te zoeken', 'Kortere tekst in de zoekbalken'] },
   { v: '4.94', d: '2026-12-27', en: ['Deck Log: wins against each archetype', 'Tap a row: why you lose, and what helps', 'Average life per round, and turn order', 'Game report: archetype per opponent'], nl: ['Decklog: winst tegen elk archetype', 'Tik een rij: waarom, en wat helpt', 'Levens per ronde en winst per plaats', 'Spelverslag: archetype per tegenstander'] },
   { v: '4.93', d: '2026-12-27', en: ['Life counter: a page for every player', 'Play style, decks and head to head', 'Swipe from player to player', 'New name keeps a player’s games'], nl: ['Levensteller: pagina per speler', 'Speelstijl, decks en stand tegen jou', 'Veeg van speler naar speler', 'Nieuwe naam houdt de oude potjes'] },
   { v: '4.92', d: '2026-12-27', en: ['Life counter: new page for every game', 'Graph of life, commander and infect', 'Who hit whom, and the key moments'], nl: ['Levensteller: nieuwe pagina per potje', 'Grafiek van levens, commander en infect', 'Wie raakte wie, en de momenten'] },
@@ -13006,6 +13007,8 @@ const CHANGELOG_HISTORY = [
    before installing, and again at the first start after the install (people
    tap Install without reading). */
 const APK_NOTES = {
+  '2.7': { en: ['Deck links from mtgdeckhand.com open here'],
+           nl: ['Decklinks van mtgdeckhand.com openen hier'] },
   '2.1': { en: ['Tap a notice: opens right away'],
            nl: ['Tik op melding: opent meteen'] },
   '2.0': { en: ['Every notice, also with the app closed', 'Asks to skip battery saving'],
@@ -13419,6 +13422,7 @@ function appTourLcSteps(){
 /* ---------- First-visit welcome (new players usually arrive via a shared
    deck link, so this waits until any showcase overlay has been closed).
    Since v2.51.586 the single welcome popup became the guided tour above. ---------- */
+let _shareOpening = false;   // a deck link is being opened
 function maybeShowWelcome(){
   try{
     if(localStorage.getItem(LS_PREFIX+'welcomed')) return false;
@@ -13428,10 +13432,12 @@ function maybeShowWelcome(){
       if(document.getElementById('tourScrim') || state._tourI != null) return;
       startAppTour();
     };
-    if(pendingShareToken() || document.getElementById('showcaseOverlay')){
+    // 4.96: a shared deck is an ordinary deck page since 4.79, so that one counts too
+    const busy = ()=>pendingShareToken() || _shareOpening || document.getElementById('showcaseOverlay') || (state.screen === 'decklist' && state._viewDeck && state.activeDeckId === state._viewDeck.id);
+    if(busy()){
       // Let the shared deck page have the spotlight first
       const wait = setInterval(()=>{
-        if(!document.getElementById('showcaseOverlay') && !pendingShareToken()){
+        if(!busy()){
           clearInterval(wait); show();
         }
       }, 900);
@@ -13490,8 +13496,8 @@ function openBanListSheet(fmt){
 }
 function maybeShowFormatChanges(){
   try{
-    if(document.getElementById('welcomeScrim') || !localStorage.getItem(LS_PREFIX+'welcomed') && !localStorage.getItem(LS_PREFIX+'formatSnap')){
-      // brand-new device: record silently; the welcome covers them
+    if(document.getElementById('welcomeScrim') || !localStorage.getItem(LS_PREFIX+'welcomed') && (!localStorage.getItem(LS_PREFIX+'formatSnap') || !(state.decksIndex||[]).length)){
+      // brand-new device: record silently; the welcome covers them (4.96: also while that still waits behind a shared deck)
       localStorage.setItem(LS_PREFIX+'formatSnap', JSON.stringify(formatSnapshotNow()));
       return;
     }
@@ -26038,6 +26044,10 @@ async function linkDeckShow(sh){ await viewDeckShow(sh, { pid: '', id: 'link', l
 async function checkShareLink(){
   const token = pendingShareToken();
   if(!token) return false;
+  _shareOpening = true;
+  try{ return await shareLinkOpen(token); } finally{ _shareOpening = false; }
+}
+async function shareLinkOpen(token){
   history.replaceState({screen:'home'}, '', location.pathname); // don't re-import on refresh
   let payload;
   if(token.indexOf('peer:') === 0){ appReady(); return deckLinkOpen('https://mtgdeckhand.com/share?deck=' + token.slice(5)); }
@@ -46865,7 +46875,7 @@ document.addEventListener('click', (e)=>{ if(e.target.closest && e.target.closes
    4.3 the app downloads it and opens Android's installer itself; an older
    app hands the download to the browser. Android always asks the person to
    confirm, and the same signature means every deck and card stays. */
-const APK_LATEST = '2.6';
+const APK_LATEST = '2.7';
 /* The APK line restarted at 1.0 too (it was 3.0 ... 5.0). An app from the old
    line is always older than any app from the new one. */
 function apkCmp(a, b){
