@@ -118,7 +118,7 @@ details summary{cursor:pointer;color:var(--brass);font-weight:600}.tw{overflow-x
 footer{color:var(--sub);font-size:12px;text-align:center;margin-top:20px}footer a{color:var(--brass)}
 @media (max-width:420px){.best{flex-direction:column;align-items:flex-start}.best img{width:54vw}}
 </style></head><body>
-<header class="hero"><div class="wrap"><div><div class="kick">${esc(day)}${g.fmt ? ' · ' + esc(g.fmt) : ''}</div><h1>${win ? esc(win.name) + T(' wint', ' wins') + (win.cmdr ? ' · ' + esc(win.cmdr) : '') : esc(T('Potje gespeeld', 'Game played'))}</h1></div></div></header>
+<header class="hero"><div class="wrap"><div><div class="kick">${esc(day)}${g.fmt ? ' · ' + esc(g.fmt) : ''}${g.name ? ' · ' + esc(String(g.name).slice(0, 60)) : ''}</div><h1>${win ? esc(win.name) + T(' wint', ' wins') + (win.cmdr ? ' · ' + esc(win.cmdr) : '') : esc(T('Potje gespeeld', 'Game played'))}</h1></div></div></header>
 <div class="wrap">
 <div class="tiles">${tiles.map(t=>`<div class="tile"><b>${t[0]}</b><span>${t[1]}</span></div>`).join('')}</div>
 ${g.best ? `<section class="box"><h2>${T('Beste kaart', 'Best card')}</h2><div class="best">${bestImg ? `<img src="${esc(bestImg)}" alt="${esc(g.best)}" loading="lazy">` : ''}<b>${esc(g.best)}</b></div></section>` : ''}
