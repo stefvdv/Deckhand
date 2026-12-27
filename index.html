@@ -1796,6 +1796,7 @@ main.has-dock{padding-bottom:84px;}
 .bulk-wrap{position:relative;}
 .bulk-wrap > .bulk-hl{position:absolute;pointer-events:none;overflow:hidden;white-space:pre-wrap;overflow-wrap:break-word;word-break:normal;color:var(--ink-text);font-family:'JetBrains Mono',monospace;font-size:13.5px;box-sizing:border-box;margin:0;}
 .bulk-wrap > .bulk-hl .bh-bad{color:var(--danger);}
+.bulk-wrap > .bulk-hl .bh-unk{text-decoration:underline wavy var(--danger);text-decoration-thickness:1.5px;text-underline-offset:3px;}   /* 4.100: no card by that name */
 .bulk-wrap.hl-on > .bulk-textarea{color:transparent !important;caret-color:var(--ink-text);}
 .bulk-wrap.hl-on > .bulk-textarea::selection{color:transparent;background:rgba(201,162,39,0.35);}
 .vg-qty{position:absolute;top:10px;right:8px;background:rgba(10,10,12,0.85);color:#fff;font-weight:800;font-size:14px;padding:3px 8px;border-radius:7px;border:1px solid rgba(255,255,255,0.25);z-index:2;pointer-events:none;}
@@ -2867,6 +2868,15 @@ html:has(#crOverlay){overflow:hidden;}
 .cj-rules{margin:6px 12px 2px;}
 .cr-tagpop{position:absolute;left:14px;right:14px;bottom:calc(100% + 4px);z-index:20;display:flex;flex-direction:column-reverse;max-height:260px;overflow-y:auto;overscroll-behavior:contain;background:var(--pop-bg);border:1.5px solid var(--pop-line);border-radius:10px;box-shadow:0 -6px 18px rgba(0,0,0,0.45);}
 .cr-tagpop[hidden]{display:none;}
+/* 4.100: the same list beside a line of a card list; placed by lnPlace() */
+.cr-tagpop.ln-pop{position:fixed;right:auto;bottom:auto;z-index:9600;}
+.cr-tagpop.ln-pop.down{flex-direction:column;box-shadow:0 6px 18px rgba(0,0,0,0.45);}
+.cr-tagpop.ln-pop.down button:last-child{border-top:1px solid var(--line);}
+.cr-tagpop.ln-pop.down button:first-child{border-top:none;}
+.cr-tagpop.ln-pop.cr-tagcards{flex-direction:row;}
+.cr-tagpop.ln-pop.cr-tagcards button.cr-tagcard{border:none;}
+/* 4.100: the gold + steps aside while the filter panel is open */
+html:not(.desk) .col-main:has(> #colAdvBox:not([style*="none"])) .deck-fab{display:none !important;}
 .cr-tagpop button{flex:none;text-align:left;padding:10px 12px;background:none;border:none;border-top:1px solid var(--line);color:var(--ink-text);font-family:inherit;font-size:14.5px;cursor:pointer;}
 .cr-tagpop button:last-child{border-top:none;}
 .cr-tagpop button{display:flex;align-items:baseline;gap:8px;}
@@ -11942,10 +11952,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.99';
+const APP_VERSION = '4.100';
 const CHANGELOG_NOTES = {
-  en: ['Wants: filter finds every set now', 'Wants: shows the card from that set', 'Binder: filter lists that binder’s sets'],
-  nl: ['Wants: filter vindt nu elke set', 'Wants: toont de kaart uit die set', 'Map: filter toont sets uit die map']
+  en: ['Bulk edit: card names as you type', 'Bulk edit: unknown names underlined', 'Card lists: same help when importing', 'Collection: + hides behind open filter'],
+  nl: ['Bulk bewerken: kaartnamen tijdens typen', 'Bulk bewerken: onbekende naam onderlijnd', 'Ook bij importeren en andere lijsten', 'Collectie: + weg bij open filter']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -11954,6 +11964,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-27';
 const CHANGELOG_HISTORY = [
+  { v: '4.99', d: '2026-12-27', en: ['Wants: filter finds every set now', 'Wants: shows the card from that set', 'Binder: filter lists that binder’s sets'], nl: ['Wants: filter vindt nu elke set', 'Wants: toont de kaart uit die set', 'Map: filter toont sets uit die map'] },
   { v: '4.98', d: '2026-12-27', en: ['Life counter: 2 or 4 players by format', 'Duel Commander: commander tax is back', 'Search: recent searches off the page', 'Filters are empty after you leave a page'], nl: ['Levensteller: 2 of 4 spelers per format', 'Duel Commander: commander tax erbij', 'Zoeken: geen geschiedenis in beeld', 'Filters leeg na verlaten van de pagina'] },
   { v: '4.97', d: '2026-12-27', en: ['Life counter: − and + further apart', 'Life counter: winner badge in full view'], nl: ['Levensteller: − en + verder uit elkaar', 'Levensteller: winnaar goed in beeld'] },
   { v: '4.96', d: '2026-12-27', en: ['Android app 2.7: opens mtgdeckhand links', 'Shared deck: no pop-ups on top of it'], nl: ['Android-app 2.7: opent mtgdeckhand-links', 'Gedeeld deck: geen meldingen eroverheen'] },
@@ -14880,7 +14891,7 @@ document.addEventListener('click', (e)=>{
   if(state.screen !== 'decklist' || !state.dlSearchOpen || state.dlPanel !== 'dsearch') return;
   const t = e.target;
   if(!t || !t.closest || !t.isConnected) return;
-  if(t.closest('#dlPanelBox') || t.closest('#dockFilterChev') || t.closest('#nameSuggest') || t.closest('.cselect-panel') || t.closest('.otag-pop') || t.closest('#inAppConfirm') || t.closest('.deck-dock') || t.closest('.overlay')) return;
+  if(t.closest('#dlPanelBox') || t.closest('#dockFilterChev') || t.closest('#nameSuggest, #lnSug') || t.closest('.cselect-panel') || t.closest('.otag-pop') || t.closest('#inAppConfirm') || t.closest('.deck-dock') || t.closest('.overlay')) return;
   const d = getDeck(state.activeDeckId);
   if(!d) return;
   e.preventDefault(); e.stopPropagation();
@@ -22135,6 +22146,153 @@ function bulkLineFlag(line, d, inMaybe){
   if(!c) return '';
   return deckBlockReason(c, d) || '';
 }
+/* 4.100: card names in a list, one per line. Like the @ list of Ask a judge,
+   without the @: the words on the line at the caret are the search. Two hits
+   or fewer show as the cards themselves. */
+let _lnMap = null;
+async function lineNames(){
+  const l = await scanNameList();
+  if(l && !_lnMap) _lnMap = new Map(l);
+  return l;
+}
+// where the card name sits in a line: [start, end), or null
+function linePart(line){
+  const l = String(line || '');
+  if(/^\s*(\/\/|#|\[|\()/.test(l) || /:\s*$/.test(l)) return null;
+  if(/^\s*(side ?board|maybe ?board|considering|companion|commander|admiral|deck|main ?board|planeswalkers?|creatures?|battles?|instants?|sorcer(y|ies)|artifacts?|enchantments?|lands?|spells?|other|tokens?)\s*$/i.test(l)) return null;
+  const a = l.match(/^\s*(?:(?:COMMANDER|ADMIRAL|PARTNER)\s*:\s*)?(?:\d+\s*x?\s+)?/i)[0].length;
+  const tail = l.slice(a).match(/\s*(?:\*[A-Za-z]\*\s*|\([0-9A-Za-z]{2,6}\)\s*[0-9A-Za-z\-★]*\s*(?:\*[A-Za-z]\*\s*)?)$/);
+  const b = a + (tail ? tail.index : l.slice(a).replace(/\s+$/, '').length);
+  return b > a ? [a, b] : null;
+}
+function lineUnknown(line, d){
+  if(!_lnMap) return false;
+  const p = linePart(line); if(!p) return false;
+  const nm = line.slice(p[0], p[1]), k = scanNorm(nm);
+  if(!k || _lnMap.has(k)) return false;
+  const low = nm.toLowerCase();
+  if(deckLeaders(d).concat(d.cards || [], d.maybeboard || []).some(c=>String(c.name).toLowerCase() === low)) return false;
+  return !sugExtraCard(nm);
+}
+function lineSpanHtml(line){
+  const p = linePart(line);
+  return escapeHtml(line.slice(0, p[0])) + '<span class="bh-unk">' + escapeHtml(line.slice(p[0], p[1])) + '</span>' + escapeHtml(line.slice(p[1]));
+}
+const LN_FIELDS = '#bulkText, #importText, #pasteDeckText, #ciText, #xnA, #xnB';
+const _ln = { ta: null, hits: [], on: -1, seq: 0, put: false };
+function lnPop(){
+  let p = document.getElementById('lnSug');
+  if(p) return p;
+  p = document.createElement('div'); p.id = 'lnSug'; p.className = 'cr-tagpop ln-pop'; p.hidden = true;
+  document.body.appendChild(p);
+  ['pointerdown', 'mousedown'].forEach(ev=>p.addEventListener(ev, e=>e.preventDefault()));   // the keyboard stays up
+  p.addEventListener('click', e=>{ e.stopPropagation(); const b = e.target.closest('[data-tagname]'); if(b) lnPick(b.dataset.tagname, false); });
+  return p;
+}
+function lnHide(){ _ln.seq++; _ln.hits = []; _ln.on = -1; const p = document.getElementById('lnSug'); if(p) p.hidden = true; }
+// the line at the caret: { start, line, p:[a,b] } -- null outside a name
+function lnAt(ta){
+  const pos = ta.selectionStart, v = ta.value;
+  if(pos == null || pos !== ta.selectionEnd) return null;
+  const start = v.lastIndexOf('\n', pos - 1) + 1;
+  let end = v.indexOf('\n', pos); if(end < 0) end = v.length;
+  const line = v.slice(start, end), p = linePart(line);
+  if(!p || pos < start + p[0] || pos > start + p[1] + 1) return null;
+  return { start, end, line, p, pos };
+}
+function lnRows(){
+  const names = _ln.hits, pop = lnPop();
+  const imgs = names.length <= 2 ? names.map(sugImgOf) : null, asCards = !!(imgs && imgs.every(Boolean));
+  if(imgs && !asCards) sugImgFetch(names, ()=>{ if(_ln.hits === names && !pop.hidden){ lnRows(); lnPlace(); } });
+  pop.classList.toggle('cr-tagcards', asCards);
+  pop.innerHTML = names.map((n, i)=>asCards
+    ? `<button type="button" class="cr-tagcard${i === _ln.on ? ' on' : ''}" data-tagname="${escapeHtml(n)}" aria-label="${escapeHtml(n)}"><img src="${escapeHtml(imgs[i])}" alt="${escapeHtml(n)}" loading="eager">${sugCardExtras(n)}</button>`
+    : `<button type="button" class="${i === _ln.on ? 'on' : ''}" data-tagname="${escapeHtml(n)}">${sugTextHtml(n)}</button>`).join('');
+}
+// right above the line (the app reads bottom-up), or under it when there is more room
+function lnPlace(){
+  const ta = _ln.ta, pop = lnPop(), t = ta && ta.isConnected && lnAt(ta);
+  if(!t){ lnHide(); return; }
+  const cs = getComputedStyle(ta), r = ta.getBoundingClientRect(), m = document.createElement('div');
+  m.style.cssText = 'position:absolute;visibility:hidden;left:-9999px;top:0;white-space:pre-wrap;overflow-wrap:break-word;box-sizing:border-box;border:0;';
+  m.style.width = ta.clientWidth + 'px'; m.style.padding = cs.padding; m.style.font = cs.font; m.style.lineHeight = cs.lineHeight; m.style.letterSpacing = cs.letterSpacing; m.style.tabSize = cs.tabSize;
+  m.textContent = ta.value.slice(0, t.start);
+  const sp = document.createElement('span'); sp.textContent = t.line || ' '; m.appendChild(sp); document.body.appendChild(m);
+  const y0 = r.top + ta.clientTop + sp.offsetTop - ta.scrollTop, h = sp.offsetHeight; m.remove();
+  const lineT = Math.max(r.top, Math.min(r.bottom - 10, y0)), lineB = Math.max(r.top + 10, Math.min(r.bottom, y0 + h));
+  const vv = window.visualViewport, top = (vv ? vv.offsetTop : 0) + 6, foot = (vv ? vv.offsetTop + vv.height : innerHeight) - 6;
+  const up = lineT - top - 4, down = foot - lineB - 4;
+  const w = Math.round(Math.min(320, r.width - 12));
+  pop.style.width = w + 'px'; pop.style.left = Math.round(Math.max(6, Math.min(r.left + 6, innerWidth - 6 - w))) + 'px';
+  const cards = pop.classList.contains('cr-tagcards');
+  pop.style.maxHeight = 'none';
+  let need = pop.offsetHeight;
+  if(cards && need > Math.max(up, down)){   // too low for a whole card: smaller cards
+    const cw = Math.max(64, Math.floor((Math.max(up, down) - 22) * 63 / 88));
+    pop.querySelectorAll('.cr-tagcard').forEach(b=>{ b.style.maxWidth = cw + 'px'; }); need = pop.offsetHeight;
+  }
+  const above = up >= Math.min(need, 180) || up >= down;
+  pop.classList.toggle('down', !above);
+  if(!cards) pop.style.maxHeight = Math.round(Math.max(90, Math.min(260, above ? up : down))) + 'px';
+  const hh = pop.offsetHeight;
+  pop.style.top = Math.round(above ? lineT - 4 - hh : lineB + 4) + 'px';
+  pop.scrollTop = getComputedStyle(pop).flexDirection === 'column' ? 0 : pop.scrollHeight;
+}
+async function lnShow(ta, tapped){
+  const my = ++_ln.seq, pop = lnPop();
+  _ln.ta = ta;
+  const t = lnAt(ta);
+  const q = t ? t.line.slice(t.p[0], t.p[1]) : '';
+  if(!t || scanNorm(q).length < 2){ lnHide(); return; }
+  const names = await lineNames();
+  if(my !== _ln.seq) return;
+  if(!names || document.activeElement !== ta){ lnHide(); return; }
+  const exact = _lnMap.get(scanNorm(q));
+  let hits = judgeTagMatches(q, names, 30);
+  if(!hits.length) hits = judgeTagMatches(t.line.slice(t.p[0], Math.max(t.p[0], t.pos - t.start)), names, 30);
+  // a whole name is recognised by itself; a tap on such a line stays quiet
+  if(!hits.length || (exact && (tapped || !hits.some(n=>n !== exact && scanNorm(n).startsWith(scanNorm(q)))))){ lnHide(); return; }
+  if(exact) hits = [exact].concat(hits.filter(n=>n !== exact));
+  _ln.hits = hits; _ln.on = (exact || hits.length === 1) ? 0 : -1;
+  lnRows(); pop.hidden = false; lnPlace();
+}
+function lnPick(name, enter){
+  const ta = _ln.ta, t = ta && lnAt(ta);
+  if(!t){ lnHide(); return; }
+  const a = t.start + t.p[0], b = t.start + t.p[1];
+  const atEnd = enter && t.pos >= t.end;
+  const put = name + (atEnd ? '\n' : '');
+  lnHide();
+  ta.focus();
+  _ln.put = true;
+  ta.setSelectionRange(a, atEnd ? t.end : b);
+  let done = false; try{ done = document.execCommand('insertText', false, put); }catch(e){}   // keeps Ctrl+Z working
+  if(!done){ ta.setRangeText(put, a, atEnd ? t.end : b, 'end'); ta.dispatchEvent(new Event('input', { bubbles: true })); }
+  ta.setSelectionRange(a + put.length, a + put.length);
+  _ln.put = false;
+}
+document.addEventListener('input', (e)=>{ const ta = e.target; if(ta && ta.matches && ta.matches(LN_FIELDS)){ if(_ln.put) lnHide(); else if(e.inputType === 'insertFromPaste' || e.inputType === 'insertLineBreak') lnHide(); else lnShow(ta, false); } });
+document.addEventListener('click', (e)=>{ const ta = e.target; if(ta && ta.matches && ta.matches(LN_FIELDS)) lnShow(ta, true); });
+document.addEventListener('focusout', (e)=>{ if(e.target === _ln.ta) setTimeout(()=>{ if(document.activeElement !== _ln.ta) lnHide(); }, 0); });
+document.addEventListener('scroll', (e)=>{ const p = document.getElementById('lnSug'); if(p && !p.hidden && e.target !== p) lnPlace(); }, true);
+try{ window.visualViewport && window.visualViewport.addEventListener('resize', ()=>{ const p = document.getElementById('lnSug'); if(p && !p.hidden) lnPlace(); }); }catch(e){}
+document.addEventListener('keydown', (e)=>{
+  const pop = document.getElementById('lnSug');
+  if(!pop || pop.hidden || !_ln.hits.length || e.target !== _ln.ta || e.isComposing) return;
+  const bs = Array.from(pop.querySelectorAll('[data-tagname]')), cards = pop.classList.contains('cr-tagcards'), down = getComputedStyle(pop).flexDirection === 'column';   // the PC draws every list top-down
+  const next = cards ? e.key === 'ArrowDown' : e.key === (down ? 'ArrowDown' : 'ArrowUp');
+  const prev = cards ? e.key === 'ArrowUp' : e.key === (down ? 'ArrowUp' : 'ArrowDown');
+  const stop = ()=>{ e.preventDefault(); e.stopImmediatePropagation(); };
+  if(next || prev){
+    stop();
+    _ln.on = _ln.on < 0 ? (next ? 0 : bs.length - 1) : Math.max(0, Math.min(bs.length - 1, _ln.on + (next ? 1 : -1)));
+    bs.forEach((b, i)=>b.classList.toggle('on', i === _ln.on));
+    try{ bs[_ln.on].scrollIntoView({ block: 'nearest' }); }catch(x){}
+    return;
+  }
+  if(e.key === 'Escape'){ stop(); lnHide(); return; }
+  if((e.key === 'Enter' && !e.shiftKey || e.key === 'Tab') && bs[_ln.on]){ stop(); lnPick(bs[_ln.on].dataset.tagname, e.key === 'Enter'); }
+}, true);
 function wireBulkHighlight(ta, d){
   const wrap = ta.parentElement;
   if(!wrap || !wrap.classList.contains('bulk-wrap')) return;
@@ -22155,10 +22313,12 @@ function wireBulkHighlight(ta, d){
   };
   const paint = ()=>{
     let inMaybe = false, bad = 0;
-    const html = ta.value.split('\n').map(line=>{
+    const here = document.activeElement === ta ? ta.value.slice(0, ta.selectionStart || 0).split('\n').length - 1 : -1;   // 4.100: the line being typed is not judged yet
+    const html = ta.value.split('\n').map((line, ln)=>{
       if(/^\s*(maybeboard|sideboard):?\s*$/i.test(line)) inMaybe = true;
       const why = bulkLineFlag(line, d, inMaybe);
       if(why) bad++;
+      if(!why && ln !== here && lineUnknown(line, d)) return lineSpanHtml(line);
       return why ? `<span class="bh-bad">${escapeHtml(line)}</span>` : escapeHtml(line);
     }).join('\n') + '\n';
     hl.innerHTML = html;
@@ -22169,7 +22329,9 @@ function wireBulkHighlight(ta, d){
   ta.addEventListener('input', ()=>{ clearTimeout(t); t = setTimeout(paint, 180); });
   ta.addEventListener('scroll', ()=>{ hl.scrollTop = ta.scrollTop; });
   try{ new ResizeObserver(place).observe(ta); }catch(e){}
+  ta.addEventListener('blur', ()=>setTimeout(paint, 60));
   paint();
+  lineNames().then(()=>{ if(ta.isConnected) paint(); }).catch(()=>{});   // 4.100
   setTimeout(paint, 2500);   // answers that arrive from the network a moment later
 }
 function legalityHtml(d){
@@ -56363,7 +56525,7 @@ document.addEventListener('pointerdown', (e)=>{
   if(!e.isTrusted || e.button !== 0 || !dkAdvOpenDesk()) return;
   const t = e.target;
   if(!t || !t.closest || t === document.documentElement) return;
-  if(t.closest('#advSlot, #dkAddFilt, #dkTabFilt, .dk-add, .overlay, .menu-pop, .cselect-panel, .cselect-pop, #nselPop, .modal-backdrop, #inAppConfirm, #inAppPrompt, .otag-pop, .tag-drop, #nameSuggest, #cardZoomBox, .toast')) return;
+  if(t.closest('#advSlot, #dkAddFilt, #dkTabFilt, .dk-add, .overlay, .menu-pop, .cselect-panel, .cselect-pop, #nselPop, .modal-backdrop, #inAppConfirm, #inAppPrompt, .otag-pop, .tag-drop, #nameSuggest, #lnSug, #cardZoomBox, .toast')) return;
   dkAdvCloseDesk();
 }, true);
 /* 1.103 PC: a click beside Bulk edit or Import / Export closes it. Bulk
