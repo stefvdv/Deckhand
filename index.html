@@ -4867,10 +4867,6 @@ html:not(.desk) .app > main.xt-tiles > #kbHelpCell{display:none !important;}
 .app > main.xt-tiles > #xtGrpPlay{order:7 !important;}   /* Play and rules: above the ban lists, under Share the app */
 .app > main.xt-tiles > #xtGrpApp{order:15 !important;}   /* App: above Settings */
 .app > main.xt-tiles > .settings-section.xt-grp-h{background:none !important;border:none !important;box-shadow:none !important;padding:10px 6px 0 !important;font-size:11px;font-weight:600;letter-spacing:0.18em;text-transform:uppercase;color:var(--sub-text);-webkit-text-fill-color:var(--sub-text);}
-/* 4.50: recent searches as chips right above the search bar */
-.app > main > .sr-recent{order:98;display:flex;flex-wrap:wrap;justify-content:center;gap:6px;width:100%;padding:0 4px;margin:0 0 8px;box-sizing:border-box;}
-.sr-recent .chip{padding:6px 12px;font-size:12.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;}
-.sr-recent .chip b{font-weight:600;color:var(--ink-text);}
 /* 4.50: the + and the bell on card tiles are easier to hit */
 .add-btn.add-btn-slim{min-width:42px;height:36px;font-size:18px;border-radius:10px;}
 .want-bell{min-width:40px;height:36px;border-radius:18px;font-size:13.5px;}
@@ -11946,10 +11942,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.97';
+const APP_VERSION = '4.98';
 const CHANGELOG_NOTES = {
-  en: ['Life counter: − and + further apart', 'Life counter: winner badge in full view'],
-  nl: ['Levensteller: − en + verder uit elkaar', 'Levensteller: winnaar goed in beeld']
+  en: ['Life counter: 2 or 4 players by format', 'Duel Commander: commander tax is back', 'Search: recent searches off the page', 'Filters are empty after you leave a page'],
+  nl: ['Levensteller: 2 of 4 spelers per format', 'Duel Commander: commander tax erbij', 'Zoeken: geen geschiedenis in beeld', 'Filters leeg na verlaten van de pagina']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -11958,6 +11954,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-27';
 const CHANGELOG_HISTORY = [
+  { v: '4.97', d: '2026-12-27', en: ['Life counter: − and + further apart', 'Life counter: winner badge in full view'], nl: ['Levensteller: − en + verder uit elkaar', 'Levensteller: winnaar goed in beeld'] },
   { v: '4.96', d: '2026-12-27', en: ['Android app 2.7: opens mtgdeckhand links', 'Shared deck: no pop-ups on top of it'], nl: ['Android-app 2.7: opent mtgdeckhand-links', 'Gedeeld deck: geen meldingen eroverheen'] },
   { v: '4.95', d: '2026-12-27', en: ['Game nights: one page, share a picture', 'Records of all your games', 'Games have a name, and you can search', 'Shorter text in the search fields'], nl: ['Speelavond: één pagina, deel als beeld', 'Records van al je potjes', 'Potjes hebben een naam en zijn te zoeken', 'Kortere tekst in de zoekbalken'] },
   { v: '4.94', d: '2026-12-27', en: ['Deck Log: wins against each archetype', 'Tap a row: why you lose, and what helps', 'Average life per round, and turn order', 'Game report: archetype per opponent'], nl: ['Decklog: winst tegen elk archetype', 'Tik een rij: waarom, en wat helpt', 'Levens per ronde en winst per plaats', 'Spelverslag: archetype per tegenstander'] },
@@ -14490,11 +14487,15 @@ function searchFiltersActive(){
     || s.searchTouOp || s.searchTouVal || s.searchLoyOp || s.searchLoyVal
     || s.searchTypeText || s.searchOracleText
     || Object.values(s.searchRarity).some(Boolean)
-    || s.searchKeyword || s.searchFlavorText || s.searchArtist
+    || s.searchKeyword || s.searchFlavorText || s.searchArtist || s.searchOtag
     || s.searchEurMin > 0 || s.searchEurMax != null
     || s.searchSort !== 'name' || s.searchSortDir !== 'asc');
 }
-function switchPage(p, topnav){
+function searchWipe(){
+  state.searchName = ''; state.searchRan = false; state.searchResults = []; state.searchSel = null; state.advOpen = false;
+  resetSearchFilters();
+}
+function switchPage(p, topnav, keep){
   // 2.37: Inspiration keeps its choices -- and an open commander's
   // recommendations -- while you look at another page and come back.
   if(state.screen === 'browse' && p !== 'browse' && !state.switchSeat){
@@ -14532,9 +14533,14 @@ function switchPage(p, topnav){
   // at Search clears the pin unless this visit was armed by an Add Cards
   // button a moment ago.
   if(p === 'search'){
+    const armed = state._pinArm || keep;
     if(!state._pinArm) state.searchPinnedDeckId = null;
     state._pinArm = false;
-  }
+    // 4.98: every visit starts without filters, whatever the last page left
+    // behind -- unless it was opened to look for something. A name filled in
+    // just before stays (leaving the page already empties it).
+    if(!armed && state.screen !== 'search') resetSearchFilters();
+  } else state._pinArm = false;
   if(p !== 'search' && p !== 'browse'){
     state.searchPinnedDeckId = null;
   }
@@ -15014,6 +15020,11 @@ function render(){
   // screen already on it trims back to that rung, so back always retraces
   // the way you actually came down.
   if(state.screen !== 'decklist' && state._dsHeld) state._dsHeld = false;   // 2.58
+  { // 4.98: leaving Search or the collection, back press included, empties its filters
+    const was = state._scrWas; state._scrWas = state.screen;
+    if(was === 'search' && was !== state.screen && !state._dkAdvOwn) searchWipe();
+    if(was === 'collection' && was !== state.screen){ if(colFilterActive()) colFilterWipe(); state.colAdvOpen = false; }
+  }
   if(state.screen !== 'decklist' && (state.dlSearchOpen || state.dlSearchQ || state._dkAddQ || state.dlFilterOn || dlFilterSet())){
     state._dlSel = null;   // any multi-select ends with the page
     state.dlSearchOpen = false; state.dlSearchQ = '';   // the find bar lives on the decklist only
@@ -18435,11 +18446,11 @@ function colFilterActive(){
   return !!(f.q || f.set || f.type || f.legal || f.eurMin > 0 || f.eurMax != null
     || Object.values(f.colors||{}).some(Boolean) || Object.values(f.rarity||{}).some(Boolean));
 }
-function clearCollectionFilters(){
+function clearCollectionFilters(){ colFilterWipe(); csRerender(); }
+function colFilterWipe(){
   state.colFilter = { ...state.colFilter, q:'', set:'', type:'', legal:'',
     colors:{W:false,U:false,B:false,R:false,G:false,C:false}, colorMode:'all',
     rarity:{common:false, uncommon:false, rare:false, mythic:false}, eurMin:0, eurMax:null };
-  csRerender();
 }
 function binderName(id){
   if(id === '__wants__') return 'Wants';
@@ -31268,7 +31279,7 @@ function openSetSearch(code){
   try{ resetSearchFilters(); }catch(e){}
   state.searchName = ''; state.searchResults = []; state.searchRan = false; state.searchError = false;
   state.searchSetCode = code; state.searchFormat = ''; state.advOpen = false;
-  switchPage('search');
+  switchPage('search', false, true);
   setTimeout(()=>{ try{ runAdvancedSearch(); }catch(e){} }, 0);
 }
 document.addEventListener('click', (e)=>{
@@ -32690,7 +32701,6 @@ function searchPageHtml(){
       ? `<div class="pin-pill"><span class="pp-txt">Adding straight to <strong>${escapeHtml(pinned.name)}</strong></span><button id="unpinBtn" title="Stop adding to this deck">✕</button></div>`
       : ''}
     <div class="searchbar"><input id="searchName" enterkeyhint="search" placeholder="Card name…" value="${escapeHtml(state.searchName)}" style="padding-right:36px;"><button class="in-chev" id="qChev" title="${trS('Advanced filters')}">${state.advOpen?'▴':'▾'}</button><button id="srSortBtn" class="ghost-btn${state.searchSort !== 'name' ? ' active' : ''}" title="${trS('Sort')}" style="padding:0 11px;flex:none;">${SORT_ICON}</button><button id="spoilersBtn" class="ghost-btn" title="Spoilers from upcoming sets" style="padding:0 13px;font-size:17px;flex:none;"${state.searchSel && state.searchSel.size ? ' hidden' : ''}>🔮</button><button id="srSelFab" class="sel-fab" title="${trS('Add to deck…')}"${state.searchSel && state.searchSel.size ? '' : ' hidden'}>${selFabLabel(state.searchSel ? state.searchSel.size : 0)}</button></div>
-    ${(()=>{ const h = searchHist().slice(0, 5); return h.length ? `<div class="sr-recent" id="srRecent"${(state.searchRan || state.advOpen) ? ' style="display:none;"' : ''}>${h.map((x, i)=>`<button type="button" class="chip" data-hist="${i}">${escapeHtml(searchSnapLabel(x.s))}</button>`).join('')}</div>` : ''; })()}
     <div id="advSlot">${state.advOpen ? advancedPanelHtml() : ''}</div>
     <div id="searchResultsBox"></div>
     <div class="cotd" id="cotdBox" ${(state.searchRan || state.advOpen)?'style="display:none;"':''}></div>
@@ -32780,14 +32790,6 @@ function searchHistRestore(snap){
   render();
   toast(appLang() === 'nl' ? 'Zoekopdracht teruggezet \u2014 tik op het vergrootglas om te zoeken' : 'Search restored \u2014 tap the magnifier to search');
 }
-// 4.50: a tap on a recent-search chip runs that search again
-document.addEventListener('click', (e)=>{
-  const b = e.target && e.target.closest ? e.target.closest('#srRecent [data-hist]') : null;
-  if(!b) return;
-  const x = searchHist()[+b.dataset.hist]; if(!x) return;
-  SEARCH_HIST_KEYS.forEach(k=>{ if(!(k in x.s)) return; const v = x.s[k]; state[k] = (v && typeof v === 'object') ? Object.assign({}, v) : v; });
-  state.openCSelect = null; state.advOpen = false; render(); runAdvancedSearch();
-});
 function openSearchHist(btn){
   const list = searchHist();
   const nl = appLang() === 'nl';
@@ -32939,8 +32941,6 @@ function wireSearchPage(){
     // menu sits right at the page foot by the search bar.
     const cotd = document.getElementById('cotdBox');
     if(cotd) cotd.style.display = (state.advOpen || state.searchRan) ? 'none' : '';
-    const rc = document.getElementById('srRecent');
-    if(rc) rc.style.display = (state.advOpen || state.searchRan) ? 'none' : '';   // 4.50
   });
   if(state.advOpen) wireAdvancedPanel();
   if(state.searchRan) renderSearchResultsBox();
@@ -33012,8 +33012,7 @@ function fitCotd(){
     const top = cap ? cap.getBoundingClientRect().bottom : 0;
     const bottom = bar.getBoundingClientRect().top;
     const lblH = lbl ? lbl.getBoundingClientRect().height : 30;
-    const rc = document.getElementById('srRecent'); const rcH = rc ? rc.getBoundingClientRect().height + 8 : 0;   // 4.50
-    const room = bottom - top - lblH - rcH - 14 - 8 - 14;   // gap above, between, under
+    const room = bottom - top - lblH - 14 - 8 - 14;   // gap above, between, under
     const wMax = Math.min(box.getBoundingClientRect().width || window.innerWidth, window.innerWidth - 32);
     const w = Math.max(120, Math.min(wMax, Math.floor(room * 488 / 680)));
     im.style.setProperty('width', w + 'px', 'important');
@@ -49680,12 +49679,16 @@ async function scanCardFor(name){
 function ensureLifePlayers(){
   const L = state.life;
   if(!L.players) L.players = [];
-  while(L.players.length < L.count) L.players.push({ ctrOn: lifeStart(L.count) >= 30 ? { tax: true } : {}, ctr: {}, name:(L._keepNames && L._keepNames[L.players.length]) || 'Player '+(L.players.length+1), life:lifeStart(L.count), poison:0, dmg:[], defeated:false, defeatMsg:'', medal:false });
+  while(L.players.length < L.count) L.players.push({ ctrOn: {}, ctr: {}, name:(L._keepNames && L._keepNames[L.players.length]) || 'Player '+(L.players.length+1), life:lifeStart(L.count), poison:0, dmg:[], defeated:false, defeatMsg:'', medal:false });
   L.players.length = L.count;
   const _pw = appLang() === 'nl' ? 'Speler ' : 'Player ';
   L.players.forEach((p,i)=>{
     if(!p.name) p.name = _pw+(i+1);
     else if(/^(Player|Speler) \d+$/.test(p.name)) p.name = p.name.replace(/^(Player|Speler) /, _pw);
+    // 4.98: commander tax goes with the format, not with the starting life: Duel
+    // Commander (20) has it too, the 60-card formats never
+    p.ctrOn = p.ctrOn || {};
+    if(lifeFmt() === 'constructed') delete p.ctrOn.tax; else if(p.ctrOn.tax == null) p.ctrOn.tax = true;
     if(!p.dmg) p.dmg = [];
     while(p.dmg.length < L.count) p.dmg.push(0);
     p.dmg.length = L.count;
@@ -50491,7 +50494,7 @@ function proAskSamePlayers(){
   openInAppConfirm((nl ? 'Dezelfde spelers? ' : 'Same players? ') + list, (same)=>{
     if(!same){ doRestartLife({ fresh: true }); return; }
     if(wasPro) proRestartSame(seats);
-    else doRestartLife();
+    else doRestartLife({ same: true });
   }, { ok: nl ? 'Ja, dezelfde' : 'Yes, the same', cancel: nl ? 'Nieuwe spelers' : 'New players', must: true });
 }
 /* Same table, same people; decks change often, so each picks again. */
@@ -50520,6 +50523,7 @@ function doRestartLife(o){
   state.life.pc = null;   // 1.55: a fresh planar deck order
   if(state.life.expandedIdx !== null) closeTopOverlay(); // drop damage mode + its history entry
   // The table keeps its names between games — only the numbers reset.
+  state.life._layKeep = !!o.same;   // 4.98
   state.life._keepNames = o.fresh ? null : (state.life.players || []).map(p=>p.name);
   state.life.players = null;
   state.life.history = [];
@@ -54617,6 +54621,10 @@ function renderModal(){
     return;
   }
   if(m.type==='lifeSetup'){
+    // 4.98: a table for two goes with 60 cards and Duel Commander, one for four
+    // with the rest. Only the same players again keep the table they had.
+    const layOf = (f)=>f === 'constructed' || f === 'duel' ? '2f' : '4q';
+    let picked = (state.life._layKeep && LIFE_LAYOUTS.some(x=>x.id===state.life.layout)) ? state.life.layout : layOf(lifeFmt());
     // The old "how many players?" grew into a table-layout picker: every
     // arrangement is drawn as a mini table with a rotated 40 in each seat,
     // exactly how the real panels will face. Pick the tile that matches
@@ -54629,7 +54637,7 @@ function renderModal(){
       const rh = trows <= 2 ? 38 : 26;
       const th = trows * rh + (trows - 1) * 3;
       const gtA = lay.areas.map(r=>`&quot;${r}&quot;`).join(' ');
-      return `<button class="llay ${state.life.layout===lay.id?'on':''}" data-setup-lay="${lay.id}">
+      return `<button class="llay ${picked===lay.id?'on':''}" data-setup-lay="${lay.id}">
         <span class="llay-grid" style="grid-template-columns:repeat(${tcols},1fr);grid-template-rows:repeat(${trows},1fr);height:${th}px;grid-template-areas:${gtA};">
           ${lay.rot.map((r,i)=>`<i style="grid-area:${'abcdefgh'[i]};"><b style="transform:rotate(${r}deg);">${lifeStart(lay.count)}</b></i>`).join('')}
         </span>
@@ -54646,14 +54654,14 @@ function renderModal(){
     // smallest tables (first in the list, lowest row) in view at once.
     { const sh = el.querySelector('.modal-sheet'); if(sh && !readsDown()){ sh.scrollTop = sh.scrollHeight; requestAnimationFrame(()=>{ sh.scrollTop = sh.scrollHeight; }); } }   // 4.71 classic: stays at the top
     document.querySelectorAll('[data-lifefmt]').forEach(b=>b.addEventListener('click', ()=>{
+      const was = lifeFmt();
       try{ localStorage.setItem(LS_PREFIX + 'lifeFmt', b.dataset.lifefmt); }catch(e){}
       document.querySelectorAll('[data-lifefmt]').forEach(x=>x.classList.toggle('active', x===b));
       // every seat preview shows the new starting life at once
       document.querySelectorAll('.llay-grid b').forEach(x=>{ x.textContent = String(lifeStart()); });
-      // 3.0: 60 cards and Duel Commander are two-player formats -- the 1v1 table is picked (another can still be chosen)
-      if(b.dataset.lifefmt === 'constructed' || b.dataset.lifefmt === 'duel') document.querySelector('[data-setup-lay="2f"]')?.click();
+      // 4.98: another number of people goes with it (another table can still be chosen)
+      if(layOf(b.dataset.lifefmt) === '2f' || layOf(was) === '2f') document.querySelector(`[data-setup-lay="${layOf(b.dataset.lifefmt)}"]`)?.click();
     }));
-    let picked = (LIFE_LAYOUTS.find(x=>x.id===state.life.layout) ? state.life.layout : '4q');
     document.querySelectorAll('[data-setup-lay]').forEach(b=>{
       b.addEventListener('click', ()=>{
         picked = b.dataset.setupLay;
@@ -54662,7 +54670,7 @@ function renderModal(){
     });
     document.getElementById('startGameBtn').addEventListener('click', ()=>{
       const lay = LIFE_LAYOUTS.find(x=>x.id===picked) || LIFE_LAYOUTS.find(x=>x.id==='4q');
-      state.life.layout = lay.id;
+      state.life.layout = lay.id; state.life._layKeep = false;
       state.life.count = lay.count;
       state.life.expandedIdx = null;
       state.life.setupDone = true;
@@ -55400,7 +55408,7 @@ async function handleSharedIncoming(raw){
       const r = await sfFetch(SF_BASE + path, 0, false);
       if(r && r.ok){ const card = await r.json(); if(card && card.name){ openCardInfo(card); return; } }
     }catch(e){}
-    state.searchName = c.name || raw; switchPage('search');
+    state.searchName = c.name || raw; switchPage('search', false, true);
   }
 }
 try{
