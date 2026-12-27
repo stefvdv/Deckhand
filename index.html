@@ -6753,7 +6753,7 @@ function cselectHtml(id, options, value, placeholder, o){
     </button>
     ${open ? (()=>{
       const searchRow = o.search?`<div class="cselect-search"><span class="cs-mag">${ICONS.search}</span><input type="text" placeholder="Type to filter…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></div>`:'';
-      const noRes = o.search?`<div class="cs-noresults" style="display:none;">No matches — try fewer letters</div>`:'';
+      const noRes = o.search?`<div class="cs-noresults" style="display:none;">${o.none || 'No matches — try fewer letters'}</div>`:'';
       // Dedupe pass in POPULARITY order (the options array as given, before
       // the bottom-up reverse): the most-played entry keeps the primary art,
       // later duplicates slide to their next candidate.
@@ -11942,10 +11942,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.98';
+const APP_VERSION = '4.99';
 const CHANGELOG_NOTES = {
-  en: ['Life counter: 2 or 4 players by format', 'Duel Commander: commander tax is back', 'Search: recent searches off the page', 'Filters are empty after you leave a page'],
-  nl: ['Levensteller: 2 of 4 spelers per format', 'Duel Commander: commander tax erbij', 'Zoeken: geen geschiedenis in beeld', 'Filters leeg na verlaten van de pagina']
+  en: ['Wants: filter finds every set now', 'Wants: shows the card from that set', 'Binder: filter lists that binder’s sets'],
+  nl: ['Wants: filter vindt nu elke set', 'Wants: toont de kaart uit die set', 'Map: filter toont sets uit die map']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -11954,6 +11954,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-27';
 const CHANGELOG_HISTORY = [
+  { v: '4.98', d: '2026-12-27', en: ['Life counter: 2 or 4 players by format', 'Duel Commander: commander tax is back', 'Search: recent searches off the page', 'Filters are empty after you leave a page'], nl: ['Levensteller: 2 of 4 spelers per format', 'Duel Commander: commander tax erbij', 'Zoeken: geen geschiedenis in beeld', 'Filters leeg na verlaten van de pagina'] },
   { v: '4.97', d: '2026-12-27', en: ['Life counter: − and + further apart', 'Life counter: winner badge in full view'], nl: ['Levensteller: − en + verder uit elkaar', 'Levensteller: winnaar goed in beeld'] },
   { v: '4.96', d: '2026-12-27', en: ['Android app 2.7: opens mtgdeckhand links', 'Shared deck: no pop-ups on top of it'], nl: ['Android-app 2.7: opent mtgdeckhand-links', 'Gedeeld deck: geen meldingen eroverheen'] },
   { v: '4.95', d: '2026-12-27', en: ['Game nights: one page, share a picture', 'Records of all your games', 'Games have a name, and you can search', 'Shorter text in the search fields'], nl: ['Speelavond: één pagina, deel als beeld', 'Records van al je potjes', 'Potjes hebben een naam en zijn te zoeken', 'Kortere tekst in de zoekbalken'] },
@@ -18486,6 +18487,68 @@ function computeWants(){
   (state.collection.wantsManual||[]).forEach(c=>take(c, null));
   return Array.from(map.values());
 }
+/* 4.99: the Set filter lists the sets of the cards on THIS page (it always
+   listed those of your whole collection, on Wants too). A wanted card counts
+   for every set it was printed in; with a set chosen it shows that printing. */
+function colSetName(code, own){
+  if(own) return own;
+  const c = String(code || '').toLowerCase();
+  const row = (state.allSetsRaw || []).find(x=>x && String(x.code).toLowerCase() === c);
+  return (row && row.name) || (_lpSets && _lpSets.get(c)) || c.toUpperCase();
+}
+function colSetPairs(wants){
+  const f = state.colFilter, m = new Map();
+  if(f.binder === '__wants__'){
+    wants.forEach(w=>{
+      const row = _lp && _lp.get(String(w.name).toLowerCase());
+      const codes = row ? row.split(';').map(x=>x.split(',')[1]) : [w.set];
+      codes.forEach(c=>{ if(c && !m.has(c)) m.set(c, colSetName(c)); });
+    });
+  } else {
+    const its = f.binder === COL_FB ? colFbItems() : (f.binder && f.binder !== '__all__') ? state.collection.items.filter(it=>it.binder === f.binder) : state.collection.items;
+    its.forEach(it=>{ if(it.set && !m.has(it.set)) m.set(it.set, colSetName(it.set, it.set_name)); });
+  }
+  if(f.set && !m.has(f.set)) m.set(f.set, colSetName(f.set));
+  return Array.from(m.entries()).sort((a, b)=>String(a[1]).localeCompare(String(b[1])));
+}
+function colSetNone(){
+  const nl = appLang() === 'nl', b = state.colFilter.binder;
+  if(b === '__wants__') return nl ? 'Geen set met kaarten uit je Wants' : 'No set with cards from your Wants';
+  if(b && b !== '__all__') return nl ? 'Geen set met kaarten uit deze map' : 'No set with cards from this binder';
+  return nl ? 'Geen set met kaarten uit je collectie' : 'No set with cards from your collection';
+}
+function wantPrinting(name){
+  const f = state.colFilter;
+  if(state.screen !== 'collection' || f.binder !== '__wants__' || !f.set || !_lp) return null;
+  const src = state._wantsSrc && state._wantsSrc.get(name);
+  const l = (lpPrintsFor(src || { name }) || []).filter(p=>p.set === f.set);
+  if(!l.length) return null;
+  const same = src && src.set === f.set && l.find(p=>String(p.collector_number) === String(src.collector_number));
+  const eur = (p)=>{ const v = parseFloat(p.prices.eur != null ? p.prices.eur : p.prices.eur_foil); return isFinite(v) ? v : 1e9; };
+  return Object.assign({}, same || l.slice().sort((a, b)=>eur(a) - eur(b))[0], { pin: 1 });
+}
+function wantsInSet(list){
+  if(!state.colFilter.set || !_lp) return list;
+  return list.map(w=>{
+    const p = wantPrinting(w.name); if(!p) return w;
+    const v = parseFloat(p.prices.eur != null ? p.prices.eur : p.prices.eur_foil);
+    return Object.assign({}, w, { set: p.set, set_name: p.set_name, rarity: p.rarity || w.rarity, eur: isFinite(v) ? v : null, border_color: '', img: cardImageMed(p) || w.img });
+  });
+}
+// the printings file comes from the phone, or once from our own server
+let _colPrT = 0;
+function colPrintsNeed(){
+  if(_lp || state.colFilter.binder !== '__wants__' || Date.now() - _colPrT < 60000) return;
+  _colPrT = Date.now();
+  (async ()=>{
+    await lpReady(); if(!_lp) await lpUpdate();
+    if(!_lp || state.screen !== 'collection' || state.colFilter.binder !== '__wants__' || state.overlayStack.length) return;
+    const old = document.querySelector('#colAdvBox .cselect-search input'), q = old ? old.value : '', foc = old && document.activeElement === old;
+    csRerender();
+    const inp = document.querySelector('#colAdvBox .cselect-search input');
+    if(inp && old){ if(foc) inp.focus(); inp.value = q; inp.dispatchEvent(new Event('input', { bubbles: true })); }
+  })().catch(()=>{});
+}
 function collectionPageHtml(){
   const f = state.colFilter;
   if(f.binder === COL_SHARED) return colSharedPageHtml();   // 4.10
@@ -18499,7 +18562,9 @@ function collectionPageHtml(){
   // to be added. A deterministic ascending name sort puts A at the FOOT
   // where the page lands, with the alphabet climbing — bottom-up like the
   // rest of the app.
-  const items = (fbMode ? colFbItems().filter(it=>colMatch(it, _colLegalCodes)) : wantsMode ? computeWants().filter(it=>colMatch(it, _colLegalCodes)) : colFilteredItems())
+  const _wants = wantsMode ? computeWants() : [];
+  if(wantsMode && (state.colAdvOpen || f.set)) colPrintsNeed();   // 4.99
+  const items = (fbMode ? colFbItems().filter(it=>colMatch(it, _colLegalCodes)) : wantsMode ? wantsInSet(_wants).filter(it=>colMatch(it, _colLegalCodes)) : colFilteredItems())
     .sort((a,b)=>String(a.name||'').localeCompare(String(b.name||'')));
   if(!colPageBinder()) binderSortItems(items, colSortGet());
   if(fbMode && colSortGet() === 'name') items.sort((a, b)=>(state.cfb.mine.has(b.name) - state.cfb.mine.has(a.name)) || String(a.name).localeCompare(String(b.name)));   // your Wants hits first   // 4.14: the page's own sort (a binder sorts in colGridsHtml)
@@ -18511,16 +18576,15 @@ function collectionPageHtml(){
   const totalEur = wantsMode ? items.reduce((a,it)=>a+(it.eur||0),0) : _statItems.reduce((a,it)=>a+(it.eur||0)*it.qty,0);
   return `<main class="col-main"${fbMode ? ' id="colFbPage"' : ''}>
     <div class="searchbar" style="margin-bottom:8px;"><input id="colSearchQ" enterkeyhint="search" placeholder="${trS('Card name…')}" value="${escapeHtml(f.q||'')}" autocomplete="off" style="padding-right:36px;"><button class="in-chev" id="colChev" title="${trS('Advanced filter')}">${state.colAdvOpen?'▴':'▾'}</button><button id="colSortBtn" class="ghost-btn${colSortGet() !== 'name' ? ' active' : ''}" title="${appLang() === 'nl' ? 'Sorteren' : 'Sort by'}" aria-label="${appLang() === 'nl' ? 'Sorteren' : 'Sort by'}" style="padding:0 11px;flex:none;">${SORT_ICON}</button>${isDesk() ? '' : `<button type="button" id="colTradeBtn" class="ghost-btn" title="${appLang() === 'nl' ? 'Ruilen' : 'Trade'}" aria-label="${appLang() === 'nl' ? 'Ruilen' : 'Trade'}" style="padding:0 11px;flex:none;"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5v17M7.5 20.5h9M4 7h16M12 4.6l-1.2 2.4h2.4z"/><path d="M6 7l-3 6.5a3 3 0 0 0 6 0z"/><path d="M18 7l-3 6.5a3 3 0 0 0 6 0z"/></svg></button>`}</div>
-    ${(state._capNote = '€' + totalEur.toFixed(2), notePrice('__col:' + (state.colFilter.binder || 'all'), totalEur), '')}
+    ${(state._capNote = '€' + totalEur.toFixed(2), !colFilterActive() && notePrice('__col:' + (state.colFilter.binder || 'all'), totalEur), '')}
     <div id="colAdvBox" style="${state.colAdvOpen?'':'display:none;'}">${(()=>{
-      const sets = Array.from(new Map((fbMode ? colFbItems() : state.collection.items).map(it=>[it.set, it.set_name||it.set])).entries())
-        .sort((a,b)=>String(a[1]).localeCompare(String(b[1])));
+      const sets = colSetPairs(_wants);
       const setOpts = [{v:'',l:'All sets'}].concat(sets.map(([code,name])=>({v:code, l:name, icons:setIconHtml(code)})));
       const colorOrder = ['W','U','B','R','G','C'];
       return `<div class="panel-card" id="colAdvPanel" style="margin-bottom:12px;display:flex;flex-direction:column-reverse;">
         ${advGoHtml('colGo')}
         <div class="adv-row"><label>Name</label><input id="colFq" class="col-filter-input" placeholder="Card name…" value="${escapeHtml(f.q)}"></div>
-        <div class="adv-row"><label>Set</label>${cselectHtml('colSet', setOpts, f.set, 'All sets', {search:true})}</div>
+        <div class="adv-row"><label>Set</label>${cselectHtml('colSet', setOpts, f.set, 'All sets', {search:true, none: colSetNone()})}</div>
         <div class="adv-row"><label>Type</label><input id="colTypeText" class="col-filter-input" value="${escapeHtml(f.type)}"></div>
         <div class="adv-row"><label>Colors</label><div class="color-check-row">${colorOrder.map(c=>`<label class="ccheck"><input type="checkbox" data-colcolor="${c}" ${f.colors[c]?'checked':''}><span class="mana-check">${manaIconSvg(c, 26)}</span></label>`).join('')}</div>
           <div class="adv-sub" style="max-width:220px;">${cselectHtml('colCM', [
@@ -18554,7 +18618,7 @@ function collectionPageHtml(){
           <div class="l2" style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml((it.set||'').toUpperCase())}${it.cn?' #'+escapeHtml(it.cn):''} · ${escapeHtml(it.cond)}</span>${it.eur!=null?`<span style="color:var(--brass);font-family:'JetBrains Mono',monospace;flex:none;">€${(it.eur*it.qty).toFixed(2)}</span>`:''}</div>
         </div>
       </button>`)
-    : `<div class="empty-note" style="margin-top:20px;">${wantsMode ? 'Nothing on the Wants list — every card in your decks is in your collection.' : (!f.binder && state.collection.items.length && !colFilterActive()) ? '' : state.collection.items.length?'Nothing matches these filters.':'Your collection is empty. Search above, or use "Add to collection" on any card in the app.'}</div>`}
+    : `<div class="empty-note" style="margin-top:20px;">${wantsMode && !colFilterActive() ? 'Nothing on the Wants list — every card in your decks is in your collection.' : (!f.binder && state.collection.items.length && !colFilterActive()) ? '' : (wantsMode || state.collection.items.length)?'Nothing matches these filters.':'Your collection is empty. Search above, or use "Add to collection" on any card in the app.'}</div>`}
     ${fbMode ? colFbFabHtml() : ''}
     ${!fbMode && state.colSel && state.colSel.size ? `<button class="deck-fab col-sel-fab" id="colSelFab" title="Selected cards">${selFabLabel(Array.from(state.colSel).reduce((a,i)=>a + ((state.collection.items[i]||{}).qty||1), 0))}</button><button class="deck-fab col-sel-fab col-sel-all" id="colSelAllFab" title="${trS('Select all')}">${ICONS.checkSq}</button>` : ''}
   </main>`;
@@ -19653,6 +19717,7 @@ function wireCollectionPage(){
   });
   try{ panelDragShut(document.getElementById('colAdvBox'), ()=>document.getElementById('colChev')?.click()); }catch(e){}   // 4.59
   document.getElementById('colChev')?.addEventListener('click', ()=>{
+    if(!state.colAdvOpen) colPrintsNeed();   // 4.99
     // Toggle the panel in place — a full page render (thousands of grid
     // tiles) just to show or hide this box is what made it laggy.
     state.colAdvOpen = !state.colAdvOpen;
@@ -20044,6 +20109,7 @@ async function wantGotIt(name){
   }, { noCustom: true });
 }
 async function wantCardFor(name){
+  { const p = wantPrinting(name); if(p && (p.oracle_text != null || Array.isArray(p.card_faces))) return p; }   // 4.99: the chosen set's printing
   const own = state._wantsSrc && state._wantsSrc.get(name);
   if(own) return own;
   const url = `${SF_BASE}/cards/named?exact=${encodeURIComponent(name)}`;
@@ -35856,7 +35922,7 @@ function openCardInfo(card, opts){
         if(c && _cardSheetGen === myGen) openCardInfo(c, Object.assign({}, opts, { wantName: wpool[n], wantIdx: n, _replace: true }));
       }catch(e){}
     };
-    const peekW = (k)=>{ const c = state._wantsSrc && state._wantsSrc.get(wpool[k]); return c ? cardImageMed(c) : null; };
+    const peekW = (k)=>{ const c = wantPrinting(wpool[k]) || state._wantsSrc && state._wantsSrc.get(wpool[k]); return c ? cardImageMed(c) : null; };
     attachSwipeNav(el, ()=>go(1), ()=>go(-1), {
       canNext: ()=>wi + 1 < wpool.length, canPrev: ()=>wi - 1 >= 0,
       peekNext: ()=>peekW(wi + 1), peekPrev: ()=>peekW(wi - 1),
