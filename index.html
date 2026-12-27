@@ -4300,6 +4300,14 @@ html.desk :is(.sr-tile, .sc-tile, .vg-card, .col-tile) img{cursor:zoom-in;}
 .life-card-v2.bas .life-face.front{padding-bottom:64px;}
 .pm-big.pm-big4{grid-template-columns:repeat(4, minmax(0, 1fr));}
 /* 3.13: Basic -- counters along an edge push that side's − or + inward, never over it */
+/* 4.97: the − and + stand clear of the number, three digits too (padding in
+   % of the tile's own width); beside a column of counters they stay put */
+.life-card-v2.bas .life-face:not(:has(> .pro-edge[data-edge="l"])) > .tap-zone.left:not([style]), .life-face .pro-pop .pp-z.left{padding-right:min(19%, 80px);}
+.life-card-v2.bas .life-face:not(:has(> .pro-edge[data-edge="r"])) > .tap-zone.right:not([style]), .life-face .pro-pop .pp-z.right{padding-left:min(19%, 80px);}
+@container (min-aspect-ratio: 17/10){
+  .life-card-v2.bas .life-face:not(:has(> .pro-edge[data-edge="l"])) > .tap-zone.left:not([style]){padding-right:7%;}
+  .life-card-v2.bas .life-face:not(:has(> .pro-edge[data-edge="r"])) > .tap-zone.right:not([style]){padding-left:7%;}
+}
 .life-card-v2.bas .life-face:has(> .pro-edge[data-edge="l"]) > .tap-zone.left{padding-left:clamp(64px, 22cqmin, 84px);}
 .life-card-v2.bas .life-face:has(> .pro-edge[data-edge="r"]) > .tap-zone.right{padding-right:clamp(64px, 22cqmin, 84px);}
 .pro-cname{position:absolute;top:8px;left:50%;transform:translateX(-50%);max-width:78%;z-index:3;font-size:clamp(11px, 5cqmin, 14px);font-weight:700;color:rgba(255,255,255,0.9);text-shadow:0 1px 3px rgba(0,0,0,0.85);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;}
@@ -11938,10 +11946,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.96';
+const APP_VERSION = '4.97';
 const CHANGELOG_NOTES = {
-  en: ['Android app 2.7: opens mtgdeckhand links', 'Shared deck: no pop-ups on top of it'],
-  nl: ['Android-app 2.7: opent mtgdeckhand-links', 'Gedeeld deck: geen meldingen eroverheen']
+  en: ['Life counter: − and + further apart', 'Life counter: winner badge in full view'],
+  nl: ['Levensteller: − en + verder uit elkaar', 'Levensteller: winnaar goed in beeld']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -11950,6 +11958,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-27';
 const CHANGELOG_HISTORY = [
+  { v: '4.96', d: '2026-12-27', en: ['Android app 2.7: opens mtgdeckhand links', 'Shared deck: no pop-ups on top of it'], nl: ['Android-app 2.7: opent mtgdeckhand-links', 'Gedeeld deck: geen meldingen eroverheen'] },
   { v: '4.95', d: '2026-12-27', en: ['Game nights: one page, share a picture', 'Records of all your games', 'Games have a name, and you can search', 'Shorter text in the search fields'], nl: ['Speelavond: één pagina, deel als beeld', 'Records van al je potjes', 'Potjes hebben een naam en zijn te zoeken', 'Kortere tekst in de zoekbalken'] },
   { v: '4.94', d: '2026-12-27', en: ['Deck Log: wins against each archetype', 'Tap a row: why you lose, and what helps', 'Average life per round, and turn order', 'Game report: archetype per opponent'], nl: ['Decklog: winst tegen elk archetype', 'Tik een rij: waarom, en wat helpt', 'Levens per ronde en winst per plaats', 'Spelverslag: archetype per tegenstander'] },
   { v: '4.93', d: '2026-12-27', en: ['Life counter: a page for every player', 'Play style, decks and head to head', 'Swipe from player to player', 'New name keeps a player’s games'], nl: ['Levensteller: pagina per speler', 'Speelstijl, decks en stand tegen jou', 'Veeg van speler naar speler', 'Nieuwe naam houdt de oude potjes'] },
@@ -51177,6 +51186,24 @@ function layoutLifeCards(){
       // (The old trim bars along the cuts drew the dark diagonal strokes —
       //  retired: the cuts stay clean, no line of any kind.)
       card.querySelectorAll('.life-trim').forEach(t=>t.remove());
+      // 4.97: the winner's badge (or the dungeon room) hangs below the round
+      // button when that sits at this tile's top edge; a low tile moves its
+      // number down a little
+      const wb = card.querySelector('.win-banner') || card.querySelector('.ldungeon');
+      if(wb){
+        const under = card._cutKind === 'edge' && card._cutIdx === 0, row = card.querySelector('.lval-row'), val = card.querySelector('.lval2');
+        wb.style.top = under ? Math.round(_hr + 6) + 'px' : ''; wb.style.left = '';
+        if(card._cutKind === 'corner' && card._cutIdx < 2){   // the button in a top corner of a narrow tile: aside, clear of it
+          const W = card.clientWidth, half = wb.offsetWidth / 2, x = Math.max(half + 4, Math.min(W / 2, W - _hr - half));
+          if(x < W / 2 - 1) wb.style.left = Math.round(card._cutIdx ? x : W - x) + 'px';
+        }
+        if(row && val){
+          row.style.translate = '';
+          let y = val.offsetHeight / 2; for(let q = val; q && q !== card; q = q.offsetParent) y += q.offsetTop;
+          const need = under ? wb.offsetTop + wb.offsetHeight + 4 - (y - parseFloat(getComputedStyle(val).fontSize) * 0.4) : 0;
+          if(need > 0) row.style.translate = '0 ' + Math.round(need) + 'px';
+        }
+      }
     }
   });
 }
