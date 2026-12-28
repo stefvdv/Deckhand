@@ -12098,10 +12098,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.113';
+const APP_VERSION = '4.114';
 const CHANGELOG_NOTES = {
-  en: ['Binders: share for a day or a week', 'Friends: ask to see their binders', 'Public deck: befriend its maker'],
-  nl: ['Mappen: deel ze 1 dag of 1 week', 'Vrienden: vraag hun mappen te zien', 'Openbaar deck: word vrienden met maker']
+  en: ['Friend’s deck: dots left, jump right', 'Big card: hold it to comment'],
+  nl: ['Deck van vriend: stippen nu links', 'Grote kaart: houd vast = reageer']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -12110,6 +12110,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-28';
 const CHANGELOG_HISTORY = [
+  { v: '4.113', d: '2026-12-28', en: ['Binders: share for a day or a week', 'Friends: ask to see their binders', 'Public deck: befriend its maker'], nl: ['Mappen: deel ze 1 dag of 1 week', 'Vrienden: vraag hun mappen te zien', 'Openbaar deck: word vrienden met maker'] },
   { v: '4.112', d: '2026-12-28', en: ['Friends: calmer bar, find a deck', 'Friends: the dots open a small menu', 'Friend’s deck: tidy bar with icons', 'Friend’s deck: hold a card to comment'], nl: ['Vrienden: nette balk, zoek een deck', 'Vrienden: stippen openen klein menu', 'Deck van vriend: balk met iconen', 'Deck van vriend: houd kaart = reageer'] },
   { v: '4.111', d: '2026-12-28', en: ['Buy missing cards: pick decks first', 'Buying: big cards, gold frame = picked', 'Buying: only the button opens the shop', 'Buying: pick several countries'], nl: ['Kaarten kopen: kies eerst je decks', 'Kopen: grote kaarten, goud = gekozen', 'Kopen: alleen de knop opent Cardmarket', 'Kopen: meer landen tegelijk kiezen'] },
   { v: '4.110', d: '2026-12-28', en: ['Similar, Budget: bar fixed at the foot', 'Similar, Budget: filter from the side', 'Decks: buy missing cards (Cardmarket)', 'Maybeboard, tokens fold by themselves', 'New import icon'], nl: ['Similar, Budget: vaste balk onderaan', 'Similar, Budget: filter van opzij', 'Decks: ontbrekende kaarten kopen', 'Maybeboard en tokens klappen zelf in', 'Nieuw icoon voor importeren'] },
@@ -25149,10 +25150,11 @@ function shPersonHtml(fr, s, groups, grid, label){
   const on = frOnline(fr.pid), row = (k, v, at)=>v ? `<div class="pr-r"><span>${k}</span><b${at || ''}>${v}</b></div>` : '';
   const day = (t)=>new Date(t).toLocaleDateString(nl ? 'nl-NL' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
   const stName = fr.self ? (proMyName() && proPlayerRows(proMyName()).length ? proMyName() : '') : proNameOfPid(fr.pid);   // 4.93
-  // 4.112: a field to find a deck fills the bar, the dots stand at the right; back is the phone's own
+  // 4.112: a field to find a deck fills the bar; back is the phone's own
   const q = (state._shFind && state._shFind.pid === fr.pid && state._shFind.q) || '', dots = !fr.self && friendActs(fr, true).length;
   const find = all.length > 1 ? `<div class="dock-search-wrap searchbar"><input id="shFind" class="dock-search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${T('Zoek een deck…', 'Find a deck…')}" value="${escapeHtml(q)}"></div>` : `<span class="sh-who">${escapeHtml(fr.self ? fr.name || '' : profDoText(fr.pid))}</span>`;
-  return `${shBar(find + (stName ? shTool('id="shStats"', ICONS.chart, T('Speelstatistieken', 'Play statistics')) : '') + (fr.self ? shTool('id="shLook"', ICONS.edit, T('Pas aan', 'Edit')) : far ? '' : shTool('data-xnew="trade"', ICONS.swap, T('Ruil', 'Trade')) + shTool('data-xnew="chal"', SH_ICO.sword, T('Daag uit', 'Challenge'))) + (dots ? shTool('id="shMore"', ICONS.dots, T('Meer', 'More')) : ''))}
+  const more = dots ? shTool('id="shMore"', ICONS.dots, T('Meer', 'More')) : '';   // 4.114 phone: at the left, as in a deck
+  return `${shBar((isDesk() ? '' : more) + find + (stName ? shTool('id="shStats"', ICONS.chart, T('Speelstatistieken', 'Play statistics')) : '') + (fr.self ? shTool('id="shLook"', ICONS.edit, T('Pas aan', 'Edit')) : far ? '' : shTool('data-xnew="trade"', ICONS.swap, T('Ruil', 'Trade')) + shTool('data-xnew="chal"', SH_ICO.sword, T('Daag uit', 'Challenge'))) + (isDesk() ? more : ''))}
     <div class="pr-ban${art ? '' : ' plain'}">${art ? `<div class="pr-art" style="background-image:url('${escapeHtml(art)}')"></div>` : ''}
       <div class="pr-id">${avHtml(fr, 2)}<b>${escapeHtml(fr.name || T('Naamloos', 'No name'))}</b></div>
       ${row(T('Naam', 'Name'), fr.nick && fr.real ? escapeHtml(fr.real) : '')}${row(T('Speelt op', 'Plays on'), far ? escapeHtml(fr.far) : '')}${row(T('Lid sinds', 'Joined'), fr.joined ? day(fr.joined) : '')}
@@ -25664,13 +25666,14 @@ async function dvCountsRefresh(d){
 }
 function dvToolsHtml(d){
   const v = d._view, c = v.counts || { l: 0, c: 0, me: 0 }, NL = appLang() === 'nl', desk = isDesk();
-  return `${v.by && desk ? `<span class="dv-by">${NL ? 'van' : 'by'} <b>${escapeHtml(v.by)}</b></span>` : ''}
+  const more = `<button class="dk-tool" id="dvMore" title="${NL ? 'Meer' : 'More'}"${desk ? ` data-lbl="${NL ? 'Meer' : 'More'}"` : ''}>${ICONS.dots}</button>`;
+  return `${desk ? '' : more /* 4.114 phone: as in your own deck, the dots at the far left and the jump at the far right */}
+    ${v.by && desk ? `<span class="dv-by">${NL ? 'van' : 'by'} <b>${escapeHtml(v.by)}</b></span>` : ''}
     ${!v.pid && !v.pub ? '' : `<button class="dk-tool dv-t${c.me ? ' active' : ''}" id="dvLike" title="${NL ? 'Vind ik leuk' : 'Like'}"${desk ? ` data-lbl="${c.l} ${c.l === 1 ? 'like' : 'likes'}"` : ''}>${ICONS.thumb}${desk || !c.l ? '' : `<span class="dv-n">${c.l}</span>`}</button>`}
     ${!v.pid ? '' : `<button class="dk-tool dv-t" id="dvCmt" title="${NL ? 'Reacties' : 'Comments'}"${desk ? ` data-lbl="${c.c} ${NL ? (c.c === 1 ? 'reactie' : 'reacties') : (c.c === 1 ? 'comment' : 'comments')}"` : ''}>${ICONS.chat}${desk || !c.c ? '' : `<span class="dv-n">${c.c}</span>`}</button>`}
     <button class="dk-tool${state.dlSearchOpen ? ' active' : ''}" id="dockSearchBtn" title="${trS('Search deck')}"${desk ? ` data-lbl="${NL ? 'Zoek' : 'Find'}"` : ''}>${ICONS.search}</button>
     <button class="dk-tool" id="dvSave" title="${NL ? 'Bewaar bij mijn decks' : 'Save to my decks'}"${desk ? ` data-lbl="${NL ? 'Bewaar' : 'Save'}"` : ''}>${ICONS.heart}</button>
-    ${desk ? '' : `<button class="dk-tool" id="dlCatJump" title="${trS('Jump to section')}">${ICONS.burger}</button>`}
-    <button class="dk-tool" id="dvMore" title="${NL ? 'Meer' : 'More'}"${desk ? ` data-lbl="${NL ? 'Meer' : 'More'}"` : ''}>${ICONS.dots}</button>`;
+    ${desk ? more : `<button class="dk-tool" id="dlCatJump" title="${trS('Jump to section')}">${ICONS.burger}</button>`}`;
 }
 function dvWire(d){
   const v = d._view; if(!v) return;
@@ -26586,8 +26589,10 @@ function cmpShow(d, bName, B){
   el.querySelector('#cmpAgain').addEventListener('click', ()=>openDeckVsDeck(d));
 }
 /* ---------- 4.0: comment on one card of a shared deck ---------- */
+/* 4.114: the deck of a friend on the other server; it takes no comments from here yet, and a tap says so */
+function cmtFar(d){ const v = d && d._view; return !!(v && v.peer && !v.pid && v.id !== 'peer'); }
 function csCardCmtHtml(d){
-  if(!d || !(d._view ? d._view.pid : (deckIsPublic(d) && profKey(false)))) return '';
+  if(!d || !(d._view ? d._view.pid || cmtFar(d) : (deckIsPublic(d) && profKey(false)))) return '';
   return `<div class="cs-xrow"><button class="ghost-btn" id="csCardCmt"><span class="ib">${ICONS.chat}</span>${appLang() === 'nl' ? 'Reageer op deze kaart' : 'Comment on this card'}</button></div>`;
 }
 /* 3.43, 4.79: the messages drop from the button at the top left, the newest
@@ -30468,8 +30473,20 @@ function dvHoldMenu(d, loc, idx, key, tile){
   openTileMenu(tile, items);
 }
 /* what opens the comments on one card; nothing where comments cannot go */
+/* 4.114: the card held in the big view: its deck's comments, when it was opened from one */
+function previewCmtFn(card){
+  const d = state.screen === 'decklist' ? getDeck(state.activeDeckId) : null, n = card && card.name;
+  if(!d || !n || ![d.admiral, d.partner].concat(d.cards || [], d.maybeboard || []).some(c=>c && c.name === n)) return null;
+  const say = cardCmtFn(d, card);
+  return say && (()=>{   // the big view lies on top: it closes first, in place (its step in the history stays behind, harmless)
+    const st = state.overlayStack || [], i = st.map(x=>x.id).lastIndexOf('preview');
+    if(i >= 0){ const t = st.splice(i, 1)[0]; try{ t.closeFn(); }catch(e){} }
+    say();
+  });
+}
 function cardCmtFn(d, card){
   if(!csCardCmtHtml(d) || !card) return null;
+  if(cmtFar(d)) return ()=>toast(appLang() === 'nl' ? `Reageren kan hier nog niet. ${d._view.peer} neemt nog geen reacties van Deckhand aan.` : `No comments here yet. ${d._view.peer} does not take comments from Deckhand so far.`, 4500);
   return ()=>openDeckSocial(Object.assign(dlSocTarget(d), { card: card.name, onChange: ()=>{ if(d._view) dvCountsRefresh(d); else profCountsRefresh(true); } }));
 }
 /* ---- 2.7 Tag mode ----
@@ -56200,7 +56217,7 @@ function _wirePreviewZoom(bd){
     clearTimeout(hold); hold = null;
     if(pts.size === 1 && state.preview && state.preview.card){
       const px = e.clientX, py = e.clientY, cd = state.preview.card;
-      hold = setTimeout(()=>{ hold = null; if(pts.size !== 1 || moved) return; moved = true; try{ if(navigator.vibrate) navigator.vibrate(12); }catch(err){} csShareMenuAt(px, py, cd); }, 480);
+      hold = setTimeout(()=>{ hold = null; if(pts.size !== 1 || moved) return; moved = true; try{ if(navigator.vibrate) navigator.vibrate(12); }catch(err){} csShareMenuAt(px, py, cd, previewCmtFn(cd)); }, 480);
     }
     if(pts.size === 2){ start = { d: dist(), s: scale, m: mid(), tx, ty }; }
     else if(pts.size === 1){ start = { x: e.clientX, y: e.clientY, tx, ty }; }
