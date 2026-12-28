@@ -3063,6 +3063,27 @@ html:not(.desk) :is(#similarOverlay,[id^="similarOverlay_bg"]) .edh-sec > .secti
 .ov-head-lbl > .ohl-filt[hidden]{display:none;}
 .ov-head-lbl > .ohl-filt svg{width:15px;height:15px;}
 .ov-head-lbl > .ohl-filt.act{color:var(--mark);}
+/* 4.109: the funnel rides along in the results' bars, and every pricey card on Budget has such a bar */
+.section-label > .ohl-ride, .bt-bar > .ohl-filt{position:absolute;right:6px;top:50%;transform:translateY(-50%);margin:0;pointer-events:auto;color:var(--brass);-webkit-text-fill-color:currentColor;}
+.section-label > .ohl-ride[hidden], .bt-bar > .ohl-filt[hidden]{display:none;}
+.section-label > .ohl-ride:not(.on){visibility:hidden;pointer-events:none;}
+.section-label > .ohl-ride svg, .bt-bar > .ohl-filt svg{width:15px;height:15px;}
+.section-label > .ohl-ride.act, .bt-bar > .ohl-filt.act{color:var(--mark);}
+.section-label:has(> .lbl-jump) > .ohl-ride{right:46px;}
+.edh-sec > .section-label:has(> .ohl-ride:not([hidden])){padding-right:52px !important;}
+.edh-sec > .section-label:has(> .ohl-ride:not([hidden])):has(> .lbl-jump){padding-right:92px !important;}
+html.desk .section-label > .ohl-ride, html.desk .bt-bar > .ohl-filt{width:32px !important;height:27px !important;min-width:0 !important;min-height:0 !important;padding:0 !important;display:flex;align-items:center;justify-content:center;box-sizing:border-box;}
+html.desk .section-label > .ohl-ride[hidden], html.desk .bt-bar > .ohl-filt[hidden]{display:none;}
+.budget-star > .tag-focus-row{display:none !important;}
+.budget-trio > .bt-bar{position:sticky;bottom:0;z-index:6;display:flex;align-items:center;gap:10px;background:var(--ink) !important;border-top:1px solid var(--line);border-bottom:2px solid var(--line);padding:7px 52px 7px 6px;margin:8px 0 0;font-size:14px;-webkit-text-fill-color:var(--head-ink);}
+.bt-bar > .ohl-nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.bt-bar > .bt-pr{flex:0 0 auto;font-family:'JetBrains Mono',monospace;font-size:13px;letter-spacing:0;color:var(--brass);-webkit-text-fill-color:var(--brass);}
+html:not(.desk) .budget-trio > .bt-bar{margin:8px calc(50% - 50vw) 0;padding-left:calc(50vw - 50% + 6px);}
+html:is(.desk, .td) .budget-trio > .bt-bar{top:0;bottom:auto;margin-top:0;margin-bottom:10px;}
+#budgetOverlay .budget-trio{margin:0 0 14px;padding-bottom:0;border-bottom:none;}
+html.td:not(.desk) .budget-trio > .bt-bar{top:-16px;}
+html.desk .dk-tab .budget-trio > .bt-bar{top:43px;z-index:5;}   /* below the tab's own header and its buttons */
+html:not(.desk) #budgetOverlay main{padding-bottom:0;}
 /* 2.48 PC: the bar's buttons fit inside it, and the bar runs as wide as the Similar one */
 html.desk .ov-head-lbl > :is(.ohl-filt, .lbl-jump){width:32px !important;height:27px !important;min-width:0 !important;min-height:0 !important;padding:0 !important;display:flex;align-items:center;justify-content:center;box-sizing:border-box;}
 html.desk .overlay .edh-sec.ov-head{padding-left:0 !important;padding-right:0 !important;}
@@ -3824,6 +3845,8 @@ html.td:not(.desk) :has(> .edh-sec){display:flex;flex-direction:column-reverse;}
 html.td:not(.desk) :has(> .edh-sec) > .hint, html.td:not(.desk) :has(> .edh-sec) > p{order:99;}
 html.td:not(.desk) .edh-sec > .section-label{order:-1 !important;}
 html.td:not(.desk) .edh-sec > .edh-more{order:5;margin:6px 0 0 !important;}
+/* 4.109: these two pages' own foot rule won from the line below: the bar did not stay at the top */
+html.td:not(.desk) :is(#similarOverlay,[id^="similarOverlay_bg"],#cardRecoOverlay,[id^="cardRecoOverlay_bg"]) main .edh-sec > .section-label{top:-16px !important;bottom:auto !important;}
 html.td:not(.desk) .overlay main .edh-sec > .section-label, html.td:not(.desk) #recoOverlay .edh-sec > .section-label{top:0 !important;bottom:auto !important;}
 /* headings above what they head */
 html.td:not(.desk) .detail-h{order:-1;}
@@ -11453,7 +11476,7 @@ function waitUserIdle(maxMs){
 const _savlInflight = new Map();
 function searchAndVerifyLegal(baseClause, sortOrder, limit, opts){
   opts = opts || {};
-  if(opts._revalidate) return _searchAndVerifyLegal(baseClause, sortOrder, limit, opts);
+  if(opts._revalidate || opts.all) return _searchAndVerifyLegal(baseClause, sortOrder, limit, opts);
   let k = '';
   try{ k = JSON.stringify([baseClause || '', sortOrder || '', limit || 40, opts, opts.format === undefined ? ctxFmt() : '', (activeLegalSetCodes() || []).length]); }catch(e){ return _searchAndVerifyLegal(baseClause, sortOrder, limit, opts); }
   let pr = _savlInflight.get(k);
@@ -11471,7 +11494,7 @@ async function _searchAndVerifyLegal(baseClause, sortOrder, limit, opts){
   // search in the format of the page in front of the player -- the open
   // deck, the recommendation, Inspiration; the Search page passes its filter.
   const fmtWanted = opts.format === undefined ? ctxFmt() : (opts.format || 'any');
-  const qcKey = ['f:'+fmtWanted, baseClause||'', sortOrder||'', limit, (opts.dir||''), (opts.restrictSet||''), 's'+setsSig].join('|');
+  const qcKey = ['f:'+fmtWanted, baseClause||'', sortOrder||'', limit, (opts.dir||''), (opts.restrictSet||''), 's'+setsSig].concat(opts.all ? ['all'] : []).join('|');
   const _noUnset = (a)=>fmtWanted === 'any' ? a : a.filter(c=>!c || c.set_type !== 'funny');   // 1.117
   if(!opts._revalidate){
     if(_queryCache.has(qcKey)) return { results: _noUnset(_queryCache.get(qcKey).slice()), error: false };
@@ -11481,7 +11504,7 @@ async function _searchAndVerifyLegal(baseClause, sortOrder, limit, opts){
         // Stale but serviceable: hand it over now, re-run the search quietly in
         // the background lane so tomorrow's visit is fresh.
         _qRevalidating.add(qcKey);
-        searchAndVerifyLegal(baseClause, sortOrder, limit, Object.assign({}, opts, {_revalidate:true, bg:true}))
+        searchAndVerifyLegal(baseClause, sortOrder, limit, Object.assign({}, opts, {_revalidate:true, bg:true, onPart:null, live:null}))
           .catch(()=>{}).finally(()=>_qRevalidating.delete(qcKey));
       }
       _queryCache.set(qcKey, disk.v);
@@ -11508,13 +11531,15 @@ async function _searchAndVerifyLegal(baseClause, sortOrder, limit, opts){
     const q = `${base} ${(rsPreview || fmtWanted === 'any') ? '' : sfLegalClause(fmtWanted) + ' '}game:paper -is:digital -st:memorabilia -st:token -st:minigame${fmtWanted === 'any' ? '' : ' -st:funny'}`.trim();
     const url = `${SF_BASE}/cards/search?unique=cards&order=${orderParam}&dir=${dir}&q=${encodeURIComponent(q)}`;
     const out = [];
-    let next = url, guard = 0;
-    while(next && out.length < limit && guard < 4){
+    let next = url, guard = 0, total = 0;
+    while(next && out.length < limit && guard < (opts.all ? (total > 1400 ? 2 : 9) : 4)){
+      if(opts.live && !opts.live()) return { results: out.slice(), error: true };   // 4.109: another search took over
       guard++;
       let res = null;
       try{ res = await sfFetch(next, 0, !!opts.bg); }
       catch(e){ return { results: out.slice(), error: true }; }   // dead line: ANSWER, never throw
       if(!res.ok){
+        if(opts.all && res.superseded) return { results: out.slice(), error: true };   // the page was left: not an answer
         if(res.status===404) break;
         // A caller waiting on this promise would otherwise hang forever with
         // its spinner up -- that is exactly how Inspiration got stuck.
@@ -11525,7 +11550,11 @@ async function _searchAndVerifyLegal(baseClause, sortOrder, limit, opts){
       catch(e){ return { results: out.slice(), error: true }; }
       (dd.data||[]).forEach(c=>{ if(out.length < limit && isRealCard(c) && !(fmtWanted !== 'any' && c.set_type === 'funny')) out.push(c); });
       next = dd.has_more ? dd.next_page : null;
+      total = dd.total_cards || 0;
+      if(guard === 1 && next && opts.onPart) try{ opts.onPart(out.slice()); }catch(e){}
     }
+    if(opts.all && next) return { results: out.slice(), error: false, total };   // too many to load: not kept either
+    if(opts.all && out.length > 1000){ return { results: out.slice(), error: false }; }
     _queryCache.set(qcKey, out);
     qdbSet(qcKey, out);
     return { results: out.slice(), error: false };
@@ -11573,17 +11602,28 @@ async function _searchAndVerifyLegal(baseClause, sortOrder, limit, opts){
   const baseLen = (baseClause||'').length;
   const perChunk = Math.max(12, Math.min(65, Math.floor((940 - baseLen) / 10)));
   const groups = chunkArr(codes, perChunk);
+  const grab = async (u)=>{   // 4.109: with opts.all every page, not only the first
+    const data = [];
+    for(let next = u, p = 0; next && p < (opts.all ? 9 : 1); p++){
+      const res = await sfFetch(next, 0, !!opts.bg);
+      if(!res.ok){ if(res.status === 404) break; throw (res.status === 400 ? 'BAD_QUERY' : res.status); }
+      const dd = await res.json();
+      (dd.data || []).forEach(c=>data.push(c));
+      next = dd.has_more ? dd.next_page : null;
+    }
+    return { data };
+  };
   const queries = groups.map(g=>{
     const setClause = '(' + g.map(c=>'set:'+c).join(' OR ') + ')';
     const q = `${baseClause||''} ${setClause} game:paper -is:digital`.trim();
     const url = `${SF_BASE}/cards/search?unique=cards&order=${orderParam}&dir=${dir}&q=${encodeURIComponent(q)}`;
-    return sfFetch(url, 0, !!opts.bg).then(res => res.ok ? res.json() : (res.status===404 ? {data:[]} : Promise.reject(res.status===400?'BAD_QUERY':res.status)));
+    return grab(url);
   });
   const runChunk = (g) => {
     const setClause = '(' + g.map(c=>'set:'+c).join(' OR ') + ')';
     const q = `${baseClause||''} ${setClause} game:paper -is:digital`.trim();
     const url = `${SF_BASE}/cards/search?unique=cards&order=${orderParam}&dir=${dir}&q=${encodeURIComponent(q)}`;
-    return sfFetch(url, 0, !!opts.bg).then(res => res.ok ? res.json() : (res.status===404 ? {data:[]} : Promise.reject(res.status===400?'BAD_QUERY':res.status)));
+    return grab(url);
   };
   const settled = await Promise.allSettled(queries);
   const byName = new Map();
@@ -11975,10 +12015,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.108';
+const APP_VERSION = '4.109';
 const CHANGELOG_NOTES = {
-  en: ['Card page: swipe rolls like scrolling'],
-  nl: ['Kaartpagina: swipe rolt soepel uit']
+  en: ['Similar, Budget: filter scrolls along', 'Search: exact number of cards', 'Filters: note says how many cards', 'Classic scrolling: bars stay at the top'],
+  nl: ['Similar en Budget: filter scrolt mee', 'Zoeken: het exacte aantal kaarten', 'Filters: melding met aantal kaarten', 'Klassiek scrollen: balk blijft bovenaan']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -11987,6 +12027,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-28';
 const CHANGELOG_HISTORY = [
+  { v: '4.108', d: '2026-12-28', en: ['Card page: swipe rolls like scrolling'], nl: ['Kaartpagina: swipe rolt soepel uit'] },
   { v: '4.107', d: '2026-12-28', en: ['Friends: old chat messages erased'], nl: ['Vrienden: oude chatberichten gewist'] },
   { v: '4.106', d: '2026-12-28', en: ['Friends: the chat is gone again'], nl: ['Vrienden: de chat is er weer uit'] },
   { v: '4.105', d: '2026-12-28', en: ['Vehicles and Spacecraft can command', 'EDHREC: missing cards are back', 'EDHREC: High Lift lists are used now', 'Pairs: their own average deck', 'Themes show only real commanders'], nl: ['Vehicles en Spacecraft als commander', 'EDHREC: ontbrekende kaarten terug', 'EDHREC: High Lift-lijsten doen nu mee', 'Duo’s: hun eigen gemiddelde deck', 'Thema’s tonen alleen echte commanders'] },
@@ -18614,6 +18655,7 @@ function collectionPageHtml(){
   // The front page shows loose cards only, but its header keeps counting the
   // WHOLE collection — "3341 cards · €…" stays the truth about what you own.
   const _statItems = fbMode ? colFbItems() : (!f.binder && !wantsMode) ? state.collection.items : items;
+  state._colFoundN = (wantsMode || fbMode) ? items.length : items.reduce((a, it)=>a + (it.qty || 1), 0);   // 4.109
   const totalQty = wantsMode ? items.length : _statItems.reduce((a,it)=>a+it.qty,0);
   const totalEur = wantsMode ? items.reduce((a,it)=>a+(it.eur||0),0) : _statItems.reduce((a,it)=>a+(it.eur||0)*it.qty,0);
   return `<main class="col-main"${fbMode ? ' id="colFbPage"' : ''}>
@@ -19836,7 +19878,7 @@ function wireCollectionPage(){
       if(el){ el.focus(); const v = el.value; el.value = ''; el.value = v; }
     };
     colQ?.addEventListener('input', ()=>{ clearTimeout(cqT); cqT = setTimeout(applyColQ, 300); });
-    colQ?.addEventListener('keydown', e=>{ if(e.key === 'Enter'){ clearTimeout(cqT); applyColQ(); } });
+    colQ?.addEventListener('keydown', e=>{ if(e.key === 'Enter'){ clearTimeout(cqT); applyColQ(); if(colFilterActive()) foundToast(state._colFoundN || 0); } });
     document.getElementById('colGo')?.addEventListener('click', (e)=>{
       e.preventDefault(); e.stopPropagation();
       // The debounced re-renders would put the cursor (and keyboard) back.
@@ -19850,6 +19892,7 @@ function wireCollectionPage(){
       state.colAdvOpen = false;
       render();
       scrollToPageFoot();
+      if(colFilterActive()) foundToast(state._colFoundN || 0);   // 4.109
     });
   }
 
@@ -26805,6 +26848,7 @@ function _renderSpoilerBodyCore(loaded, failed){
     if(!cards.length && !pending){ box.innerHTML = '<p class="hint">' + (spFilterActive() ? 'Nothing matches these filters.' : 'Nothing spoiled yet — check back soon.') + '</p>'; return; }
     if(!cards.length){ box.innerHTML = `<div class="status"><div class="spinner"></div></div>`; return; }
   }
+  state._spFoundN = cards.length;
   if(active && !cards.length){ box.innerHTML = headHtml + '<p class="hint">' + (spFilterActive() ? 'Nothing matches these filters.' : 'Nothing spoiled yet — check back soon.') + '</p>'; return; }
   const setNameOf = (code)=>{ const x = sets.find(s=>s.code===code); return x ? x.name : String(code||'').toUpperCase(); };
   // 1.117: every set in its own frame with its bar: symbol, name, release
@@ -27007,6 +27051,7 @@ async function wireSpoilersPage(){
     const t = document.getElementById('spAdvToggle'); if(t) t.innerHTML = 'Advanced filter ' + foldIcoHtml(false);
     spRepaint();
     scrollToPageFoot();
+    if(spFilterActive()) foundToast(state._spFoundN || 0);   // 4.109
   });
   const freshPull = !!state._spoilerFresh;
   state._spoilerFresh = false;
@@ -28149,6 +28194,12 @@ function dlFindText(c){
   return t;
 }
 function dlFindMatch(c, q){ return !q || dlFindText(c).includes(q); }
+/* 4.109: how many cards of this deck (maybeboard too) the filter leaves in view */
+function dlFoundN(d){
+  const q = (state.dlSearchQ || '').trim().toLowerCase().replace(/[\u2018\u2019]/g, "'");
+  const p = state.dlFilterOn ? _deckFilterPredicate(d, state.dlFilter) : null;
+  return (d.cards || []).concat(d.maybeboard || []).filter(c=>c && dlFindMatch(c, q) && (!p || p(c))).length;
+}
 function categorizedListHtml(d){
   ensureMaybeboard(d);
   // Instant deck search from the dock: an active query narrows every group
@@ -29698,6 +29749,7 @@ function wireDlPanel(d){
       try{ document.activeElement && document.activeElement.blur && document.activeElement.blur(); }catch(err){}
       state.openCSelect = null;
       closeDeckFilterPanel(d, true);
+      if(state.dlFilterOn && dlFilterSet()) foundToast(dlFoundN(d));   // 4.109
     });
     // 1.35: no auto-focus any more. Focusing a field right after the tap
     // closed the keyboard and opened it again -- the panel bounced.
@@ -33761,13 +33813,13 @@ function localSearchable(){
   if(st.searchLoyOp && st.searchLoyVal !== '') return false;
   if((st.searchSetCode || '').trim()) return false;
   const f = st.searchFormat || 'any';
-  if(f === 'any' || f === 'commander') return true;
+  if(f === 'any' || f === 'commander' || f === 'admiral') return true;   // 4.109: Admiral too -- the phone knows every set a card was in
   // The other formats are local too once the weekly file carries their
   // legality (lx) -- until then they go to Scryfall as before.
   let ix = null; try{ ix = _bulkIdx; }catch(e){}
   return LX_FORMATS.indexOf(f) >= 0 && !!(ix && ix.hasLx);
 }
-async function localSearch(limit){
+async function localSearch(){   // 4.109: every match, no cap -- the number in the note is exact
   let ix = null;
   try{ ix = await bulkIndexReady(); }catch(e){ return null; }
   if(!ix || !ix.cards || !ix.cards.length) return null;
@@ -33796,6 +33848,13 @@ async function localSearch(limit){
   const cmdrBans = fmt === 'commander' ? cmdrBanSet() : null;
   const lxI = LX_FORMATS.indexOf(fmt);
   const fmtBans = isConstructedFmt(fmt) ? fmtBanSets(fmt) : null;
+  let admPool = null;
+  if(fmt === 'admiral'){
+    if(!ix.byName || !ix.cards.some(c=>c && c.ss)) return null;   // an older database file: ask Scryfall
+    try{ await resolveLegalSets(); await admFreshWait(); }catch(e){}
+    admPool = _admPool();
+    if(!admPool.size) return null;
+  }
 
   const out = [];
   for(const c of ix.cards){
@@ -33848,12 +33907,16 @@ async function localSearch(limit){
       if(fmtBans && fmtBans.banned.has(nm)) continue;
       if(!(L === 'l' || L === 'r' || (L === 'b' && fmtBans && fmtBans.live))) continue;
     }
-    if(fmt !== 'any' && bulkUnplayable(c)) continue;   // 1.117
+    if(admPool){   // 4.109: ever printed in one of the format's sets, no land, not on Admiral's own list
+      if(bannedSet.has(norm(c.n)) || !isNonlandFront({ name: c.n, type_line: c.tl || '' })) continue;
+      const ss = c.ss ? (Array.isArray(c.ss) ? c.ss : String(c.ss).split(',')) : [];
+      if(!ss.some(x=>admPool.has(String(x).toLowerCase())) && admPoolSync({ name: c.n, set: c.st, type_line: c.tl || '' }) !== true) continue;
+    }
+    if(fmt !== 'any' && !admPool && bulkUnplayable(c)) continue;   // 1.117
     out.push(c);
-    if(out.length > 4000) break;               // a runaway query cannot hog the frame
   }
   out.sort(_lsCmp(st.searchSort, st.searchSortDir, _LS_BULK));
-  return out.slice(0, limit || 300).map(bulkToCardish).filter(Boolean);
+  return out.map(bulkToCardish).filter(Boolean);
 }
 
 /* ── WHAT THE WEEKLY BUILD CANNOT KNOW ───────────────────────────────────
@@ -33904,7 +33967,7 @@ async function newerThanBuildSets(){
    Legality is judged AFTER the fact rather than in the query, because a set
    still in preview is marked not_legal until release day -- demanding
    legal:commander there would hide the very cards this lane exists for. */
-async function searchNewSets(baseClause, codes, limit){
+async function searchNewSets(baseClause, codes){
   const fmt = state.searchFormat || 'any';
   const base = (baseClause || '').replace(/\s*-t:land/g, '');
   const setClause = '(' + codes.map(c=>'set:' + c).join(' OR ') + ')';
@@ -33912,10 +33975,15 @@ async function searchNewSets(baseClause, codes, limit){
   const orderParam = state.searchSort === 'cmc' ? 'cmc' : state.searchSort === 'eur' ? 'eur' : state.searchSort === 'released' ? 'released' : (state.searchSort === 'edhrec' || state.searchSort === 'salt') ? 'edhrec' : 'name';
   const dir = state.searchSortDir === 'desc' ? 'desc' : 'auto';
   const url = `${SF_BASE}/cards/search?unique=cards&order=${orderParam}&dir=${dir}&q=${encodeURIComponent(q)}`;
-  const res = await sfFetch(url, 0, false);
-  if(!res.ok){ if(res.status === 404) return []; throw res.status; }
-  const dd = await res.json();
-  let data = (dd.data || []).slice(0, limit || 300);
+  let data = [];
+  for(let next = url, g = 0; next && g < 12; g++){   // 4.109: every page of it
+    const res = await sfFetch(next, 0, false);
+    if(!res.ok){ if(res.status === 404) break; throw res.status; }
+    const dd = await res.json();
+    data = data.concat(dd.data || []);
+    next = dd.has_more ? dd.next_page : null;
+  }
+  if(fmt === 'admiral') data = data.filter(c=>isNonlandFront(c) && !bannedSet.has(norm(c.name)));
   if(fmt === 'commander'){
     // Mode isolation holds here too: the OFFICIAL flag plus the OFFICIAL
     // list, never the Admiral pillars. 'not_legal' is kept -- that is what
@@ -33944,7 +34012,12 @@ function _lsMerge(localList, extras){
     seen.add(k); out.push(c);
   });
   out.sort(_lsCmp(state.searchSort, state.searchSortDir, _LS_CARD));
-  return out.slice(0, 300);
+  return out;
+}
+/* 4.109: the short note after a search: how many cards it found, exactly. */
+function foundToast(n){
+  const nl = appLang() === 'nl';
+  toast(!n ? (nl ? 'Geen kaarten' : 'No cards') : Number(n).toLocaleString(nl ? 'nl-NL' : 'en-US') + ' ' + (n === 1 ? (nl ? 'kaart' : 'card') : (nl ? 'kaarten' : 'cards')));
 }
 
 let _searchSeq = 0;
@@ -34016,23 +34089,21 @@ async function runAdvancedSearch(){
   // price and an add to a deck follow that printing too
   const setPinned = searchSetList().length > 0 || /(^|[\s(])(set|s|e|edition):/i.test(clause || '');
   const pinSet = (c)=>(setPinned && c && !c.pin) ? Object.assign({}, c, { pin: 1 }) : c;
-  const paint = (list, err)=>{
+  const paint = (list, err, note)=>{   // note: false = more is still coming, no number yet; a number = that many
     state.searchResults = searchSortList((list || []).filter(isRealCard).map(pinSet)); state.searchError = !!err; state.searching = false;
     swFirst('Zoeken');
     renderSearchResultsBox();
     if(state.searchSort === 'salt') loadSearchSalt();
     // 1.110: a short note says how many cards the search found -- once per
     // search, again only if a later top-up changes the number
-    if(!err){
+    if(!err && note !== false){
       try{
         const dp = state.searchPinnedDeckId ? getDeck(state.searchPinnedDeckId) : null;
-        const n = searchVisiblePool(dp).length;
+        const n = note > 0 ? note : searchVisiblePool(dp).length;
         const T = state._srToast || {};
         if(T.seq !== mySeq || T.n !== n){
           state._srToast = { seq: mySeq, n };
-          const nl = appLang() === 'nl', more = (state.searchResults || []).length >= 300 ? '+' : '';
-          toast(!n ? (nl ? 'Geen kaarten' : 'No cards')
-            : n + more + ' ' + (n === 1 && !more ? (nl ? 'kaart' : 'card') : (nl ? 'kaarten' : 'cards')));
+          foundToast(n);
         }
       }catch(e){}
     }
@@ -34043,7 +34114,7 @@ async function runAdvancedSearch(){
   let localShown = null, painted = false;
   if(localSearchable()){
     try{
-      const loc = await localSearch(300);
+      const loc = await localSearch();
       if(mySeq !== _searchSeq) return;
       if(loc){
         localShown = priceOk(loc.filter(c=>landOk(c)));
@@ -34060,12 +34131,13 @@ async function runAdvancedSearch(){
   //    snapshot lacks (it only ever knew one printing per card) must still
   //    be findable.
   if(localShown && localShown.length){
-    const newCodes = await newerThanBuildSets();
+    let newCodes = await newerThanBuildSets();
     if(mySeq !== _searchSeq) return;
+    if(newCodes && state.searchFormat === 'admiral'){ const ap = _admPool(); newCodes = newCodes.filter(c=>ap.has(String(c).toLowerCase())); }   // 4.109
     if(newCodes){
       if(!newCodes.length){ if(!painted) paint(localShown, false); return; }   // snapshot complete — no request at all
       let extras = null;
-      try{ extras = await searchNewSets(clause, newCodes, 300); }
+      try{ extras = await searchNewSets(clause, newCodes); }
       catch(e){ extras = null; }                                  // the bulk of the answer is already right
       if(mySeq !== _searchSeq) return;
       const next = (extras && extras.length)
@@ -34079,12 +34151,23 @@ async function runAdvancedSearch(){
   }
   // 3. The full online search — for everything the device never answered,
   //    and as the fallback when the set catalogue is not known yet.
-  const { results, error } = await searchAndVerifyLegal(clause, state.searchSort, 300, { restrictSet: state.searchSetCode, dir: state.searchSortDir, format: state.searchFormat || 'any' });
+  const sfOpts = { restrictSet: state.searchSetCode, dir: state.searchSortDir, format: state.searchFormat || 'any' };
+  if(localShown && localShown.length){   // the phone's whole list stays; only what it lacked comes in
+    const { results, error } = await searchAndVerifyLegal(clause, state.searchSort, 300, sfOpts);
+    if(mySeq !== _searchSeq || error || !results.length) return;
+    const next = _lsMerge(localShown, priceOk(results.filter(c=>landOk(c))));
+    if(!sameAsShown(next)) paint(next, false);
+    return;
+  }
+  // 4.109: every page, so the number is exact: the first page shows at once,
+  // the rest follows. A search of over 1400 loads two pages, as before; its number is Scryfall's own.
+  const { results, error, total } = await searchAndVerifyLegal(clause, state.searchSort, 1600, Object.assign(sfOpts, { all: true,
+    live: ()=>mySeq === _searchSeq,
+    onPart: (list)=>{ if(mySeq === _searchSeq) paint(priceOk(list.filter(c=>landOk(c))), false, false); } }));
   if(mySeq !== _searchSeq) return;
-  if(localShown && localShown.length && (error || !results.length)) return;   // keep what the device found
   const shownRes = priceOk(results.filter(c=>landOk(c)));
-  if(sameAsShown(shownRes)) return;
-  paint(shownRes, (localShown && localShown.length) ? false : error);
+  if(error && shownRes.length){ paint(shownRes, false, false); return; }   // the line dropped halfway: keep what came in
+  paint(shownRes, error, total);
 }
 /* Surgical badge refresh: replace only the affected tile in place. A full
    grid rebuild for one IN DECK badge is what made the page lurch, however
@@ -36360,7 +36443,7 @@ function pagedGrid(box, items, tileHtml, afterChunk, opts){
 
 function wireResultButtons(list, d, refreshFn, opts){
   opts = opts || {};
-  try{ (list || []).forEach(c=>{ if(c && c.name) _tileCards.set(c.name, c); }); if(_tileCards.size > 4000) _tileCards.clear(); }catch(e){}   // 1.99
+  try{ if(_tileCards.size > 4000) _tileCards.clear(); (list || []).forEach(c=>{ if(c && c.name) _tileCards.set(c.name, c); }); }catch(e){}   // 1.99
   // Switch mode (entered via "Switch Commander/Admiral" on the deck page):
   // any way of choosing an eligible leader performs the swap and returns to
   // the deck — nothing gets silently added to the main deck instead.
@@ -40811,8 +40894,38 @@ document.addEventListener('click', (e)=>{
   row.style.right = Math.round(window.innerWidth - r.right) + 'px';
   jb.click();
 }, true);
+/* 4.109: Similar and Played with: the function funnel of the card's own bar
+   also sits in the results' bars -- always in the one that is stuck at the
+   edge (the foot; the top on PC and with classic scrolling). */
+function ovFiltRide(){
+  document.querySelectorAll('.overlay .ov-head .ohl-filt[data-row]').forEach(b=>{
+    const ov = b.closest('.overlay');
+    if(!ov.offsetHeight) return;
+    const labs = Array.from(ov.querySelectorAll('.edh-sec:not(.ov-head) > .section-label'));
+    if(!labs.length) return;
+    labs.forEach(L=>{
+      if(L.querySelector(':scope > .ohl-ride')) return;
+      const f = b.cloneNode(true); f.classList.add('ohl-ride'); L.appendChild(f);
+    });
+    const all = [b.parentElement].concat(labs), atFoot = getComputedStyle(labs[0]).top === 'auto';
+    const sp = scrollParentOf(labs[0]), box = sp && sp !== document.body && sp !== document.documentElement && sp !== document.scrollingElement ? sp.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+    let best = null, bd = Infinity;
+    all.forEach(L=>{
+      const q = L.getBoundingClientRect(), k = atFoot ? box.bottom - q.bottom : q.top - box.top;
+      if(!q.height || k < -(q.height / 2) || k > box.bottom - box.top) return;
+      if(k < bd){ bd = k; best = L; }
+    });
+    labs.forEach(L=>{
+      const f = L.querySelector(':scope > .ohl-ride');
+      if(f.hidden !== b.hidden) f.hidden = b.hidden;
+      f.classList.toggle('act', b.classList.contains('act'));
+      f.classList.toggle('on', L === best);
+    });
+  });
+}
 function placeJumpOnLabels(){
   try{ labelJumps(); }catch(e){}
+  try{ ovFiltRide(); }catch(e){}
   document.querySelectorAll('.edh-jump-row').forEach(row=>{
     if(row.classList.contains('jump-in-labels')) return;   // 1.95: the headings carry it
     if(!row.offsetHeight || getComputedStyle(row).position !== 'fixed') return;
@@ -45422,7 +45535,7 @@ function tagFocusRowFill(rowId, selId, tags, onPick){
    card's own bar (left of the burger), opening a drop-up of the functions;
    the hidden select stays the one that holds the choice. */
 function ovFiltSync(row){
-  const b = row && row.closest('.ov-head') && row.closest('.ov-head').querySelector('.ohl-filt');
+  const own = row && row.closest('.ov-head, .budget-trio'), b = own && own.querySelector('.ohl-filt');
   if(!b) return;
   const sel = row.querySelector('select');
   b.hidden = row.hidden || !sel;
@@ -45432,13 +45545,13 @@ document.addEventListener('click', (e)=>{
   const b = e.target.closest && e.target.closest('.ohl-filt');
   if(!b) return;
   e.stopPropagation(); e.preventDefault();
-  const row = document.getElementById(b.dataset.row), sel = row && row.querySelector('select');
+  const ovB = b.closest('.overlay'), row = (ovB && ovB.querySelector('[id="' + b.dataset.row + '"]')) || document.getElementById(b.dataset.row), sel = row && row.querySelector('select');
   if(!sel) return;
   const opts = Array.from(sel.options);
   // bottom-up: "all functions" sits nearest the button, at the menu's foot
   const items = opts.slice(1).concat(opts.slice(0, 1)).map(o=>({
     label: `<span class="ib ib-t">${o.value === sel.value ? '\u2713' : ''}</span>${escapeHtml(o.textContent)}`,
-    fn: ()=>{ if(sel.value === o.value) return; sel.value = o.value; sel.dispatchEvent(new Event('change', { bubbles: true })); ovFiltSync(row); }
+    fn: ()=>{ if(sel.value === o.value) return; sel.value = o.value; sel.dispatchEvent(new Event('change', { bubbles: true })); ovFiltSync(row); try{ ovFiltRide(); }catch(e){} }
   }));
   openTileMenu(b, items);
 }, true);
@@ -45625,11 +45738,10 @@ async function loadBudgetAlternatives(d){
     const trio = document.createElement('div');
     trio.className = 'budget-trio';
     trio.innerHTML = `
+      <div class="section-label bt-bar"><span class="ohl-nm">${escapeHtml(c.name)}</span><span class="bt-pr">${fmtEur(v)}</span><button type="button" class="icon-btn edh-jump ohl-filt" data-row="bgTagRow${trioRefs.length}" title="${_bnl ? 'Focus op een functie' : 'Focus on a function'}" aria-label="${_bnl ? 'Focus op een functie' : 'Focus on a function'}" hidden>${funnelSvg()}</button></div>
       <div class="budget-star">
         <div class="tag-focus-row" id="bgTagRow${trioRefs.length}" data-sel="bgTagSel${trioRefs.length}" hidden></div>
         <span class="bdg-wrap"><img class="${wbClass(c)}" src="${cardImageMed(c)}" alt="${escapeHtml(c.name)}">${cardBadgesHtml(c)}</span>
-        <div class="bs-nm">${escapeHtml(c.name)}</div>
-        <div class="bs-pr">${fmtEur(v)}</div>
       </div>
       <div class="sr-grid budget-subs"><div class="status" style="grid-column:1/-1;padding:8px 0;"><div class="spinner"></div></div></div>`;
     box.appendChild(trio);
