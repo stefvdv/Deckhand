@@ -78,7 +78,8 @@
    hold c2, its second commander.
    4.115: a binder is private or for friends, like a deck but never public.
    4.116: social, comment { ..., pi }, cedit, clike and uncomment also take the
-   address of a friend on the other server as pid; those answer with the whole
+   address of a friend on the other server as pid (4.117: conn as well, and
+   fbinders / fbinder read their binders); those answer with the whole
    list again, { comments }, or { error: off } while that server takes none.
    A challenge counts the games the two play together (gpost): the first to
    win the majority of "best of" wins it. */
@@ -89,6 +90,7 @@ import { BIND_OPS, bindGone } from './binders.js';   // 4.115: sharing for a whi
 import { onChatGone } from './chat.js';   // 4.107: the old chat is wiped
 import { farHandle, farQuery, fedFind, fedAct, fedList, fedProfile, fedSeen, fedDecks, fedDeck, CARD_ID } from './fedfriends.js';   // 4.80
 import { farSocial, farComment, fedNote } from './fedcomments.js';   // 4.116
+import { farBinders, farBinder, farConns, farOf } from './fedlists.js';   // 4.117
 
 const MAX_SNAP = 400_000, MAX_DECKS = 80, MAX_FRIENDS = 100, INVITE_DAYS = 14;
 const MAX_GROUPS = 20, MAX_MEMBERS = 40, GROUP_INVITE_DAYS = 60;
@@ -301,10 +303,10 @@ export async function onProfileApi(req, env, json, underLimit){
         else if(Array.isArray(b.snap)){
           const cards = b.snap.slice(0, 2000).map(c=>({ n: str(c && c.n, 140), q: Math.max(1, Math.min(999, Math.round(+(c && c.q) || 1))), img: /^https:\/\/[^\s"'<>]+$/.test(String((c && c.img) || '')) ? str(c.img, 300) : '', eur: c && typeof c.eur === 'number' && isFinite(c.eur) ? Math.round(c.eur * 100) / 100 : null, s: str(c && c.s, 12), cn: str(c && c.cn, 12), ...(c && c.f ? { f: 1 } : {}) })).filter(c=>c.n);   // 4.115: the exact printing
           const sj = JSON.stringify(cards); if(sj.length > MAX_SNAP) continue;
-          await st.set('pb:' + pid + ':' + id, sj); e.h = str(b.h, 40);
+          await st.set('pb:' + pid + ':' + id, sj); e.h = str(b.h, 40); e.t = Date.now();
           if(!old.has(id) && cards.length) told.push(e);
         }
-        else if(old.has(id)) e.h = old.get(id).h || '';
+        else if(old.has(id)){ e.h = old.get(id).h || ''; e.t = old.get(id).t || 0; }
         else continue;
         keep.add(id); idx.push(e);
       }
@@ -423,6 +425,14 @@ export async function onProfileApi(req, env, json, underLimit){
     const r = a === 'fdeck' ? await fedDeck(env, pid, other, String(body.id || '')) : await fedDecks(env, pid, other);
     return json(Object.assign({ ok: !r.error }, r));
   }
+  if(a === 'fbinders' || a === 'fbinder' || (a === 'conn' && farHandle(body.pid))){   // 4.117: binders of friends on the other server, and their friends
+    if(!who.acct) return json({ ok: false, error: 'account' }, 403);
+    if(!(await underLimit(db, a === 'conn' ? 'pn|' + pid : 'fd|' + pid, a === 'conn' ? 200 : 1500))) return json({ ok: false, error: 'limit' }, 429);
+    const other = body.pid == null ? '' : String(body.pid); if(other ? !farHandle(other) : a !== 'fbinders') return json({ ok: false, error: 'id' }, 400);
+    if(a === 'conn') await socTables(db);
+    const r = a === 'conn' ? await farConns(env, pid, me, other) : a === 'fbinder' ? await farBinder(env, pid, other, String(body.id || '')) : await farBinders(env, pid, other);
+    return json(Object.assign({ ok: !r.error }, r));
+  }
   if(['social', 'comment', 'cedit', 'clike', 'uncomment'].includes(a) && farHandle(body.pid)){   // 4.116: a deck of a friend on the other server
     if(!who.acct) return json({ ok: false, error: 'account' }, 403);
     if(!(await underLimit(db, 'fc|' + pid, 1500))) return json({ ok: false, error: 'limit' }, 429);
@@ -500,7 +510,8 @@ export async function onProfileApi(req, env, json, underLimit){
       const acct = await db.prepare('SELECT 1 AS n FROM acct WHERE pid = ?').bind(f).first();
       people.push({ pid: f, name: o.name || '', handle: o.handle || '', st: isFriend(f, o) ? 'friend' : reqs.some(x=>x.sender === pid && x.recipient === f) ? 'out' : reqs.some(x=>x.recipient === pid && x.sender === f && x.st === 'open') ? 'in' : acct ? '' : 'none' });
     }
-    return json({ ok: true, people });
+    if(who.acct) people.push(...await farOf(env, pid, fp));   // 4.117: those on the other server too
+    return json({ ok: true, people: people.sort((x, y)=>String(x.name).localeCompare(String(y.name))) });
   }
   if(a === 'psoc' || a === 'plike'){
     const r = await publicRow(db, String(body.id || ''));

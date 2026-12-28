@@ -12086,10 +12086,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.116';
+const APP_VERSION = '4.117';
 const CHANGELOG_NOTES = {
-  en: ['Comments work with mtgdeckhand.com', 'Comment on decks and cards over there', 'They need the update there first'],
-  nl: ['Reacties ook met mtgdeckhand.com', 'Reageer daar op decks en kaarten', 'Daar is eerst nog een update nodig']
+  en: ['See the friends of a mtgdeckhand friend', 'Binders work with mtgdeckhand.com', 'Binders: they need an update there first'],
+  nl: ['Zie vrienden van je mtgdeckhand-vriend', 'Mappen delen ook met mtgdeckhand.com', 'Mappen: daar eerst nog een update nodig']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -12098,6 +12098,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-28';
 const CHANGELOG_HISTORY = [
+  { v: '4.116', d: '2026-12-28', en: ['Comments work with mtgdeckhand.com', 'Comment on decks and cards over there', 'They need the update there first'], nl: ['Reacties ook met mtgdeckhand.com', 'Reageer daar op decks en kaarten', 'Daar is eerst nog een update nodig'] },
   { v: '4.115', d: '2026-12-28', en: ['Binders: Private or Friends, like decks', 'Binders: a lock shows who sees them', 'Friend’s binder: exact printing and foil'], nl: ['Mappen: Privé of Vrienden, net als decks', 'Mappen: slotje toont wie ze ziet', 'Map van vriend: juiste versie en foil'] },
   { v: '4.114', d: '2026-12-28', en: ['Friend’s deck: dots left, jump right', 'Big card: hold it to comment'], nl: ['Deck van vriend: stippen nu links', 'Grote kaart: houd vast = reageer'] },
   { v: '4.113', d: '2026-12-28', en: ['Binders: share for a day or a week', 'Friends: ask to see their binders', 'Public deck: befriend its maker'], nl: ['Mappen: deel ze 1 dag of 1 week', 'Vrienden: vraag hun mappen te zien', 'Openbaar deck: word vrienden met maker'] },
@@ -19803,6 +19804,7 @@ function fitColTileHeight(){
 }
 window.addEventListener('resize', ()=>{ if(state.screen === 'collection') fitColTileHeight(); });
 function wireCollectionPage(){
+  if(!state.colFilter.binder && profFar().length) setTimeout(()=>{ if(farBinderPages()) farBindersLoad(''); }, 0);   // 4.117: for the tile Shared with me
   if(state.colFilter && state.colFilter.binder === COL_SHARED){ wireColShared(); return; }   // 4.10
   if(state.colFilter && state.colFilter.binder === COL_FB) wireColFb();   // 4.18: plus the page's own search, filter and sort below
   requestAnimationFrame(()=>requestAnimationFrame(fitColTileHeight));
@@ -23737,7 +23739,7 @@ function profFar(){ return profReqs().fed.friends || []; }
    minutes at most: never in the storage, the sync or a backup. */
 const _farDecks = new Map(), FAR_KEEP = 300000;
 function farDecksOf(pid){ const m = _farDecks.get(pid); return m && m.decks && Date.now() - m.t < FAR_KEEP ? m.decks : null; }
-function farFriend(x){ return Object.assign({}, x, { decks: farDecksOf(x.pid) || [] }); }
+function farFriend(x){ return Object.assign({}, x, { decks: farDecksOf(x.pid) || [], binders: farBindersOf(x.pid) || [] }); }
 function farDecksState(pid){ const m = _farDecks.get(pid); return farDecksOf(pid) ? 'ok' : m && m.err ? m.err : 'wait'; }
 let _farBusy = '';
 async function farDecksLoad(pid, again){
@@ -23756,6 +23758,50 @@ async function farDecksLoad(pid, again){
   });
   if((sig() !== was || again) && state.screen === 'decks' && state.folderNav === SHARED_NAV && !document.querySelector('.deckpick-scrim')) keepFoot(render);
   if(j && j.ok && j.more && !pid) setTimeout(()=>{ if(state.folderNav === SHARED_NAV) farDecksLoad('', 1); }, 1500);
+}
+/* 4.117: and their binders, the same way: in memory, five minutes at most */
+const _farBinders = new Map();
+function farBindersOf(pid){ const m = _farBinders.get(pid); return m && m.l && Date.now() - m.t < FAR_KEEP ? m.l : null; }
+/* 'ok', 'wait' (not asked yet), 'off' (that server cannot do it yet), or why it failed */
+function farBindersState(pid){ const m = _farBinders.get(pid); return farBindersOf(pid) ? 'ok' : m && m.err ? m.err : 'wait'; }
+function farBindersBad(pid){ return !['ok', 'off', 'wait'].includes(farBindersState(pid)); }
+function farBinderPages(){ return state.screen === 'collection' ? !state.colFilter.binder || state.colFilter.binder === COL_SHARED : state.screen === 'decks' && state.folderNav === SHARED_NAV && !!(state.shNav && state.shNav.pid); }
+let _farBBusy = '';
+async function farBindersLoad(pid, again){
+  const far = profFar().filter(x=>!pid || x.pid === pid), now = Date.now(), k = pid || '*';
+  for(const id of [..._farBinders.keys()]) if(!profFar().some(x=>x.pid === id)) _farBinders.delete(id);
+  if(!far.length || _farBBusy === '*' || _farBBusy === k || !(again || far.some(x=>{ const m = _farBinders.get(x.pid); return !m || now - m.at > (m.err === 'off' ? 600000 : 60000); }))) return;
+  const sig = ()=>far.map(x=>farBindersState(x.pid) + JSON.stringify(farBindersOf(x.pid))).join(), was = sig();
+  _farBBusy = k; let j = null;
+  try{ j = await profCall(Object.assign({ action: 'fbinders' }, pid ? { pid } : {}), false); }finally{ _farBBusy = ''; }
+  if(!profKey(false)) return;
+  far.forEach(x=>{
+    const l = j && j.ok && j.lists ? j.lists[x.pid] : j && j.ok ? { error: 'friend' } : { error: 'down' }, m = _farBinders.get(x.pid);
+    if(!l){ if(!j.more) _farBinders.set(x.pid, { err: 'friend', at: Date.now() }); return; }
+    if(Array.isArray(l.binders)) _farBinders.set(x.pid, { at: Date.now(), t: Date.now() - (+l.age || 0), l: l.binders.map(b=>Object.assign({}, b, { img: artOfId(b.art) })) });
+    else _farBinders.set(x.pid, l.error === 'friend' || !m ? { err: l.error, at: Date.now() } : Object.assign({}, m, { err: l.error, at: Date.now() }));
+  });
+  if((sig() !== was || again) && farBinderPages() && !document.querySelector('.deckpick-scrim') && !/^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '')) keepFoot(render);
+  if(j && j.ok && j.more && !pid) setTimeout(()=>{ if(farBinderPages()) farBindersLoad('', 1); }, 1500);
+}
+function farBindersNote(x){
+  const T = (a, b)=>appLang() === 'nl' ? a : b, h = escapeHtml(x.far || 'mtgdeckhand.com');
+  return `<div class="empty-note far-note"><span>${farBindersState(x.pid) === 'friend' ? T(`${h} laat de mappen nog niet zien. Probeer het later nog eens.`, `${h} does not show the binders yet. Try again later.`) : T(`${h} antwoordt nu niet. De mappen zijn even niet te zien.`, `${h} does not answer now. The binders cannot be shown for a moment.`)}</span><button type="button" class="ghost-btn far-again" data-farbagain="${escapeHtml(x.pid)}">${T('Opnieuw', 'Try again')}</button></div>`;
+}
+/* signed out: nothing of theirs stays */
+function farForget(){
+  _farDecks.clear(); _farBinders.clear();
+  if(state.cfb && String(state.cfb.pid).includes('@')){ state.cfb = null; if(state.colFilter.binder === COL_FB){ state.colFilter.binder = null; state.cshPid = null; } }
+}
+/* the market price of a far friend's cards, worked out here from the printings on this phone */
+async function farCardPrices(cards){
+  try{ if(!_lp) await lpReady(); }catch(e){}
+  if(!_lp) return;
+  for(const c of cards){
+    const l = lpPrintsFor({ name: c.n }) || [], p = l.find(x=>c.id && x.id === c.id) || l.find(x=>x.set === c.s && String(x.collector_number) === String(c.cn)); if(!p) continue;
+    const v = parseFloat(c.f ? (p.prices || {}).eur_foil : (p.prices || {}).eur); if(isFinite(v)) c.eur = v;
+    if(!c.img) c.img = cardImageMed(p) || '';
+  }
 }
 /* draw again while what you look at stays where it is */
 function keepFoot(f){
@@ -24433,7 +24479,7 @@ function openFriendAdd(fr, q){   // q (4.90): look for this one at once
   const list = el.querySelector('#frList'), note = (t)=>{ list.innerHTML = `<p class="hint" style="margin:0;">${escapeHtml(t)}</p>`; };
   const show = (people)=>{
     list.innerHTML = people.map(x=>`<div class="pev">${avHtml(x)}<span class="pev-t"><b>${escapeHtml(x.name || T('Naamloos', 'No name'))}</b>${x.handle ? `<br><small>${escapeHtml(x.far ? T('op ', 'on ') + x.far : x.handle)}</small>` : ''}</span>${
-      x.st === 'friend' ? `<span class="pev-d">${T('vriend', 'friend')}</span>` : x.st === 'out' ? `<span class="pev-d">${T('verstuurd', 'sent')}</span>` : x.st === 'none' ? ''
+      x.st === 'me' ? `<span class="pev-d">${T('jij', 'you')}</span>` : x.st === 'friend' ? `<span class="pev-d">${T('vriend', 'friend')}</span>` : x.st === 'out' ? `<span class="pev-d">${T('verstuurd', 'sent')}</span>` : x.st === 'none' ? ''
       : `<button type="button" class="primary-btn fr-b" data-ask="${x.pid}">${x.st === 'in' ? T('Accepteer', 'Accept') : T('Vraag', 'Ask')}</button>`}</div>`).join('');
     list.querySelectorAll('[data-ask]').forEach(b=>b.addEventListener('click', async ()=>{
       b.disabled = true;
@@ -24447,8 +24493,13 @@ function openFriendAdd(fr, q){   // q (4.90): look for this one at once
     const sh = el.querySelector('.bc-sheet'); if(sh) sh.scrollTop = sh.scrollHeight;
   };
   if(fr){
-    note('…');
-    profCall({ action: 'conn', pid: fr.pid }, false).then(j=>{ if(!el.isConnected) return; if(!j || !j.ok) note(friendErr(j)); else if(!j.people.length) note(T('Nog geen andere vrienden.', 'No other friends yet.')); else show(j.people); });
+    const get = ()=>{ note('…');
+      profCall({ action: 'conn', pid: fr.pid }, false).then(j=>{ if(!el.isConnected) return; const e = j && j.error;
+        if(j && j.ok){ if(!j.people.length) note(T('Nog geen andere vrienden.', 'No other friends yet.')); else show(j.people); return; }
+        note(e === 'off' ? T(`Vrienden bekijken op ${fr.far} kan nog niet.`, `Viewing friends on ${fr.far} is not possible yet.`) : e === 'friend' ? T('Jullie zijn geen vrienden meer.', 'You are no longer friends.') : fr.far && (e === 'down' || e === 'peer') ? T(`${fr.far} antwoordt nu niet.`, `${fr.far} does not answer now.`) : friendErr(j));
+        if(!j || e === 'down'){ list.insertAdjacentHTML('beforeend', `<button type="button" class="ghost-btn" id="frAgain" style="margin:0;">${T('Opnieuw', 'Try again')}</button>`); list.querySelector('#frAgain').addEventListener('click', get); }
+      }); };
+    get();
     return;
   }
   const inp = el.querySelector('#frQ'), leave = async ()=>{ brSheetClose('frSheet'); await brAfterPop(); };
@@ -24640,7 +24691,21 @@ function shBinderTile(b){
 const COL_FB = '@fbinder';
 async function openFriendBinder(fr, b){
   const nl = appLang() === 'nl', T = (a, c)=>nl ? a : c;
-  const j = await profCall({ action: 'binder', pid: fr.pid, id: b.id }, false);
+  const far = String(fr.pid).includes('@') ? fr.far || 'mtgdeckhand.com' : '';   // 4.117: from the other server
+  const j = await profCall({ action: far ? 'fbinder' : 'binder', pid: fr.pid, id: b.id }, false), er = j && j.error;
+  if(far && !(j && j.ok)){
+    toast(er === 'gone' ? T('Deze map wordt niet meer gedeeld.', 'This binder is no longer shared.') : er === 'friend' ? T('Je kunt deze map niet meer bekijken.', 'You can no longer view this binder.') : er === 'limit' || er === 'account' || !j ? friendErr(j)
+      : er === 'off' ? T(`Mappen bekijken van ${far} kan nog niet.`, `Viewing binders from ${far} is not possible yet.`) : T(`${far} antwoordt nu niet. Probeer het zo nog eens.`, `${far} does not answer now. Try again in a moment.`), 4500);
+    if(er === 'friend') _farBinders.delete(fr.pid);
+    const m = _farBinders.get(fr.pid); if(er === 'gone' && m && m.l) m.l = m.l.filter(x=>x.id !== b.id);
+    if((er === 'gone' || er === 'friend') && farBinderPages()) keepFoot(render);
+    return;
+  }
+  if(far){
+    j.cards.forEach(c=>{ c.img = c.id ? `https://cards.scryfall.io/normal/front/${c.id[0]}/${c.id[1]}/${c.id}.jpg` : ''; });
+    await farCardPrices(j.cards);
+    if(!j.full) setTimeout(()=>toast(T('Deze map is te groot: niet alle kaarten staan erbij.', 'This binder is too big: not every card is shown.'), 4500), 600);
+  }
   if(!j || !j.ok){ toast(j && j.error === 'gone' ? T('Deze map wordt niet meer gedeeld.', 'This binder is no longer shared.') : T('Openen lukte niet — ben je online?', 'Could not open it — are you online?')); if(j && j.error === 'gone') profRefreshFriendsSoon(); return; }
   const mine = new Set(computeWants().map(w=>w.name));
   const cards = (j.cards || []).slice(); cards.forEach(c=>{ c.k = [c.n, c.s, c.cn, c.f || 0].join('|'); });   // 4.113: every printing apart
@@ -24734,7 +24799,8 @@ function tradePlanSet(pid, p){
 function tradePlanList(){ return Object.values(tradePlansAll()).filter(p=>p && ((p.want || []).length || (p.give || []).length)).sort((a, b)=>(b.t || 0) - (a.t || 0)); }
 const tpEur = (l)=>(l || []).reduce((a, c)=>a + (c.eur != null ? Number(c.eur) : 0) * (c.q || 1), 0);
 const tpQty = (l)=>(l || []).reduce((a, c)=>a + (c.q || 1), 0);
-function colSharedPeople(){ return profFriends().filter(f=>(f.binders || []).length || tradePlanGet(f.pid) || xItemsFor(f.pid, 'lend').length); }
+function colSharedPeople(){ return profFriends().filter(f=>(f.binders || []).length || tradePlanGet(f.pid) || xItemsFor(f.pid, 'lend').length).concat(profFar().map(farFriend).filter(f=>f.binders.length || tradePlanGet(f.pid))); }
+function colPerson(pid){ if(!pid) return null; const x = profFar().find(f=>f.pid === pid); return x ? farFriend(x) : profFriends().find(f=>f.pid === pid) || null; }   // 4.117: also from the other server
 /* 4.20: loans live in Collection › Shared with me -- per person an automatic
    folder "Leningen"; loans to people without the app in one at the root */
 function colLoanTile(pid){
@@ -24779,7 +24845,7 @@ function colSharedTileHtml(){
 }
 function colSharedTitle(){
   const nl = appLang() === 'nl';
-  const fr = state.cshPid ? profFriends().find(x=>x.pid === state.cshPid) : null;
+  const fr = colPerson(state.cshPid);
   return fr ? (fr.name || (nl ? 'Naamloos' : 'No name')) : (nl ? 'Gedeeld met mij' : 'Shared with me');
 }
 function openColShared(pid){
@@ -24830,25 +24896,25 @@ function colSharedPageHtml(){
   const gc = folderView('col') === 'list' ? 'deck-grid as-list' : 'deck-grid';
   const grid = (h)=>`<div class="${gc}" style="margin-bottom:12px;">${h}</div>`;
   const label = (t, info)=>`<div class="section-label">${t}${info ? infoBtnHtml(info) : ''}</div>`;
-  const fr = state.cshPid ? profFriends().find(x=>x.pid === state.cshPid) : null;
+  const fr = colPerson(state.cshPid);
   if(state.cshPid && !fr) state.cshPid = null;
   let body = '';
   // the page is column-reverse: what comes first sits lowest, each label after its grid
   if(fr){
     const bnd = shBindersOf(fr);
     const pl = tradePlanGet(fr.pid);
-    body = `${shBar(shTool('id="cshProf"', ICONS.people, T('Profiel', 'Profile')) + shTool('id="cshTrade"', ICONS.swap, T('Ruilvoorstel', 'Trade offer')))}
-      ${bnd.length ? grid(bnd.map(b=>shBinderTile(b)).join('')) + label(T('Mappen', 'Binders'), T('Kies in een map wat je wilt hebben, en bij Wants wat jij hebt.', 'Pick what you want in a binder, and what you have in Wants.'))
-        : `<div class="empty-note">${T(`${escapeHtml(fr.name || 'Deze persoon')} deelt geen mappen.`, `${escapeHtml(fr.name || 'This person')} shares no binders.`)}</div>`}
+    body = `${shBar(shTool('id="cshProf"', ICONS.people, T('Profiel', 'Profile')) + (fr.far ? '' : shTool('id="cshTrade"', ICONS.swap, T('Ruilvoorstel', 'Trade offer'))))}
+      ${bnd.length ? grid(bnd.map(b=>shBinderTile(b)).join('')) + label(T('Mappen', 'Binders'), fr.far ? T('Kies in een map wat je wilt hebben, voor een geplande ruil.', 'Pick what you want in a binder, for a planned trade.') : T('Kies in een map wat je wilt hebben, en bij Wants wat jij hebt.', 'Pick what you want in a binder, and what you have in Wants.'))
+        : fr.far && farBindersBad(fr.pid) ? farBindersNote(fr) : `<div class="empty-note">${T(`${escapeHtml(fr.name || 'Deze persoon')} deelt geen mappen.`, `${escapeHtml(fr.name || 'This person')} shares no binders.`)}</div>`}
       ${colLoanTile(fr.pid) ? grid(colLoanTile(fr.pid)) + label(T('Leningen', 'Loans'), T('Kaarten die je van deze persoon leent of aan hem of haar uitleent.', 'Cards you borrow from or lend to this person.')) : ''}
       ${pl ? grid(colPlanTile(pl)) + label(T('Geplande ruil', 'Planned trade'), T('Wat je wilt en wat je geeft.', 'What you want and what you give.')) : ''}`;
   } else {
-    const ppl = colSharedPeople(), plans = tradePlanList();
+    const ppl = colSharedPeople(), plans = tradePlanList(), farX = profFar().find(x=>farBindersBad(x.pid));   // 4.117: an outage is said
     const pInfo = T('Vrienden en speelgroepen die hun mappen of Wants met vrienden delen.', 'Friends and playgroups who share their binders or Wants with friends.');
     const myPic = colPicGet();
     body = `${shBar(shTool('id="cshInvite"', ICONS.share, T('Deel je profiel', 'Share your profile')) + shTool('id="cshPic"', myPic ? `<img src="${myPic}" alt="">` : ICONS.camera, T('Jouw tegelplaatje', 'Your tile picture')))}
-      ${ppl.length ? grid(ppl.map(x=>{ const nb = shBindersOf(x).length; const nl2 = xItemsFor(x.pid, 'lend').filter(xActive).length; return colPersonTile(x, `${nb} ${nl ? (nb === 1 ? 'map' : 'mappen') : (nb === 1 ? 'binder' : 'binders')}` + (nl2 ? ` · ${nl2} ${nl ? (nl2 === 1 ? 'lening' : 'leningen') : (nl2 === 1 ? 'loan' : 'loans')}` : '')); }).join('')) + label(T('Personen', 'People'), pInfo)
-        : `<div class="empty-note">${T('Nog niemand deelt mappen met je.', 'Nobody shares binders with you yet.')}${infoBtnHtml(pInfo)}</div>`}
+      ${farX ? farBindersNote(farX) : ''}${ppl.length ? grid(ppl.map(x=>{ const nb = shBindersOf(x).length; const nl2 = xItemsFor(x.pid, 'lend').filter(xActive).length; return colPersonTile(x, `${nb} ${nl ? (nb === 1 ? 'map' : 'mappen') : (nb === 1 ? 'binder' : 'binders')}` + (nl2 ? ` · ${nl2} ${nl ? (nl2 === 1 ? 'lening' : 'leningen') : (nl2 === 1 ? 'loan' : 'loans')}` : '')); }).join('')) + label(T('Personen', 'People'), pInfo)
+        : farX ? '' : `<div class="empty-note">${T('Nog niemand deelt mappen met je.', 'Nobody shares binders with you yet.')}${infoBtnHtml(pInfo)}</div>`}
       ${colLoanTile('') ? grid(colLoanTile('')) + label(T('Uitgeleend', 'Lent out'), T('Kaarten uitgeleend aan iemand zonder de app.', 'Cards lent to someone without the app.')) : ''}
       ${plans.length ? grid(plans.map(colPlanTile).join('')) + label(T('Geplande ruilen', 'Planned trades'), T('Per vriend wat je wilt en wat je geeft, bewaard voor later.', 'Per friend what you want and what you give, kept for later.')) : ''}`;
   }
@@ -24856,7 +24922,7 @@ function colSharedPageHtml(){
 }
 function wireColShared(){
   const root = document.getElementById('colSharedPage'); if(!root) return;
-  const fr = state.cshPid ? profFriends().find(x=>x.pid === state.cshPid) : null;
+  const fr = colPerson(state.cshPid);
   const on = (sel, fn)=>root.querySelectorAll(sel).forEach(t=>t.addEventListener('click', (e)=>fn(t, e)));
   on('#cshProf', ()=>{ if(fr) openSharedSheet(fr.pid); });   // 4.112
   on('#cshInvite', ()=>profInvite());
@@ -24867,6 +24933,8 @@ function wireColShared(){
   on('[data-cloan]', (t)=>openColLoans(t.dataset.cloan));   // 4.20
   if(profKey(false)) profXRefresh();
   on('[data-fbinder]', (t)=>{ if(fr) openShBinder(fr, t); });
+  on('[data-farbagain]', (t)=>{ t.disabled = true; farBindersLoad(fr ? fr.pid : '', 1); });   // 4.117
+  if(!fr || fr.far) setTimeout(()=>farBindersLoad(fr ? fr.pid : ''), 0);
 }
 document.addEventListener('click', (e)=>{ if(e.target.closest && e.target.closest('#colSharedTile')){ e.stopPropagation(); openColShared(); } });
 /* one planned trade: what I get (from their binders) and what I give (from their Wants) */
@@ -24891,7 +24959,7 @@ function openTradePlan(pid){
       ${addBox}
       <div class="wo-h">${T('Ik geef', 'I give')}<button type="button" class="tp-add" id="tpOwn">${addOpen ? T('Klaar', 'Done') : T('+ Kaart', '+ Card')}</button>${wb ? `<button type="button" class="tp-add tp-add2" id="tpGive">${T('Hun Wants', 'Their Wants')}</button>` : ''}</div>
       <div class="tp-list">${p.want.map((c, i)=>row(c, 'w', i)).join('') || `<p class="hint" style="margin:0;">${T('Nog niets.', 'Nothing yet.')}</p>`}</div>
-      <div class="wo-h">${T('Ik krijg', 'I get')}${fr ? `<button type="button" class="tp-add" id="tpGet">${T('Hun mappen', 'Their binders')}</button>` : ''}</div>
+      <div class="wo-h">${T('Ik krijg', 'I get')}${fr || colPerson(pid) ? `<button type="button" class="tp-add" id="tpGet">${T('Hun mappen', 'Their binders')}</button>` : ''}</div>
       <div class="bc-head"><div><b>${T('Geplande ruil met', 'Planned trade with')} ${escapeHtml(p.name || (fr && fr.name) || '')} ${infoBtnHtml(T('Bewaard tot je hem gebruikt. Kies kaarten in hun mappen (Ik krijg) en vink hun Wants aan (Ik geef).', 'Kept until you use it. Pick cards in their binders (I get) and tick their Wants (I give).'))}</b><span>${tpQty(p.want)} ${T('krijgen', 'to get')} \u00b7 ${tpQty(p.give)} ${T('geven', 'to give')}</span></div></div>`, 9300);
     el.querySelectorAll('[data-tpdel]').forEach(b=>b.addEventListener('click', ()=>{
       const [k, i] = b.dataset.tpdel.split(':'); const pl = tradePlanGet(pid); if(!pl) return;
@@ -25037,7 +25105,9 @@ function shPersonHtml(fr, s, groups, grid, label){
       ${row(T('Laatst bewerkt', 'Last edited'), last && last.t ? escapeHtml(last.n || '') : '')}${row(T('Via', 'Through'), escapeHtml(gn.join(', ')))}
       ${fr.self && fr.address ? `<button type="button" class="pr-r" id="shAddr"><span>ID</span><b>${escapeHtml(fr.address)}</b></button>` : far ? row('ID', escapeHtml(fr.pid.split('@')[0])) : ''}</div>
     ${all.length ? label((fr.self ? T('Wat anderen zien', 'What others see') : T('Gedeelde decks', 'Shared decks')) + ' \u00b7 ' + all.length, fr.self ? T('Houd een deck vast om te kiezen wie het ziet.', 'Hold a deck to choose who sees it.') : '') + grid(all.map(d=>shDeckTile(d, fr.self ? { attr: 'mdeck' } : { pid: fr.pid })).join('')) + `<div class="empty-note sh-none">${T('Geen deck met die naam.', 'No deck by that name.')}</div>` : ''}
-    ${bnd.length ? label(T('Collectie', 'Collection'), T('Tik de Wants om aan te geven wat je hebt, of een map om kaarten te kiezen voor een ruil.', 'Tap the Wants to say what you have, or a binder to pick cards for a trade.')) + grid(bnd.map(b=>shBinderTile(b)).join('')) : ''}
+    ${bnd.length ? label(T('Collectie', 'Collection'), far ? T('Tik een map om kaarten te kiezen voor een ruil.', 'Tap a binder to pick cards for a trade.') : T('Tik de Wants om aan te geven wat je hebt, of een map om kaarten te kiezen voor een ruil.', 'Tap the Wants to say what you have, or a binder to pick cards for a trade.')) + grid(bnd.map(b=>shBinderTile(b)).join('')) : ''}
+    ${far && (all.length || farDecksState(fr.pid) === 'ok') && farBindersBad(fr.pid) ? farBindersNote(fr) : ''}
+    ${far && bnd.length && !all.length && farAgainBtn(fr) ? `<div class="empty-note far-note"><span>${farDecksSay(fr)}</span>${farAgainBtn(fr)}</div>` : ''}
     ${all.length || bnd.length ? '' : `<div class="empty-note${far ? ' far-note' : ''}">${far ? `<span>${farDecksSay(fr)}</span>${farAgainBtn(fr)}` : fr.self ? T('Je deelt nog geen decks.', 'You share no decks yet.') : T(`${escapeHtml(fr.name || 'Deze persoon')} deelt nog geen decks.`, `${escapeHtml(fr.name || 'This person')} shares no decks yet.`)}</div>`}
     ${far || fr.self ? '' : `<div class="pgm-box" data-xbox="${fr.pid}" data-xk="nolend">${xListHtml(fr.pid, 'nolend')}</div>
     <div class="pgm-box" id="shStand" data-for="${fr.pid}">${profStandHtml(fr, _profGamesMem.get('p:' + fr.pid))}</div>`}`;
@@ -25051,7 +25121,7 @@ function friendActs(fr, bar){
     far || bar ? null : ['chal', SH_ICO.sword, T('Daag uit', 'Challenge')],
     far || bar ? null : ['trade', ICONS.swap, T('Stel een ruil voor', 'Propose a trade')],
     w ? ['wants', ICONS.wants, T('Bekijk Wants', 'View Wants')] : null,
-    far || !own ? null : ['conn', ICONS.people, T('Vrienden', 'Friends')],
+    !own ? null : ['conn', ICONS.people, T('Vrienden', 'Friends')],
     far || !own ? null : ['nick', ICONS.edit, fr.nick ? T('Wijzig bijnaam', 'Change nickname') : T('Geef een bijnaam', 'Add a nickname')],
     far ? ['copy', ICONS.copy, T('Kopieer ID', 'Copy ID')] : null,
     own ? ['del', ICONS.trash, T('Verwijder als vriend', 'Remove friend')] : null
@@ -25164,7 +25234,9 @@ function wireSharedPage(){
     const r = await groupCreate(String(name).trim());
     if(r){ await profRefreshFriends(); sharedGo({ gid: r.gid, pid: null }); }
   });
-  on('[data-faragain]', (t)=>{ t.disabled = true; farDecksLoad(s.pid ? t.dataset.faragain : '', 1); });   // 4.103
+  on('[data-faragain]', (t)=>{ t.disabled = true; farDecksLoad(s.pid ? t.dataset.faragain : '', 1); if(s.pid) farBindersLoad(t.dataset.faragain, 1); });   // 4.103
+  on('[data-farbagain]', (t)=>{ t.disabled = true; farBindersLoad(t.dataset.farbagain, 1); });   // 4.117
+  if(fr && fr.far) setTimeout(()=>farBindersLoad(fr.pid), 0);
   if(fr ? fr.far : !g && !s.grp && shTabNow() === 'dk') setTimeout(()=>farDecksLoad(fr ? fr.pid : ''), 0);
   on('#shMore', (t, e)=>{ e.stopPropagation(); if(fr) openFriendActs(fr, t, true); });   // 4.80
   on('#shStats', ()=>{ const n = fr && (fr.self ? proMyName() : proNameOfPid(fr.pid)); if(n) openProPlayer(n); });   // 4.93
@@ -48207,7 +48279,7 @@ function aboutHtml(){
     ['Wis je de app, dan is alles weg', 'app-gegevens wissen, de app verwijderen of je telefoon resetten haalt alles mee. Daarom zet de Android-app elke dag vanzelf een back-up in Downloads/Deckhand: die blijft staan als je de app wist of opnieuw installeert. Gaat je telefoon zelf verloren, dan helpt alleen een bestand in je eigen cloud (Extra\u2019s → Back-up).'],
     ['Je account', 'de Deckhand-site (Cloudflare) bewaart je e-mailadres, je naam en een nummer dat Google voor jou gebruikt, met een kopie van je decks, collectie, mappen, tags en instellingen. Kies je een wachtwoord, dan verlaat dat je toestel nooit: de site krijgt en bewaart alleen een versleutelde vingerafdruk. Met wachtwoord controleren we niet of het e-mailadres van jou is, en herstellen per mail kan nog niet. Je vrienden zien je naam, nooit je e-mailadres. In Extra\u2019s \u2192 Account verwijder je alles; reacties die je bij anderen schreef blijven staan.'],
     ['Gedeelde decks', 'deel je een deck met een link, dan staat dat deck (met primer, potjes en wijzigingen) op de Deckhand-site (Cloudflare) en kan iedereen met de link het zien, tot je op Stop met delen tikt.'],
-    ['Vrienden, likes en reacties', 'wat je met vrienden deelt (decks, mappen, Wants) staat op de Deckhand-site (Cloudflare), samen met likes en reacties. Alleen je vrienden en speelgroepen zien het. Wie jouw hele naam of adres kent, kan je een verzoek sturen; jij beslist. Een map uit je collectie is privé tot jij hem op Vrienden zet. Zet je een deck op Openbaar, dan kan iedereen het vinden, met jouw naam en ID en zonder je potjes. Vrienden zien wanneer je er voor het laatst was en ongeveer wat je doet, zoals \u201cBewerkt een deck\u201d; dat zet je uit bij Meldingen instellen, onder je berichten. Word je vrienden met iemand op mtgdeckhand.com, de Deckhand van Remo, dan krijgt die site je naam, je ID, sinds wanneer je meedoet en de kaart op je profiel. Die vriend ziet daar ook de decks die op Vrienden of Openbaar staan, zonder je potjes. Die site bewaart ze niet. Reageer je op een deck van een vriend daar, dan bewaart die site je reactie, met je naam en profielplaatje; reacties op jouw decks staan bij ons.'],
+    ['Vrienden, likes en reacties', 'wat je met vrienden deelt (decks, mappen, Wants) staat op de Deckhand-site (Cloudflare), samen met likes en reacties. Alleen je vrienden en speelgroepen zien het. Wie jouw hele naam of adres kent, kan je een verzoek sturen; jij beslist. Een map uit je collectie is privé tot jij hem op Vrienden zet. Zet je een deck op Openbaar, dan kan iedereen het vinden, met jouw naam en ID en zonder je potjes. Vrienden zien wanneer je er voor het laatst was en ongeveer wat je doet, zoals \u201cBewerkt een deck\u201d; dat zet je uit bij Meldingen instellen, onder je berichten. Word je vrienden met iemand op mtgdeckhand.com, de Deckhand van Remo, dan krijgt die site je naam, je ID, sinds wanneer je meedoet en de kaart op je profiel. Die vriend ziet daar ook de decks die op Vrienden of Openbaar staan, zonder je potjes. Die site bewaart ze niet. Ook de mappen die je op Vrienden zet en de namen van je vrienden kan die vriend daar bekijken. Reageer je op een deck van een vriend daar, dan bewaart die site je reactie, met je naam en profielplaatje; reacties op jouw decks staan bij ons.'],
     ['Links van en naar mtgdeckhand.com', 'wie jouw uitnodiging of decklink opent en die app gebruikt, kan daar verder: vrienden worden of het deck overnemen. Plak je een link van mtgdeckhand.com, dan haalt onze site dat deck daar op. Van jou gaat niets mee en het deck wordt niet bewaard. Andersom kan die site een deck ophalen dat jij met een link deelde, zonder je naam.'],
     ['De verhuizing', 'toen Deckhand naar een nieuw adres ging, gingen je gegevens één keer via de Deckhand-site (Cloudflare) van het oude naar het nieuwe adres, met een eenmalige code. Zodra de app ze ophaalt, zijn ze daar weer weg.'],
     ['Beschermde opslag', 'de app vraagt Android of zijn opslag beschermd mag blijven, zodat het systeem hem niet opruimt als je telefoon vol raakt. In Extra\u2019s → Back-up zie je of dat gelukt is.']
@@ -48222,7 +48294,7 @@ function aboutHtml(){
     ['Clear the app and it is all gone', 'clearing app data, uninstalling or resetting your phone takes everything with it. That is why the Android app puts a backup in Downloads/Deckhand by itself every day: it stays when you clear or reinstall the app. If the phone itself is lost, only a file in your own cloud helps (Extras → Backup).'],
     ['Your account', 'the Deckhand site (Cloudflare) keeps your email address, your name and a number Google uses for you, with a copy of your decks, collection, binders, tags and settings. Choose a password and it never leaves your device: the site gets and keeps only a scrambled fingerprint. With a password we do not check that the email address is yours, and a reset by mail is not possible yet. Friends see your name, never your email address. Extras \u2192 Account deletes it all; comments you wrote on other people\u2019s decks stay.'],
     ['Shared decks', 'share a deck by link and that deck (with primer, games and changes) is kept on the Deckhand site (Cloudflare), where anyone with the link can see it, until you tap Stop sharing.'],
-    ['Friends, likes and comments', 'what you share with friends (decks, binders, Wants) is kept on the Deckhand site (Cloudflare), together with likes and comments. Only your friends and playgroups see it. Whoever knows your whole name or address can send you a request; you decide. A binder from your collection is private until you set it to Friends. Set a deck to Public and everyone can find it, with your name and ID and without your games. Friends see when you were last here and roughly what you do, such as \u201cEditing a deck\u201d; switch that off under Notification settings, below your messages. Befriend someone on mtgdeckhand.com, Remo\u2019s Deckhand, and that site gets your name, your ID, since when you play here and the card on your profile. That friend also sees the decks you set to Friends or Public, without your games. That site does not keep them. When you comment on a deck of a friend there, that site keeps your comment, with your name and profile picture; comments on your decks are kept here.'],
+    ['Friends, likes and comments', 'what you share with friends (decks, binders, Wants) is kept on the Deckhand site (Cloudflare), together with likes and comments. Only your friends and playgroups see it. Whoever knows your whole name or address can send you a request; you decide. A binder from your collection is private until you set it to Friends. Set a deck to Public and everyone can find it, with your name and ID and without your games. Friends see when you were last here and roughly what you do, such as \u201cEditing a deck\u201d; switch that off under Notification settings, below your messages. Befriend someone on mtgdeckhand.com, Remo\u2019s Deckhand, and that site gets your name, your ID, since when you play here and the card on your profile. That friend also sees the decks you set to Friends or Public, without your games. That site does not keep them. That friend can also view the binders you set to Friends and the names of your friends. When you comment on a deck of a friend there, that site keeps your comment, with your name and profile picture; comments on your decks are kept here.'],
     ['Links to and from mtgdeckhand.com', 'whoever opens your invite or deck link and uses that app can go on there: become friends or take the deck. Paste a link from mtgdeckhand.com and our site fetches that deck there. Nothing about you goes along and the deck is not kept. The other way round, that site can fetch a deck you shared by link, without your name.'],
     ['The move', 'when Deckhand went to a new address, your data went once through the Deckhand site (Cloudflare) from the old address to the new one, with a one-time code. As soon as the app picks it up, it is gone from there.'],
     ['Protected storage', 'the app asks Android to keep its storage protected, so the system does not clean it up when your phone runs full. Extras → Backup shows whether that worked.']
@@ -48865,7 +48937,7 @@ async function acctCall(body){
 /* the server no longer knows this device: ask to sign in again, keep everything */
 function acctLost(){
   const a = acctGet(); if(!a || a.out) return;
-  a.out = 1; acctWrite(ACCT_LS, a); _farDecks.clear();
+  a.out = 1; acctWrite(ACCT_LS, a); farForget();
   toast(appLang() === 'nl' ? 'Je bent uitgelogd. Log opnieuw in via Extra’s → Account.' : 'You are signed out. Sign in again via Extras → Account.', 5000);
 }
 /* Before something that needs to know who you are. True: go on. False: the
@@ -48894,7 +48966,7 @@ function acctPend(){ const p = acctRead(ACCT_PEND_LS); return p && /^[0-9a-f]{64
 function acctForgetProfile(){
   [PROF_SENT_LS, 'profSentB', 'colPicSent', PROF_FRIENDS_LS, PROF_CNT_LS, PROF_PID_LS, PROF_EV_LS, PROF_SINCE_LS, PROF_SEEN_LS, PROF_GROUPS_LS, PROF_GSENT_LS, PROF_X_LS, LINK_G_LS, 'profReqs', 'makerClaim', 'makerLinked']
     .forEach(k=>{ try{ localStorage.removeItem(LS_PREFIX + k); }catch(e){} });
-  try{ _profGamesMem.clear(); _farDecks.clear(); }catch(e){}
+  try{ _profGamesMem.clear(); farForget(); }catch(e){}
 }
 function acctDropKeys(){
   acctWrite(ACCT_LS, null);
