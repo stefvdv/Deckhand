@@ -76,13 +76,13 @@
    4.103: fdecks { pid? } -> { lists: { pid: { decks } | { error } }, more } and
    fdeck { pid, id } -> { deck, server }: what those friends share. A deck may
    hold c2, its second commander.
-   4.113: binders for a day or a week: see binders.js (bsask, bsgive, ...).
+   4.115: a binder is private or for friends, like a deck but never public.
    A challenge counts the games the two play together (gpost): the first to
    win the majority of "best of" wins it. */
 import { kvStore, ensureTables } from './store.js';
 import { whoIs } from './accounts.js';   // 4.75: a key can belong to a signed-in device
 import { publicRow, norm } from './public.js';
-import { BIND_OPS, onBinders, bindList, bindSweep, bindCut, bindWipe } from './binders.js';   // 4.113: binders shared for a while
+import { BIND_OPS, bindGone } from './binders.js';   // 4.115: sharing for a while is gone again
 import { onChatGone } from './chat.js';   // 4.107: the old chat is wiped
 import { farHandle, farQuery, fedFind, fedAct, fedList, fedProfile, fedSeen, fedDecks, fedDeck, CARD_ID } from './fedfriends.js';   // 4.80
 
@@ -129,7 +129,6 @@ export function socTables(db){
 }
 export async function wipeSocial(db, pid){
   await socTables(db);
-  await bindWipe(db, pid);   // 4.113
   const p = await kvStore(db, 'prof').get('p:' + pid, { type: 'json' });
   if(p && p.handle) await kvStore(db, 'prof').delete('ph:' + p.handle);
   await db.batch([
@@ -233,7 +232,7 @@ export async function onProfileApi(req, env, json, underLimit){
     await db.prepare('DELETE FROM friend_req WHERE (sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?)').bind(pid, op, op, pid).run();
   };
   const isFriend = (fp, p)=>!!(p && me && (p.friends || []).includes(pid) && (me.friends || []).includes(fp));
-  if(BIND_OPS.includes(a)) return onBinders({ db, pid, acct: who.acct, body, json, getP, isFriend, pushEvent, underLimit });   // 4.113
+  if(BIND_OPS.includes(a)) return json({ ok: false, error: 'over' }, 410);   // 4.115
   const socialOf = async (fp, id)=>(await st.get('ps:' + fp + ':' + id, { type: 'json' })) || { likes: [], cm: [] };
 
   if(a === 'me'){
@@ -290,15 +289,16 @@ export async function onProfileApi(req, env, json, underLimit){
     }
     // 4.9: public binders and the Wants list -- the cards of a binder in a row of their own
     if(Array.isArray(body.binders)){
-      const old = new Map((me.binders || []).map(b=>[b.id, b])), idx = [], keep = new Set();
+      const old = new Map((me.binders || []).map(b=>[b.id, b])), idx = [], keep = new Set(), told = [];
       for(const b of body.binders.slice(0, 40)){
         const id = str(b && b.id, 60); if(!FOLDER_RE.test(id) || keep.has(id)) continue;
         const e = { id, n: str(b.n, 80), c: Math.max(0, Math.min(1e6, Math.round(+b.c || 0))), eur: +b.eur >= 0 && +b.eur < 1e7 ? Math.round(+b.eur * 100) / 100 : 0, img: /^https:\/\/[^\s"'<>]+$/.test(String(b.img || '')) ? str(b.img, 300) : '' };
         if(id === '__wants__'){ if(!/^W[A-Z0-9]{8}$/.test(String(b.wid || ''))) continue; e.wid = String(b.wid); }
         else if(Array.isArray(b.snap)){
-          const cards = b.snap.slice(0, 2000).map(c=>({ n: str(c && c.n, 140), q: Math.max(1, Math.min(999, Math.round(+(c && c.q) || 1))), img: /^https:\/\/[^\s"'<>]+$/.test(String((c && c.img) || '')) ? str(c.img, 300) : '', eur: c && typeof c.eur === 'number' && isFinite(c.eur) ? Math.round(c.eur * 100) / 100 : null, s: str(c && c.s, 12) })).filter(c=>c.n);
+          const cards = b.snap.slice(0, 2000).map(c=>({ n: str(c && c.n, 140), q: Math.max(1, Math.min(999, Math.round(+(c && c.q) || 1))), img: /^https:\/\/[^\s"'<>]+$/.test(String((c && c.img) || '')) ? str(c.img, 300) : '', eur: c && typeof c.eur === 'number' && isFinite(c.eur) ? Math.round(c.eur * 100) / 100 : null, s: str(c && c.s, 12), cn: str(c && c.cn, 12), ...(c && c.f ? { f: 1 } : {}) })).filter(c=>c.n);   // 4.115: the exact printing
           const sj = JSON.stringify(cards); if(sj.length > MAX_SNAP) continue;
           await st.set('pb:' + pid + ':' + id, sj); e.h = str(b.h, 40);
+          if(!old.has(id) && cards.length) told.push(e);
         }
         else if(old.has(id)) e.h = old.get(id).h || '';
         else continue;
@@ -306,6 +306,9 @@ export async function onProfileApi(req, env, json, underLimit){
       }
       for(const b of me.binders || []) if(!keep.has(b.id)) await st.delete('pb:' + pid + ':' + b.id);
       me.binders = idx;
+      // 4.115: friends hear of a binder once it is theirs to see, at most once a day
+      const nb = me.nb = Object.fromEntries(Object.entries(me.nb || {}).filter(([, t])=>Date.now() - t < UPD_GAP)), now = told.filter(e=>!nb[e.id]).slice(0, 5);
+      if(now.length){ const fr = await mutualFriends(); for(const e of now){ nb[e.id] = Date.now(); for(const [f, p] of fr) await pushEvent(f, p, { k: 'bnew', dn: e.n, x: 'Deelt een map: ' + e.n + ' \u00b7 Shares a binder' }); } }   // the Android app shows x for a kind it does not know
     }
     me.t = Date.now();
     await putP(pid, me);
@@ -371,7 +374,7 @@ export async function onProfileApi(req, env, json, underLimit){
       const o = x.sender === pid ? x.recipient : x.sender, p = await getP(o);
       if(p) (x.sender === pid ? sent : inc).push({ pid: o, name: p.name || '', handle: o + '@deckhand', cpic: p.cpic || '', ...looks(p), t: x.t });
     }
-    return json({ ok: true, pid, now: Date.now(), friends: out, inc, out: sent, bs: who.acct ? await bindList(db, pid, getP, isFriend, Date.now()) : [], fed: who.acct ? await fedList(env, pid) : undefined, me: { name: me.name || '', handle: me.handle || '', address: who.acct ? pid + '@deckhand' : '', ...looks(me), joined: (await joinedOf(db, [pid]))[pid] || 0 } });
+    return json({ ok: true, pid, now: Date.now(), friends: out, inc, out: sent, fed: who.acct ? await fedList(env, pid) : undefined, me: { name: me.name || '', handle: me.handle || '', address: who.acct ? pid + '@deckhand' : '', ...looks(me), joined: (await joinedOf(db, [pid]))[pid] || 0 } });
   }
   if(a === 'deck'){
     const fp = String(body.pid || ''), id = String(body.id || '');
@@ -403,7 +406,6 @@ export async function onProfileApi(req, env, json, underLimit){
     if(p){ p.friends = (p.friends || []).filter(x=>x !== pid); await putP(fp, p); }
     await socTables(db);
     await db.prepare('DELETE FROM friend_req WHERE (sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?)').bind(pid, fp, fp, pid).run();
-    await bindCut(db, pid, fp);   // 4.113
     return json({ ok: true });
   }
   if(a === 'fseen'){   // 4.89: who is here on the other server; also only in the open app
@@ -644,7 +646,7 @@ export async function onProfileApi(req, env, json, underLimit){
   }
   if(a === 'inbox'){
     const since = +body.since || 0; let on; const act = {};
-    await bindSweep(db, Date.now()).catch(()=>{});   // 4.113: what is over is deleted, also when neither of the two comes back
+    await bindGone(db).catch(()=>{});   // 4.115
     if(body.fg){   // 4.78: the app is open; the Android app's own check in the background does not count
       await socTables(db);
       if(me && me.prefs && me.prefs.seen === false) await db.prepare('DELETE FROM prof_seen WHERE pid = ?').bind(pid).run();   // 4.79: not kept at all, so nobody can be told
@@ -652,7 +654,7 @@ export async function onProfileApi(req, env, json, underLimit){
       const m = await seenOf(db, (me && me.friends) || [], act); on = {}; for(const f of (me && me.friends) || []) on[f] = m[f] || 0;
     }
     const box = (await st.get('pn:' + pid, { type: 'json' })) || { seq: 0, ev: [] };
-    return json({ ok: true, pid, now: Date.now(), on, act, last: box.seq || 0, events: (box.ev || []).filter(e=>e.n > since && e.k !== 'msg'), prefs: Object.assign({ new: true, upd: true, like: true, cmt: true, trd: true, seen: true }, (me && me.prefs) || {}) });
+    return json({ ok: true, pid, now: Date.now(), on, act, last: box.seq || 0, events: (box.ev || []).filter(e=>e.n > since && e.k !== 'msg' && (e.k !== 'bnew' || body.bn || !('fg' in body))), prefs: Object.assign({ new: true, upd: true, like: true, cmt: true, trd: true, seen: true }, (me && me.prefs) || {}) });
   }
   if(a === 'prefs'){
     me = me || fresh();
