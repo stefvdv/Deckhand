@@ -7,9 +7,14 @@
      POST /federation/v1/players/profile  { actor, handle, requestId } -> { player: { handle, name, joined, avatarId } }
      4.89, profiles-v2: with version: 2 in the question, player also holds
      { bannerId, seen, activity } -- null for what is not shared.
+     4.103, decks-v1 (docs/decks-v1.md), only between accepted friends:
+     POST /federation/v1/players/decks    { actor, handle, requestId } -> { decks: [...] }
+     POST /federation/v1/players/deck     { ..., deckId } -> the deck, as behind a deck link
+     Only decks set to Friends or Public; the friendship and that setting are
+     looked at again for every question. No games, notes or tags go along.
 
-   Every one is signed (RFC 9421, Ed25519) and works once. No decks, cards
-   or friends cross; the app hides what a far friend cannot do. When someone
+   Every one is signed (RFC 9421, Ed25519) and works once. No collection,
+   Wants or friends cross; the app hides what a far friend cannot do. When someone
    was here and what they do only goes to an accepted friend, never when they
    switched that off, and what we hear stays in memory, not in the database.
 
@@ -22,6 +27,7 @@
    Bodies, searches and signatures never go into the logs. */
 import { kvStore } from './store.js';
 import { acctTables } from './accounts.js';
+import { toSnapshot, cleanSnapshot } from './federation.js';
 
 const PEER = { alias: 'mtgdeckhand', host: 'mtgdeckhand.com', keyid: 'mtgdeckhand-1' };
 /* 4.90: straight to the friends page of the other Deckhand, with the ID of one of our players */
@@ -32,7 +38,8 @@ const OURS = /^([0-9a-f]{16})@deckhand$/, THEIRS = /^mage-[0-9a-f]{12}@mtgdeckha
 const UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 export const CARD_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const MAX_BODY = 4096, WAIT = 2000, MAX_LINKS = 100, MAX_OPEN = 50, STOP = 8640000000000000;
-const PATHS = ['/players/lookup', '/friendships', '/players/profile'];
+const PATHS = ['/players/lookup', '/friendships', '/players/profile', '/players/decks', '/players/deck'];
+const DECK_ID = /^[A-Za-z0-9._:-]{1,160}$/, MAX_REPLY = 1048576, MAX_LIST = 80, MAX_CARDS = 5000;   // 4.103
 const FIELDS = '("@method" "@target-uri" "content-type" "content-digest")';
 export const farHandle = (v)=>THEIRS.test(String(v || ''));
 const okName = (n)=>typeof n === 'string' && n.length > 0 && n.length <= 80 && !/[\u0000-\u001f\u007f]/.test(n);
@@ -63,7 +70,7 @@ export async function fedKeys(env){
   mem = { a, b, k };
   return k;
 }
-export async function fedCaps(env){ return (await fedKeys(env)).ok ? ['friends-v1', 'profiles-v1', 'profiles-v2'] : []; }
+export async function fedCaps(env){ return (await fedKeys(env)).ok ? ['friends-v1', 'profiles-v1', 'profiles-v2', 'decks-v1'] : []; }
 
 /* ---------- tables ---------- */
 let ready = null;
@@ -114,10 +121,10 @@ async function tell(db, pid, p, ev){
 }
 
 /* ---------- what the other server sends us ---------- */
-async function readBody(req){
-  if(+req.headers.get('content-length') > MAX_BODY || !req.body) return null;
+async function readBody(req, max = MAX_BODY){
+  if(+req.headers.get('content-length') > max || !req.body) return null;
   const rd = req.body.getReader(), parts = []; let n = 0;
-  for(;;){ const { done, value } = await rd.read(); if(done) break; n += value.length; if(n > MAX_BODY){ await rd.cancel(); return null; } parts.push(value); }
+  for(;;){ const { done, value } = await rd.read(); if(done) break; n += value.length; if(n > max){ await rd.cancel(); return null; } parts.push(value); }
   const all = new Uint8Array(n); let at = 0; for(const p of parts){ all.set(p, at); at += p.length; }
   return all;
 }
@@ -165,10 +172,27 @@ export async function onFedPost(req, env, path, underLimit){
       if(!x) return out({ error: 'friendship' }, 403);
       return out({ player: { handle: d.handle, name: x.name, joined: Math.max(1, Math.floor(x.t / 86400000) * 86400000), avatarId: CARD_ID.test(x.p.av || '') ? x.p.av : null, ...(v2 ? { bannerId: CARD_ID.test(x.p.ban || '') ? x.p.ban : null, ...await presence(env.DB, mine[1], x.p) } : {}) } });
     }
+    if(sub === '/players/decks' || sub === '/players/deck'){
+      const one = sub === '/players/deck';
+      if(!only(d, ['actor', 'handle', 'requestId'].concat(one ? 'deckId' : [])) || (one && !(typeof d.deckId === 'string' && DECK_ID.test(d.deckId)))) return out({ error: 'fields' }, 400);
+      const e = await byId(env.DB, d.requestId), x = e && e.st === 'accepted' && e.pid === mine[1] && e.other === d.actor ? await player(env.DB, mine[1]) : null;
+      if(!x) return out({ error: 'friendship' }, 403);
+      const mayS = (x.p.decks || []).filter(q=>q && (q.v === 'friends' || q.v === 'public') && DECK_ID.test(q.id || ''));
+      if(!one) return out({ decks: mayS.map(deckLine).sort((a, b)=>(b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, MAX_LIST) });
+      const rec = mayS.some(q=>q.id === d.deckId) ? await kvStore(env.DB, 'prof').get('pd:' + mine[1] + ':' + d.deckId, { type: 'json' }) : null;
+      const s = rec && rec.d ? toSnapshot({ ...rec.d, t: rec.t }, '', true) : null;
+      return s && s.cards.reduce((a, c)=>a + c.quantity, 0) <= MAX_CARDS ? out({ ...s, description: s.description || '' }) : out({ error: 'not_found' }, 404);   // missing, private or someone else's: the same answer
+    }
     const keys = ['op', 'requestId', 'actor', 'handle'];
     if(!(d.op === 'request' ? only(d, keys.concat('name')) && okName(d.name) : (d.op === 'accept' || d.op === 'remove') && only(d, keys))) return out({ error: 'fields' }, 400);
     for(let i = 0; i < 3; i++){ try{ const r = await receive(env.DB, d, mine[1]); return out(r.o, r.s || 200, r.s === 429 ? { 'retry-after': '3600' } : null); }catch(e){ if(i === 2 || !/UNIQUE/i.test(String(e && e.message))) throw e; } }   // two at the same moment: look again
   }catch(e){ console.log('federation', sub, String(e && e.name || e)); return out({ error: 'unavailable' }, 503); }
+}
+/* one deck in the list; null = not known */
+function deckLine(q){
+  const t = (v, n)=>String(v || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, n), lead = [q.cmdr, q.c2].map(v=>t(v, 250)).filter(Boolean);
+  const ci = 'WUBRG'.split('').filter(c=>String(q.ci || '').includes(c)).join(''), art = (String(q.img || '').match(/^https:\/\/cards\.scryfall\.io\/.*\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\./) || [])[1];
+  return { id: q.id, name: t(q.n, 250) || null, format: t(q.fmt, 64).toLowerCase() || null, commanders: lead, colors: ci || (lead.length ? '' : null), bracket: [1, 2, 3, 4, 5].includes(q.b) ? q.b : null, artworkId: art || null, updatedAt: q.t > 0 ? Math.floor(q.t) : null };
 }
 async function receive(db, d, pid){
   const say = (state)=>({ o: { requestId: d.requestId, state } });
@@ -197,10 +221,10 @@ async function receive(db, d, pid){
 }
 
 /* ---------- what we send ---------- */
-async function answer(r){
+async function answer(r, max){
   try{
     if(r.status !== 200 || !/^application\/json\b/i.test(r.headers.get('content-type') || '')){ try{ await r.body?.cancel(); }catch(e){} return null; }
-    const bytes = await readBody({ headers: r.headers, body: r.body });
+    const bytes = await readBody({ headers: r.headers, body: r.body }, max);
     return bytes ? JSON.parse(new TextDecoder().decode(bytes)) : null;
   }catch(e){ return null; }
 }
@@ -210,8 +234,8 @@ async function signed(env, sub, data){
   const sig = b64(await crypto.subtle.sign({ name: 'Ed25519' }, k.priv, new TextEncoder().encode(sigBase(url, dig, params))));
   return { url, init: { method: 'POST', redirect: 'manual', body, headers: { 'content-type': 'application/json', accept: 'application/json', 'content-digest': dig, 'signature-input': 'sig1=' + params, signature: 'sig1=:' + sig + ':' } } };
 }
-const go = async (q)=>{ try{ const r = await fetch(q.url, { ...q.init, signal: AbortSignal.timeout(WAIT) }); return { s: r.status, ra: +r.headers.get('retry-after') || 0, j: await answer(r) }; }catch(e){ return { s: 0, ra: 0, j: null }; } };
-const post = async (env, sub, data)=>go(await signed(env, sub, data));
+const go = async (q, max)=>{ try{ const r = await fetch(q.url, { ...q.init, signal: AbortSignal.timeout(WAIT) }); return { s: r.status, ra: +r.headers.get('retry-after') || 0, j: await answer(r, max) }; }catch(e){ return { s: 0, ra: 0, j: null }; } };
+const post = async (env, sub, data, max)=>go(await signed(env, sub, data), max);
 let info = { t: 0, caps: null, why: '' };
 async function peerCaps(wait){
   if(Date.now() - info.t < 60000) return info.caps;
@@ -348,6 +372,67 @@ export async function fedSeen(env, pid){
   if(Date.now() >= hold) await Promise.all(all.filter(e=>Date.now() - age(e) >= NOW_MS).sort((a, b)=>age(a) - age(b)).slice(0, 12).map(e=>askProfile(env, e, true).catch(()=>null)));
   for(const e of all){ const m = near.get(e.id); if(m){ o.on[e.other] = m.seen; o.act[e.other] = m.act; } }
   return o;
+}
+/* ---------- 4.103: the decks a far friend shares ----------
+   Lists stay in this Worker's memory, per friendship, five minutes at most;
+   a deck itself is asked for every time it opens. Nothing goes to the
+   database. An outage is told as one, never as "no decks". */
+const lists = new Map(), LIST_MS = 60000, KEEP_MS = 300000;
+const ask3 = (e)=>({ actor: e.pid + '@deckhand', handle: e.other, requestId: e.id });
+const slow = (r)=>{ if(r.s === 429) hold = Date.now() + Math.max(30000, Math.min(3600000, r.ra * 1000)); };
+function readList(j){
+  if(!only(j, ['decks']) || !Array.isArray(j.decks) || j.decks.length > MAX_LIST) return null;
+  const txt = (v, n)=>v === null || (typeof v === 'string' && v.length > 0 && v.length <= n), a = [];
+  for(const d of j.decks){
+    if(!only(d, ['id', 'name', 'format', 'commanders', 'colors', 'bracket', 'artworkId', 'updatedAt']) || !DECK_ID.test(typeof d.id === 'string' ? d.id : '') || !txt(d.name, 250) || !txt(d.format, 64)) return null;
+    if(!(d.commanders === null || (Array.isArray(d.commanders) && d.commanders.length <= 2 && d.commanders.every(n=>n !== null && txt(n, 250)))) || !(d.colors === null || (typeof d.colors === 'string' && /^W?U?B?R?G?$/.test(d.colors)))) return null;
+    if(!(d.bracket === null || [1, 2, 3, 4, 5].includes(d.bracket)) || !(d.artworkId === null || (typeof d.artworkId === 'string' && CARD_ID.test(d.artworkId.toLowerCase()))) || !(d.updatedAt === null || (Number.isInteger(d.updatedAt) && d.updatedAt >= 0 && d.updatedAt <= STOP))) return null;
+    a.push({ id: d.id, n: d.name || '', fmt: d.format || '', cmdr: (d.commanders || []).join(' / '), lead: (d.commanders || [])[0] || '', ci: d.colors || '', b: d.bracket || 0, art: (d.artworkId || '').toLowerCase(), t: d.updatedAt || 0 });
+  }
+  return a;
+}
+const kept = (e)=>{ const m = lists.get(e.id); return m && Date.now() - m.t < KEEP_MS ? { decks: m.decks, age: Date.now() - m.t } : null; };
+async function askList(env, e){
+  const m = lists.get(e.id), old = kept(e);
+  if(m && Date.now() - m.t < LIST_MS) return { decks: m.decks, age: Date.now() - m.t };
+  if(Date.now() < hold) return old || { error: 'down' };
+  const r = await post(env, '/players/decks', ask3(e), MAX_REPLY); slow(r);
+  if(r.s === 403){ lists.delete(e.id); return { error: 'friend' }; }
+  const a = r.s === 200 ? readList(r.j) : null;
+  if(!a) return old || { error: 'down' };
+  if(lists.size > 300) lists.clear();
+  lists.set(e.id, { t: Date.now(), decks: a });
+  return { decks: a, age: 0 };
+}
+/* what stands in the way before anything is asked (kept: with its age, so the app keeps to the same five minutes) */
+async function deckStop(env){ const c = await peerCaps(); return !c ? 'down' : c.includes('friends-v1') && c.includes('decks-v1') ? '' : 'off'; }
+/* one far friend, or all of them (a dozen at a time; more: ask again) */
+export async function fedDecks(env, pid, other){
+  if(!(await fedKeys(env)).ok) return { error: 'peer' };
+  const db = env.DB; await tables(db);
+  const mine = async ()=>((await db.prepare("SELECT * FROM fed_link WHERE pid = ? AND st = 'accepted' LIMIT 100").bind(pid).all()).results || []).filter(e=>!other || e.other === other);
+  const all = await mine(), o = { lists: {}, more: 0 }; if(!all.length) return o;
+  const stop = await deckStop(env), fresh = (e)=>{ const m = lists.get(e.id); return !!m && Date.now() - m.t < LIST_MS; };
+  if(stop){ for(const e of all) o.lists[e.other] = (stop === 'down' && kept(e)) || { error: stop }; return o; }
+  const todo = all.filter(e=>!fresh(e)), now = all.filter(fresh).concat(todo.slice(0, 12)); o.more = todo.length > 12 ? 1 : 0;
+  const got = await Promise.all(now.map(e=>askList(env, e).catch(()=>({ error: 'down' }))));
+  const still = new Set((await mine()).map(e=>e.id));   // ended in the meantime: nothing is shown
+  now.forEach((e, i)=>{ if(still.has(e.id)) o.lists[e.other] = got[i]; else lists.delete(e.id); });
+  return o;
+}
+export async function fedDeck(env, pid, other, id){
+  if(!THEIRS.test(other) || !DECK_ID.test(id)) return { error: 'id' };
+  if(!(await fedKeys(env)).ok) return { error: 'peer' };
+  const db = env.DB; await tables(db);
+  const e = await active(db, pid, other); if(!e || e.st !== 'accepted') return { error: 'friend' };
+  const stop = await deckStop(env); if(stop || Date.now() < hold) return { error: stop || 'down' };
+  const r = await post(env, '/players/deck', { ...ask3(e), deckId: id }, MAX_REPLY); slow(r);
+  if(r.s === 403){ lists.delete(e.id); return { error: 'friend' }; }
+  if(r.s === 404){ const m = lists.get(e.id); if(m) m.decks = m.decks.filter(x=>x.id !== id); return { error: 'gone' }; }
+  const s = r.s === 200 && r.j && typeof r.j.description === 'string' ? cleanSnapshot(r.j) : null;
+  if(!s || r.j.cards.reduce((a, c)=>a + (+(c && c.quantity) || 0), 0) > MAX_CARDS) return { error: 'down' };
+  const again = await byId(db, e.id); if(!again || again.st !== 'accepted') return { error: 'friend' };
+  return { deck: s, server: PEER.host };
 }
 /* the account goes: every link closes, and the other side hears it later even though the account is gone */
 export async function fedForget(db, pid){

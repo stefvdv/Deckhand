@@ -17,7 +17,7 @@
    out of the logs (that is why the app POSTs them).
    4.80: friends and their basic profiles (signed) are in fedfriends.js.
      POST /api/federation { check, device } -> the maker's check of the keys
-   Later milestones (decks, Wants, comments, trades) are not agreed yet. */
+   4.103: the decks friends share, too. Wants, comments and trades are not agreed yet. */
 import { kvStore } from './store.js';
 import { fedCaps, onFedPost, fedCheck } from './fedfriends.js';
 
@@ -29,6 +29,7 @@ const PEERS = [{
   own: (id)=>'/api/deck-share/' + id
 }];
 const CAPS = ['deck-links'];
+const LED = ['commander', 'admiral', 'paupercommander', 'predh', 'duel'];   // the other formats keep a sideboard where these have a maybeboard
 const SHARE_RE = /^[A-Za-z0-9_-]{1,128}$/, OUR_RE = /^[A-Za-z0-9]{8}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BOARDS = ['commander', 'main', 'sideboard', 'maybeboard', 'companion'];
@@ -79,17 +80,17 @@ export function gamesText(d, link){
   return L.join('\n').slice(0, 6000);
 }
 /* one of our own shared decks (decks.js) in the shared representation */
-export function toSnapshot(d, link){
+export function toSnapshot(d, link, friend){   // friend (4.103): for a friend on the other server -- without the games
   if(!d || !d.name) return null;
   const x = d.x || {}, cards = [];
-  const add = (c, board)=>{ if(c && c.n) cards.push({ name: String(c.n), quantity: Math.max(1, Math.round(+c.q) || 1), board, scryfallId: c.s, oracleId: c.o }); };
+  const add = (c, board)=>{ if(c && c.n) cards.push({ name: String(c.n), quantity: Math.max(1, Math.round(+c.q) || 1), board, scryfallId: c.s || (friend && (String(c.img || '').match(/^https:\/\/cards\.scryfall\.io\/.*\/([0-9a-f-]{36})\./) || [])[1]) || undefined, oracleId: c.o }); };
   if(Array.isArray(d.fc)) d.fc.forEach(c=>add(c, BOARDS.includes(c && c.b) ? c.b : 'main'));   // 4.78: every printing by itself
   else {   // a link from before 4.78 holds names only
     (d.leaders || []).forEach(c=>add(c, 'commander'));
     (d.groups || []).forEach(g=>((g && g.cards) || []).forEach(c=>add(c, 'main')));
-    (d.maybe || []).forEach(c=>add(c, 'maybeboard'));
+    (d.maybe || []).forEach(c=>add(c, friend && !LED.includes(d.fk || 'commander') ? 'sideboard' : 'maybeboard'));
   }
-  const gt = gamesText(d, link), ds = text(d.desc || '', 20000 - gt.length - 2);
+  const gt = friend ? '' : gamesText(d, link), ds = text(d.desc || '', 20000 - gt.length - 2);
   return cleanSnapshot({ name: d.name, format: d.fk || x.f || 'commander', description: [ds, gt].filter(Boolean).join('\n\n'), cards, updated: d.t > 0 ? new Date(d.t).toISOString() : undefined });
 }
 /* the deck as mtgdeckhand.com hands it to its own app: names, one per copy */

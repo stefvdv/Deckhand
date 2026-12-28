@@ -73,12 +73,15 @@
    do (what you are busy with, roughly). A comment may answer any comment (to).
    Players from before accounts keep their invite codes; nothing of theirs
    changes: what they shared stays for friends only.
+   4.103: fdecks { pid? } -> { lists: { pid: { decks } | { error } }, more } and
+   fdeck { pid, id } -> { deck, server }: what those friends share. A deck may
+   hold c2, its second commander.
    A challenge counts the games the two play together (gpost): the first to
    win the majority of "best of" wins it. */
 import { kvStore, ensureTables } from './store.js';
 import { whoIs } from './accounts.js';   // 4.75: a key can belong to a signed-in device
 import { publicRow, norm } from './public.js';
-import { farHandle, farQuery, fedFind, fedAct, fedList, fedProfile, fedSeen, CARD_ID } from './fedfriends.js';   // 4.80
+import { farHandle, farQuery, fedFind, fedAct, fedList, fedProfile, fedSeen, fedDecks, fedDeck, CARD_ID } from './fedfriends.js';   // 4.80
 
 const MAX_SNAP = 400_000, MAX_DECKS = 80, MAX_FRIENDS = 100, INVITE_DAYS = 14;
 const MAX_GROUPS = 20, MAX_MEMBERS = 40, GROUP_INVITE_DAYS = 60;
@@ -97,7 +100,7 @@ const FOLDER_RE = /^[A-Za-z0-9_:-]{1,60}$/;
 const cleanIcon = (v)=>{ v = String(v || ''); return v.length <= 40000 && /^(img:(data:image\/(png|jpeg|webp);base64,|https:\/\/)|g:|[a-z0-9_-]{0,30}$)/i.test(v) ? v : ''; };
 const cleanFolders = (a)=>(Array.isArray(a) ? a : []).slice(0, 80).filter(x=>x && FOLDER_RE.test(String(x.id || ''))).map(x=>({ id: str(x.id, 60), n: str(x.n, 60), icon: cleanIcon(x.icon), p: FOLDER_RE.test(String(x.p || '')) ? str(x.p, 60) : '' }));
 const cleanFmts = (o)=>{ const out = {}; if(o && typeof o === 'object') Object.keys(o).slice(0, 20).forEach(k=>{ if(/^[a-z0-9]{1,20}$/.test(k) && o[k]) out[k] = { n: str(o[k].n, 60), icon: cleanIcon(o[k].icon) }; }); return out; };
-const cleanEntry = (d)=>({ f: FOLDER_RE.test(String(d.f || '')) ? str(d.f, 60) : '', id: str(d.id, 40), n: str(d.n, 120), cmdr: str(d.cmdr, 160), img: /^https:\/\//.test(d.img || '') ? str(d.img, 400) : '', fmt: str(d.fmt, 40), ci: str(d.ci, 5).replace(/[^WUBRGC]/g, ''), b: [1, 2, 3, 4, 5].includes(+d.b) ? +d.b : 0, h: str(d.h, 40), t: +d.t || Date.now(), v: d.v === 'public' ? 'public' : 'friends' });
+const cleanEntry = (d)=>({ f: FOLDER_RE.test(String(d.f || '')) ? str(d.f, 60) : '', id: str(d.id, 40), n: str(d.n, 120), cmdr: str(d.cmdr, 160), ...(typeof d.c2 === 'string' && d.c2 ? { c2: str(d.c2, 160) } : {}), img: /^https:\/\//.test(d.img || '') ? str(d.img, 400) : '', fmt: str(d.fmt, 40), ci: str(d.ci, 5).replace(/[^WUBRGC]/g, ''), b: [1, 2, 3, 4, 5].includes(+d.b) ? +d.b : 0, h: str(d.h, 40), t: +d.t || Date.now(), v: d.v === 'public' ? 'public' : 'friends' });
 
 /* 4.78: requests, decks everyone may find, and when someone was last here */
 let socReady = null;
@@ -390,6 +393,13 @@ export async function onProfileApi(req, env, json, underLimit){
   if(a === 'fseen'){   // 4.89: who is here on the other server; also only in the open app
     if(!who.acct) return json({ ok: false, error: 'account' }, 403);
     return json({ ok: true, now: Date.now(), ...await fedSeen(env, pid) });
+  }
+  if(a === 'fdecks' || a === 'fdeck'){   // 4.103: what friends on the other server share
+    if(!who.acct) return json({ ok: false, error: 'account' }, 403);
+    if(!(await underLimit(db, 'fd|' + pid, 1500))) return json({ ok: false, error: 'limit' }, 429);
+    const other = body.pid == null ? '' : String(body.pid); if(other ? !farHandle(other) : a === 'fdeck') return json({ ok: false, error: 'id' }, 400);
+    const r = a === 'fdeck' ? await fedDeck(env, pid, other, String(body.id || '')) : await fedDecks(env, pid, other);
+    return json(Object.assign({ ok: !r.error }, r));
   }
   if(a === 'fprof'){   // 4.80
     if(!who.acct) return json({ ok: false, error: 'account' }, 403);
