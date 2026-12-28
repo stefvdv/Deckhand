@@ -76,11 +76,13 @@
    4.103: fdecks { pid? } -> { lists: { pid: { decks } | { error } }, more } and
    fdeck { pid, id } -> { deck, server }: what those friends share. A deck may
    hold c2, its second commander.
+   4.113: binders for a day or a week: see binders.js (bsask, bsgive, ...).
    A challenge counts the games the two play together (gpost): the first to
    win the majority of "best of" wins it. */
 import { kvStore, ensureTables } from './store.js';
 import { whoIs } from './accounts.js';   // 4.75: a key can belong to a signed-in device
 import { publicRow, norm } from './public.js';
+import { BIND_OPS, onBinders, bindList, bindSweep, bindCut, bindWipe } from './binders.js';   // 4.113: binders shared for a while
 import { onChatGone } from './chat.js';   // 4.107: the old chat is wiped
 import { farHandle, farQuery, fedFind, fedAct, fedList, fedProfile, fedSeen, fedDecks, fedDeck, CARD_ID } from './fedfriends.js';   // 4.80
 
@@ -109,16 +111,25 @@ export function socTables(db){
   if(!socReady) socReady = ensureTables(db).then(()=>db.batch([
     db.prepare("CREATE TABLE IF NOT EXISTS friend_req (id TEXT PRIMARY KEY, sender TEXT NOT NULL, recipient TEXT NOT NULL, st TEXT NOT NULL DEFAULT 'open', t INTEGER NOT NULL, UNIQUE (sender, recipient))"),
     db.prepare('CREATE INDEX IF NOT EXISTS friend_req_to ON friend_req (recipient)'),
-    db.prepare('CREATE TABLE IF NOT EXISTS pub_deck (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, pid TEXT NOT NULL, deck TEXT NOT NULL, n TEXT, cmdr TEXT, img TEXT, fmt TEXT, ci TEXT, maker TEXT, q TEXT, likes INTEGER NOT NULL DEFAULT 0, UNIQUE (pid, deck))'),
+    db.prepare('CREATE TABLE IF NOT EXISTS pub_deck (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, pid TEXT NOT NULL, deck TEXT NOT NULL, n TEXT, cmdr TEXT, img TEXT, fmt TEXT, ci TEXT, maker TEXT, q TEXT, b INTEGER, likes INTEGER NOT NULL DEFAULT 0, UNIQUE (pid, deck))'),
     db.prepare('CREATE TABLE IF NOT EXISTS prof_find (pid TEXT PRIMARY KEY, q TEXT, handle TEXT)'),
     db.prepare('CREATE INDEX IF NOT EXISTS prof_find_q ON prof_find (q)'),
     db.prepare('CREATE TABLE IF NOT EXISTS prof_seen (pid TEXT PRIMARY KEY, t INTEGER NOT NULL)')
   ])).then(async ()=>{ try{ await db.prepare('SELECT act FROM prof_seen LIMIT 1').first(); }catch(e){ try{ await db.prepare("ALTER TABLE prof_seen ADD COLUMN act TEXT").run(); }catch(e2){ if(!/duplicate/i.test(String(e2 && e2.message))) throw e2; } } })   // 4.80
+    .then(async ()=>{
+      // NULL marks a pre-upgrade publication. Zero means no bracket.
+      const columns = await db.prepare('PRAGMA table_info(pub_deck)').all();
+      if(!columns.results.some(c=>c.name === 'b')){
+        try{ await db.prepare('ALTER TABLE pub_deck ADD COLUMN b INTEGER').run(); }
+        catch(e){ if(!/duplicate column/i.test(String(e && e.message))) throw e; }
+      }
+    })
     .catch(e=>{ socReady = null; throw e; });
   return socReady;
 }
 export async function wipeSocial(db, pid){
   await socTables(db);
+  await bindWipe(db, pid);   // 4.113
   const p = await kvStore(db, 'prof').get('p:' + pid, { type: 'json' });
   if(p && p.handle) await kvStore(db, 'prof').delete('ph:' + p.handle);
   await db.batch([
@@ -154,9 +165,10 @@ async function syncPublic(db, pid, me, st){
   for(const e of me.decks || []){
     if(e.v !== 'public') continue;
     keep.add(e.id);
-    const maker = me.name || '', q = norm([e.n, e.cmdr, maker].join('\n')), was = old.get(e.id), row = [e.n, e.cmdr, /^https:\/\/cards\.scryfall\.io\/[\w\/.?=-]+$/.test(e.img) ? e.img : '', /^[a-z0-9]{1,20}$/.test(e.fmt) ? e.fmt : 'commander', e.ci, maker, q];
-    if(was){ if(['n', 'cmdr', 'img', 'fmt', 'ci', 'maker', 'q'].some((k, i)=>(was[k] || '') !== (row[i] || ''))) todo.push(db.prepare('UPDATE pub_deck SET n = ?, cmdr = ?, img = ?, fmt = ?, ci = ?, maker = ?, q = ? WHERE id = ?').bind(...row, was.id)); }
-    else { const so = await st.get('ps:' + pid + ':' + e.id, { type: 'json' }); todo.push(db.prepare('INSERT INTO pub_deck (id, pid, deck, n, cmdr, img, fmt, ci, maker, q, likes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(hexId(16), pid, e.id, ...row, ((so && so.likes) || []).length)); }
+    const b = e.b || 0;
+    const maker = me.name || '', q = norm([e.n, e.cmdr, maker].join('\n')), was = old.get(e.id), row = [e.n, e.cmdr, /^https:\/\/cards\.scryfall\.io\/[\w\/.?=-]+$/.test(e.img) ? e.img : '', /^[a-z0-9]{1,20}$/.test(e.fmt) ? e.fmt : 'commander', e.ci, maker, q, b];
+    if(was){ if(was.b !== b || ['n', 'cmdr', 'img', 'fmt', 'ci', 'maker', 'q'].some((k, i)=>(was[k] || '') !== (row[i] || ''))) todo.push(db.prepare('UPDATE pub_deck SET n = ?, cmdr = ?, img = ?, fmt = ?, ci = ?, maker = ?, q = ?, b = ? WHERE id = ?').bind(...row, was.id)); }
+    else { const so = await st.get('ps:' + pid + ':' + e.id, { type: 'json' }); todo.push(db.prepare('INSERT INTO pub_deck (id, pid, deck, n, cmdr, img, fmt, ci, maker, q, b, likes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(hexId(16), pid, e.id, ...row, ((so && so.likes) || []).length)); }
   }
   for(const x of old.values()) if(!keep.has(x.deck)) todo.push(db.prepare('DELETE FROM pub_deck WHERE id = ?').bind(x.id));
   if(todo.length) await db.batch(todo);
@@ -221,6 +233,7 @@ export async function onProfileApi(req, env, json, underLimit){
     await db.prepare('DELETE FROM friend_req WHERE (sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?)').bind(pid, op, op, pid).run();
   };
   const isFriend = (fp, p)=>!!(p && me && (p.friends || []).includes(pid) && (me.friends || []).includes(fp));
+  if(BIND_OPS.includes(a)) return onBinders({ db, pid, acct: who.acct, body, json, getP, isFriend, pushEvent, underLimit });   // 4.113
   const socialOf = async (fp, id)=>(await st.get('ps:' + fp + ':' + id, { type: 'json' })) || { likes: [], cm: [] };
 
   if(a === 'me'){
@@ -358,7 +371,7 @@ export async function onProfileApi(req, env, json, underLimit){
       const o = x.sender === pid ? x.recipient : x.sender, p = await getP(o);
       if(p) (x.sender === pid ? sent : inc).push({ pid: o, name: p.name || '', handle: o + '@deckhand', cpic: p.cpic || '', ...looks(p), t: x.t });
     }
-    return json({ ok: true, pid, now: Date.now(), friends: out, inc, out: sent, fed: who.acct ? await fedList(env, pid) : undefined, me: { name: me.name || '', handle: me.handle || '', address: who.acct ? pid + '@deckhand' : '', ...looks(me), joined: (await joinedOf(db, [pid]))[pid] || 0 } });
+    return json({ ok: true, pid, now: Date.now(), friends: out, inc, out: sent, bs: who.acct ? await bindList(db, pid, getP, isFriend, Date.now()) : [], fed: who.acct ? await fedList(env, pid) : undefined, me: { name: me.name || '', handle: me.handle || '', address: who.acct ? pid + '@deckhand' : '', ...looks(me), joined: (await joinedOf(db, [pid]))[pid] || 0 } });
   }
   if(a === 'deck'){
     const fp = String(body.pid || ''), id = String(body.id || '');
@@ -390,6 +403,7 @@ export async function onProfileApi(req, env, json, underLimit){
     if(p){ p.friends = (p.friends || []).filter(x=>x !== pid); await putP(fp, p); }
     await socTables(db);
     await db.prepare('DELETE FROM friend_req WHERE (sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?)').bind(pid, fp, fp, pid).run();
+    await bindCut(db, pid, fp);   // 4.113
     return json({ ok: true });
   }
   if(a === 'fseen'){   // 4.89: who is here on the other server; also only in the open app
@@ -630,6 +644,7 @@ export async function onProfileApi(req, env, json, underLimit){
   }
   if(a === 'inbox'){
     const since = +body.since || 0; let on; const act = {};
+    await bindSweep(db, Date.now()).catch(()=>{});   // 4.113: what is over is deleted, also when neither of the two comes back
     if(body.fg){   // 4.78: the app is open; the Android app's own check in the background does not count
       await socTables(db);
       if(me && me.prefs && me.prefs.seen === false) await db.prepare('DELETE FROM prof_seen WHERE pid = ?').bind(pid).run();   // 4.79: not kept at all, so nobody can be told

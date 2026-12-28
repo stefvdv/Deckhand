@@ -178,9 +178,20 @@ export async function onFedPost(req, env, path, underLimit){
       const e = await byId(env.DB, d.requestId), x = e && e.st === 'accepted' && e.pid === mine[1] && e.other === d.actor ? await player(env.DB, mine[1]) : null;
       if(!x) return out({ error: 'friendship' }, 403);
       const mayS = (x.p.decks || []).filter(q=>q && (q.v === 'friends' || q.v === 'public') && DECK_ID.test(q.id || ''));
-      if(!one) return out({ decks: mayS.map(deckLine).sort((a, b)=>(b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, MAX_LIST) });
-      const rec = mayS.some(q=>q.id === d.deckId) ? await kvStore(env.DB, 'prof').get('pd:' + mine[1] + ':' + d.deckId, { type: 'json' }) : null;
+      // Preserve the strict decks-v1 response unless the authenticated peer opts in.
+      const prefer = req.headers.get('prefer');
+      if(!one){
+        const decks = mayS.map(q=>{
+          const row = deckLine(q);
+          if(prefer === 'include="shareType"') row.shareType = q.v;
+          return row;
+        });
+        return out({ decks: decks.sort((a, b)=>(b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, MAX_LIST) });
+      }
+      const entry = mayS.find(q=>q.id === d.deckId);
+      const rec = entry ? await kvStore(env.DB, 'prof').get('pd:' + mine[1] + ':' + d.deckId, { type: 'json' }) : null;
       const s = rec && rec.d ? toSnapshot({ ...rec.d, t: rec.t }, '', true) : null;
+      if(s && entry && prefer === 'include="bracket"') s.bracket = deckLine(entry).bracket;
       return s && s.cards.reduce((a, c)=>a + c.quantity, 0) <= MAX_CARDS ? out({ ...s, description: s.description || '' }) : out({ error: 'not_found' }, 404);   // missing, private or someone else's: the same answer
     }
     const keys = ['op', 'requestId', 'actor', 'handle'];
