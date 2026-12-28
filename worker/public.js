@@ -4,10 +4,13 @@
    public. Only the deck goes out: no games (they name other players).
      GET /api/public?q=&fmt=&sort=new|likes&cur=  -> { decks:[{ ..., handle, bracket }], next }
      GET /api/public/<id>                         -> { deck, by, handle, bracket, likes }
+   4.119: with far=1 the public decks of mtgdeckhand.com stand in the same list
+   (id r-<theirs>, far = its name), read from the list that site shows everyone.
    Likes go through /api/profile (plike, psoc): they need to know who you are.
    So do comments (4.118: social, comment ... with pub, the address of the deck). */
 import { kvStore } from './store.js';
 import { socTables } from './profiles.js';
+import { peerPublicList, peerPublicDeck } from './federation.js';
 
 export const PUB_RE = /^[0-9a-f]{32}$/;
 // Allow the other Deckhand client to identify a public creator even when
@@ -45,6 +48,11 @@ export async function onPublicApi(req, env, path, json, underLimit){
   const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(req.headers.get('cf-connecting-ip') || ''));
   if(!(await underLimit(db, 'pu|' + Array.from(new Uint8Array(b)).slice(0, 12).join('.'), 1500))) return json({ ok: false, error: 'limit' }, 429);
   const id = path.split('/')[3] || '';
+  if(/^r-[0-9a-f]{32}$/.test(id)){   // 4.119
+    if(!(await underLimit(db, 'pur|all', 8000))) return json({ ok: false, error: 'limit' }, 429);
+    const f = await peerPublicDeck(id.slice(2));
+    return f.deck ? json(Object.assign({ ok: true, id }, f)) : json({ ok: false, error: f.error }, f.error === 'gone' ? 404 : 503);
+  }
   if(id){
     const r = await publicRow(db, id);
     const rec = r && await kvStore(db, 'prof').get('pd:' + r.pid + ':' + r.deck, { type: 'json' });
@@ -55,14 +63,23 @@ export async function onPublicApi(req, env, path, json, underLimit){
   }
   await socTables(db);
   const p = new URL(req.url).searchParams, q = norm(p.get('q')).trim().slice(0, 80), fmt = String(p.get('fmt') || '');
-  const likes = p.get('sort') === 'likes', cur = String(p.get('cur') || '').match(/^(\d{1,9})\.(\d{1,15})$/);
+  // the place in both lists: "<ours>|<theirs>"; a part that is "-" has no more
+  const likes = p.get('sort') === 'likes', far = p.get('far') === '1', cu = String(p.get('cur') || '').split('|');
+  const cur = cu[0].match(/^(\d{1,9})\.(\d{1,15})$/), noOwn = cu[0] === '-', farCur = cu[1] || '';
   if(fmt && !/^[a-z0-9]{1,20}$/.test(fmt)) return json({ ok: false, error: 'fmt' }, 400);
   const w = [], a = [];
   if(q){ w.push('instr(q, ?) > 0'); a.push(q); }
   if(fmt){ w.push('fmt = ?'); a.push(fmt); }
   if(cur){ if(likes){ w.push('(likes < ? OR (likes = ? AND seq < ?))'); a.push(+cur[1], +cur[1], +cur[2]); } else { w.push('seq < ?'); a.push(+cur[2]); } }
-  const r = await db.prepare(`SELECT seq, id, pid, deck, b, n, cmdr, img, fmt, ci, maker, likes FROM pub_deck ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY ${likes ? 'likes DESC, ' : ''}seq DESC LIMIT ${PAGE + 1}`).bind(...a).all();
+  const farAsk = far && farCur !== '-' ? peerPublicList({ q: String(p.get('q') || '').trim().slice(0, 80), fmt, likes, cur: farCur }) : null;
+  const r = noOwn ? { results: [] } : await db.prepare(`SELECT seq, id, pid, deck, b, n, cmdr, img, fmt, ci, maker, likes FROM pub_deck ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY ${likes ? 'likes DESC, ' : ''}seq DESC LIMIT ${PAGE + 1}`).bind(...a).all();
   const rows = r.results || [], page = rows.slice(0, PAGE), last = page[page.length - 1];
   await fillBrackets(db, page);
-  return json({ ok: true, decks: page.map(({ seq, pid, deck, b, maker, ...d })=>Object.assign(d, { by: maker, handle: publicHandle(pid), bracket: bracket(b) })), next: rows.length > PAGE ? last.likes + '.' + last.seq : '' });
+  let decks = page.map(({ seq, pid, deck, b, maker, ...d })=>Object.assign(d, { by: maker, handle: publicHandle(pid), bracket: bracket(b) })), next = rows.length > PAGE ? last.likes + '.' + last.seq : '';
+  if(!far) return json({ ok: true, decks, next });
+  const f = farAsk ? await farAsk : { decks: [], next: '' };   // never throws: without that site our own list is whole
+  if(likes) decks = decks.concat(f.decks).sort((x, y)=>(y.likes || 0) - (x.likes || 0));
+  else { const m = []; for(let i = 0; i < Math.max(decks.length, f.decks.length); i++){ if(decks[i]) m.push(decks[i]); if(f.decks[i]) m.push(f.decks[i]); } decks = m; }   // that list has no dates: in turn
+  next = next || f.next ? (next || '-') + '|' + (f.next || '-') : '';
+  return json({ ok: true, decks, next, down: f.down || undefined });
 }

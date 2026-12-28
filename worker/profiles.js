@@ -50,6 +50,8 @@
    4.0: things between two people -- a loan, a trade proposal, a change
    proposed for someone's deck (co-builder) and a deck challenge.
      xnew { k: lend|trade|sug|chal, to, data } -> { item }
+     xcut { xid, side: want|give, i, n } -> { item }          (4.119: one card out of a trade)
+     xdone { xids } -> { items }                              (4.119: my side of these trades is done)
      xans { xid, st }           -> { item }   (ok/no by the receiver; back/done by the lender; gone by the maker)
      xlist                      -> { items:[...] }  (mine, newest first)
    comment also takes card: a comment on one card of the deck.
@@ -828,6 +830,19 @@ export async function onProfileApi(req, env, json, underLimit){
   };
   /* ---------- 4.0: loans, trades, proposals, challenges ---------- */
   const names60 = (a)=>(Array.isArray(a) ? a : String(a || '').split(/\n/)).map(x=>str(String(x || '').trim(), 140)).filter(Boolean).slice(0, 60);
+  /* 4.119: a trade names exact copies: printing, foil and amount. The plain
+     lines stay beside them, for an app that does not know better. */
+  const tCards = (a)=>(Array.isArray(a) ? a : []).slice(0, 200).map(c=>{
+    const n = str(String((c && c.n) || '').trim(), 140); if(!n) return null;
+    const o = { n, q: Math.max(1, Math.min(99, Math.round(+c.q) || 1)) };
+    if(/^[a-z0-9]{2,8}$/i.test(c.s || '')) o.s = c.s.toLowerCase();
+    if(/^[\w\u2605\u2020-]{1,12}$/.test(c.cn || '')) o.cn = String(c.cn);
+    if(c.f) o.f = 1;
+    if(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(c.id || '')) o.id = c.id;
+    if(+c.e >= 0 && +c.e < 1e6 && c.e != null) o.e = Math.round(c.e * 100) / 100;
+    return o;
+  }).filter(Boolean);
+  const tLines = (a)=>a.map(c=>c.q + ' ' + c.n);
   const xOut = async (x)=>{
     const other = x.by === pid ? x.to : x.by;
     const p = other === pid ? me : await getP(other);
@@ -859,7 +874,9 @@ export async function onProfileApi(req, env, json, underLimit){
     if(!tp || !canSee(to, tp)) return json({ ok: false, error: 'friend' }, 403);
     const b = body.data || {}, data = { note: str(String(b.note || '').trim(), 300) };
     if(k === 'lend'){ data.cards = names60(b.cards); if(!data.cards.length) return json({ ok: false, error: 'empty' }, 400); }
-    if(k === 'trade'){ data.give = names60(b.give); data.want = names60(b.want); if(!data.give.length && !data.want.length) return json({ ok: false, error: 'empty' }, 400); }
+    if(k === 'trade' && b.v === 2){ data.v = 2; data.gc = tCards(b.give); data.wc = tCards(b.want); data.give = tLines(data.gc); data.want = tLines(data.wc); }
+    else if(k === 'trade'){ data.give = names60(b.give); data.want = names60(b.want); }
+    if(k === 'trade'){ if(!data.give.length && !data.want.length) return json({ ok: false, error: 'empty' }, 400); }
     if(k === 'sug'){
       const id = String(b.deck || ''), e = (tp.decks || []).find(d=>d.id === id);
       if(!e) return json({ ok: false, error: 'gone' }, 404);
@@ -883,13 +900,13 @@ export async function onProfileApi(req, env, json, underLimit){
     const recv = x.to === pid, maker = x.by === pid;
     const okMove = (nst === 'ok' || nst === 'no') ? recv && x.st === 'open'
       : nst === 'back' ? (x.k === 'lend' && maker)
-      : nst === 'gone' ? (maker || (x.k === 'lend' && recv))   // 4.25: a loan can be undone by either side
-      : nst === 'done' ? (x.k === 'sug' ? recv : maker) : false;
+      : nst === 'gone' ? (maker || (x.k === 'lend' && recv) || (x.k === 'trade' && recv && x.st === 'ok'))   // 4.25: a loan can be undone by either side; 4.119: so can an agreed trade
+      : nst === 'done' ? (x.k === 'sug' ? recv : maker && !(x.data && x.data.v === 2)) : false;   // 4.119: xdone, for each side its own
     if(!okMove) return json({ ok: false, error: 'move' }, 403);
     if(nst === 'gone'){
       await st.delete('px:' + xid); await listDel('pxl:' + x.by, xid); await listDel('pxl:' + x.to, xid);
       // 4.25: an undone loan is told to the other side
-      if(x.k === 'lend'){ const other = recv ? x.by : x.to, op = await getP(other); if(op) await pushEvent(other, op, Object.assign({ k: 'xans', xid, kk: 'lend', st: 'gone', x: xSummary(x) }, xParts(x, other === x.by))); }
+      if(x.k === 'lend' || (x.k === 'trade' && x.st === 'ok' && !(x.dn && x.dn[recv ? x.by : x.to]))){ const other = recv ? x.by : x.to, op = await getP(other); if(op) await pushEvent(other, op, Object.assign({ k: 'xans', xid, kk: x.k, st: 'gone', x: xSummary(x) }, xParts(x, other === x.by))); }
       return json({ ok: true, item: null });
     }
     x.st = nst; x.upd = Date.now();
@@ -897,6 +914,42 @@ export async function onProfileApi(req, env, json, underLimit){
     const other = recv ? x.by : x.to, op = await getP(other);
     if(op) await pushEvent(other, op, Object.assign({ k: 'xans', xid, kk: x.k, st: nst, x: xSummary(x) }, xParts(x, other === x.by)));
     return json({ ok: true, item: await xOut(x) });
+  }
+  /* 4.119: a card that does not come along after all, out of a trade that is
+     still open or agreed -- by either side, until one of them is done */
+  if(a === 'xcut'){
+    const xid = String(body.xid || ''), side = body.side === 'give' ? 'gc' : 'wc', i = Math.round(+body.i);
+    const x = /^[A-Z0-9]{12}$/.test(xid) ? await st.get('px:' + xid, { type: 'json' }) : null;
+    if(!x || (x.by !== pid && x.to !== pid)) return json({ ok: false, error: 'gone' }, 404);
+    if(x.k !== 'trade' || !x.data || x.data.v !== 2 || !['open', 'ok'].includes(x.st) || x.dn) return json({ ok: false, error: 'move' }, 403);
+    const l = x.data[side], c = l && l[i];
+    if(!c || c.n !== body.n) return json({ ok: false, error: 'card' }, 409);
+    if(!(await underLimit(db, 'pxc|' + pid, 400))) return json({ ok: false, error: 'limit' }, 429);
+    l.splice(i, 1); x.data.give = tLines(x.data.gc); x.data.want = tLines(x.data.wc); x.upd = Date.now();
+    const left = x.data.gc.length + x.data.wc.length, other = x.by === pid ? x.to : x.by, op = await getP(other);
+    if(left) await st.setJSON('px:' + xid, x);
+    else { await st.delete('px:' + xid); await listDel('pxl:' + x.by, xid); await listDel('pxl:' + x.to, xid); }
+    if(op) await pushEvent(other, op, { k: 'xans', xid, kk: 'trade', st: 'cut', x: c.n });
+    return json({ ok: true, item: left ? await xOut(x) : null });
+  }
+  /* 4.119: when you see each other. Everyone finishes for their own
+     collection; the trade is over once both have. */
+  if(a === 'xdone'){
+    const ids = [...new Set((Array.isArray(body.xids) ? body.xids : []).map(String))].filter(i=>/^[A-Z0-9]{12}$/.test(i)).slice(0, 60);
+    const items = [], fresh1 = new Map();
+    for(const xid of ids){
+      const x = await st.get('px:' + xid, { type: 'json' });
+      if(!x || x.k !== 'trade' || !x.data || (x.by !== pid && x.to !== pid) || !['ok', 'done'].includes(x.st)) continue;
+      const other = x.by === pid ? x.to : x.by;
+      if(!(x.dn && x.dn[pid])){
+        x.dn = Object.assign({}, x.dn, { [pid]: Date.now() }); x.upd = Date.now();
+        if(x.dn[other]) x.st = 'done'; else fresh1.set(other, (fresh1.get(other) || []).concat([x]));
+        await st.setJSON('px:' + xid, x);
+      }
+      items.push(await xOut(x));
+    }
+    for(const [other, l] of fresh1){ const op = await getP(other); if(op) await pushEvent(other, op, { k: 'xans', xid: l[0].xid, kk: 'trade', st: 'done', x: xSummary(l[0]) }); }
+    return json({ ok: true, items });
   }
   if(a === 'xlist'){
     const ids = (await st.get('pxl:' + pid, { type: 'json' })) || [];
