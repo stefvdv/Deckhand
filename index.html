@@ -5729,6 +5729,15 @@ html.tag-typing:not(.desk) body > .overlay{bottom:0 !important;}
 .tr-d{font-size:13.5px;font-weight:700;text-align:center;padding:2px 0;}
 .tr-d b{color:var(--brass);font-family:'JetBrains Mono',monospace;}
 .tr-sec .xn-acts button{padding:10px 8px;font-size:14px;min-height:0;}
+.tr-w{display:flex;flex-direction:column;gap:6px;}
+.tr-strip{display:flex;gap:8px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;padding:2px;}
+.tr-strip::-webkit-scrollbar{display:none;}
+.tr-wc{flex:none;width:74px;margin:0;padding:0;min-height:0;background:none;border:none;color:var(--ink-text);cursor:pointer;display:flex;flex-direction:column;gap:3px;align-items:center;}
+.tr-wc img,.tr-wc i{width:74px;aspect-ratio:488/680;border-radius:5px;display:block;object-fit:cover;box-sizing:border-box;}
+.tr-wc i{border:1.5px solid var(--field-line);font-style:normal;font-size:11px;padding:6px 4px;overflow:hidden;text-align:center;}
+.tr-wc.on img,.tr-wc.on i{outline:2px solid var(--gold);outline-offset:0;}
+.tr-wc span{font-size:12px;font-family:'JetBrains Mono',monospace;color:var(--brass);}
+html.desk .tr-strip{scrollbar-width:thin;padding-bottom:6px;}
 .tr-note{font-size:13px;color:var(--sub-text);font-style:italic;}
 .tr-sec > input{width:100%;box-sizing:border-box;margin:0;background:var(--field);color:var(--ink-text);border:1.5px solid var(--field-line);border-radius:10px;padding:9px 11px;font:inherit;font-size:14px;}
 .pub-by{display:flex;flex-direction:column;min-width:0;}
@@ -12105,10 +12114,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.119';
+const APP_VERSION = '4.120';
 const CHANGELOG_NOTES = {
-  en: ['Trade by request: accept or decline', 'Saved trades: finish when you meet', 'Friend: button from decks to collection', 'Friend’s binder: nothing picked for you', 'Public decks: also mtgdeckhand.com'],
-  nl: ['Ruilen met verzoek: ja of nee', 'Bewaarde ruilen: afronden bij elkaar', 'Vriend: knop van decks naar collectie', 'Map van vriend: niets vooraf gekozen', 'Openbare decks: ook mtgdeckhand.com']
+  en: ['Trade: see who has your Wants', 'Trade request: send a counter-offer', 'Message: what they have from your Wants'],
+  nl: ['Ruil: zie wie jouw Wants heeft', 'Ruilverzoek: stuur een tegenvoorstel', 'Melding: wat de ander van je Wants heeft']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -12117,6 +12126,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-28';
 const CHANGELOG_HISTORY = [
+  { v: '4.119', d: '2026-12-28', en: ['Trade by request: accept or decline', 'Saved trades: finish when you meet', 'Friend: button from decks to collection', 'Friend’s binder: nothing picked for you', 'Public decks: also mtgdeckhand.com'], nl: ['Ruilen met verzoek: ja of nee', 'Bewaarde ruilen: afronden bij elkaar', 'Vriend: knop van decks naar collectie', 'Map van vriend: niets vooraf gekozen', 'Openbare decks: ook mtgdeckhand.com'] },
   { v: '4.118', d: '2026-12-28', en: ['Public decks: everyone can comment', 'Also from mtgdeckhand.com', 'Globe icon: a comment everyone can see'], nl: ['Openbare decks: iedereen kan reageren', 'Ook vanaf mtgdeckhand.com', 'Wereldbol: reactie is voor iedereen'] },
   { v: '4.117', d: '2026-12-28', en: ['See the friends of a mtgdeckhand friend', 'Binders work with mtgdeckhand.com', 'Binders: they need an update there first'], nl: ['Zie vrienden van je mtgdeckhand-vriend', 'Mappen delen ook met mtgdeckhand.com', 'Mappen: daar eerst nog een update nodig'] },
   { v: '4.116', d: '2026-12-28', en: ['Comments work with mtgdeckhand.com', 'Comment on decks and cards over there', 'They need the update there first'], nl: ['Reacties ook met mtgdeckhand.com', 'Reageer daar op decks en kaarten', 'Daar is eerst nog een update nodig'] },
@@ -23811,7 +23821,7 @@ function farBindersNote(x){
 }
 /* signed out: nothing of theirs stays */
 function farForget(){
-  _farDecks.clear(); _farBinders.clear();
+  _farDecks.clear(); _farBinders.clear(); _trM.clear();
   if(state.cfb && String(state.cfb.pid).includes('@')){ state.cfb = null; if(state.colFilter.binder === COL_FB){ state.colFilter.binder = null; state.cshPid = null; } }
 }
 /* the market price of a far friend's cards, worked out here from the printings on this phone */
@@ -25012,7 +25022,7 @@ function trList(){
 function trKeys(pid){ const t = trWith(pid), s = new Set(); if(t.draft) t.draft.want.forEach(c=>s.add(trKey(c))); t.out.concat(t.ok, t.inc).forEach(x=>trCards(x).get.forEach(c=>s.add(trKey(c)))); return s; }
 function trStateText(t){
   const nl = appLang() === 'nl', T = (a, b)=>nl ? a : b, sum = (l)=>l.reduce((a, x)=>{ const c = trCards(x); return a + tpQty(c.get) + tpQty(c.give); }, 0), out = [];
-  if(t.inc.length) out.push(T('wacht op jou', 'waits for you'));
+  if(t.inc.length){ const n = trWantN(t.pid); out.push(T('wacht op jou', 'waits for you') + (n ? ' \u00b7 ' + n + ' ' + T('van je Wants', 'of your Wants') : '')); }
   if(t.ok.length) out.push(T('afgesproken', 'agreed') + ' \u00b7 ' + sum(t.ok) + ' ' + (sum(t.ok) === 1 ? T('kaart', 'card') : T('kaarten', 'cards')));
   if(t.out.length) out.push(T('verstuurd', 'sent'));
   if(!out.length) out.push(T('nog niet verstuurd', 'not sent yet'));
@@ -25042,54 +25052,98 @@ async function trPrices(cards){
   setTimeout(()=>need.forEach(c=>_trPr.delete(trKey(c))), 600000);
   return true;
 }
+/* 4.120: Wants on both sides. What a friend shares and is on my Wants, and
+   what I own and is on theirs (when they share their Wants). Worked out on
+   this phone, from binders I may see anyway; kept in memory for two minutes. */
+const _trM = new Map();
+function trMatch(pid){ const m = _trM.get(pid); return m && m.get ? m : null; }
+async function trMatchLoad(pid){
+  const m0 = _trM.get(pid); if(m0 && m0.p) return m0.p;
+  if(m0 && Date.now() - m0.t < 120000) return false;
+  const far = String(pid).includes('@');
+  const run = (async ()=>{
+    if(far) await farBindersLoad(pid);
+    const fr = colPerson(pid); if(!fr) return false;
+    const bs = (fr.binders || []).filter(b=>b.id !== '__wants__').slice(0, 20), wb = (fr.binders || []).find(b=>b.id === '__wants__');
+    const mine = new Set(computeWants().map(w=>w.name)), by = new Map(); let fail = false;
+    for(let i = 0; mine.size && i < bs.length; i += 4) await Promise.all(bs.slice(i, i + 4).map(async b=>{
+      const j = await profCall({ action: far ? 'fbinder' : 'binder', pid, id: b.id }, false); if(!j || !j.ok){ fail = fail || !j || j.error !== 'gone'; return; }
+      const l = (j.cards || []).filter(c=>mine.has(c.n)); if(far && l.length) await farCardPrices(l);
+      l.forEach(c=>{ const h = by.get(c.n); if(!h || (c.eur ?? 1e9) < (h.eur ?? 1e9)) by.set(c.n, { n: c.n, q: 1, s: c.s, cn: c.cn, f: c.f ? 1 : 0, id: trId(c), img: c.img || '', eur: c.eur, max: Math.max(1, c.q || 1), b: b.id, bn: b.n || '' }); });
+    }));
+    const j = wb ? await wantsCall({ action: 'get', id: wb.wid }) : null, theirs = new Set(((j && j.ok && j.list && j.list.cards) || []).map(c=>c.n)), give = new Map();
+    (state.collection.items || []).forEach(x=>{ if(!theirs.has(x.name)) return; const h = give.get(x.name), c = Object.assign(trOwn(x), { q: 1, max: x.qty || 1 }); if(!h || (h.f && !c.f)) give.set(x.name, c); });
+    const val = (a, b)=>(b.eur || 0) - (a.eur || 0);
+    _trM.set(pid, { t: fail ? Date.now() - 100000 : Date.now(), n: bs.length, fail, mine, theirs, get: [...by.values()].sort(val), give: [...give.values()].sort(val) });
+    return true;
+  })().catch(()=>false);
+  _trM.set(pid, Object.assign({ t: 0 }, m0, { p: run }));
+  const ok = await run; const m = _trM.get(pid); if(m && m.p === run) _trM.set(pid, Object.assign({}, m, { p: null, t: Date.now() - 100000 }));
+  return ok;
+}
+function trWantN(pid, xid){   // how much of my Wants someone has who asks me something
+  const m = trMatch(pid), x = xid ? profX().find(i=>i.xid === xid && i.st === 'open' && !i.mine) : trWith(pid).inc[0]; if(!m || !x) return 0;
+  const has = new Set(trCards(x).get.map(c=>c.n)); return m.get.filter(c=>!has.has(c.n)).length;
+}
 let _trPaint = null;   // the open sheet, to draw it again when something came in
 function openTradePlan(pid){
   const nl = appLang() === 'nl', T = (a, b)=>nl ? a : b;
   if(!pid) return;
-  let add = '', addQ = '', names = [], busy = false;
+  let add = '', addQ = '', names = [], busy = false; const back = new Map();   // back: per request, what I ask in return (4.120)
   const paint = ()=>{
     const st = trWith(pid), p = st.draft || { want: [], give: [], note: '' }, per = colPerson(pid), far = String(pid).includes('@'), fr = !far && profFriends().find(f=>f.pid === pid);
     const nm = escapeHtml(st.name || T('je vriend', 'your friend')), wb = fr && (fr.binders || []).find(b=>b.id === '__wants__');
+    const M = trMatch(pid), has = (l)=>new Set(l.map(c=>c.n));
     const row = (c, o)=>{ const q = c.q || 1, e = trEur(c), im = trImg(c), max = c.max || 99;
-      return `<div class="tp-r">${im ? `<img loading="lazy" src="${escapeHtml(im)}" alt="">` : '<i class="wo-noimg"></i>'}<span class="wo-t"><b>${q > 1 && !o.k ? q + '\u00d7 ' : ''}${escapeHtml(c.n)}</b><span>${e != null ? '\u20ac' + (e * q).toFixed(2) : '\u2014'}<em>${[c.f ? 'Foil' : '', c.s ? String(c.s).toUpperCase() : ''].filter(Boolean).join(' \u00b7 ')}</em></span></span>${
+      return `<div class="tp-r">${im ? `<img loading="lazy" src="${escapeHtml(im)}" alt="">` : '<i class="wo-noimg"></i>'}<span class="wo-t"><b>${q > 1 && !o.k ? q + '\u00d7 ' : ''}${escapeHtml(c.n)}</b><span>${e != null ? '\u20ac' + (e * q).toFixed(2) : '\u2014'}<em>${[c.f ? 'Foil' : '', c.s ? String(c.s).toUpperCase() : '', o.side && M && (o.side === 'get' ? M.mine : M.theirs).has(c.n) ? (o.side === 'get' ? T('op je Wants', 'on your Wants') : T('op hun Wants', 'on their Wants')) : ''].filter(Boolean).join(' \u00b7 ')}</em></span></span>${
         o.k ? `<span class="tp-q"><button type="button" data-tpq="${o.k}:${o.i}:-1"${q <= 1 ? ' disabled' : ''} aria-label="${T('Minder', 'Fewer')}">\u2212</button><b>${q}</b><button type="button" data-tpq="${o.k}:${o.i}:1"${q >= max ? ' disabled' : ''} aria-label="${T('Meer', 'More')}">+</button></span><button type="button" class="tp-x" data-tpdel="${o.k}:${o.i}" aria-label="${T('Weghalen', 'Remove')}">\u00d7</button>`
         : o.cut ? `<button type="button" class="tp-x" data-trcut="${o.cut}" aria-label="${T('Weghalen', 'Remove')}">\u00d7</button>` : ''}</div>`; };
     const head = (t, l, more)=>`<div class="wo-h">${t}${more || ''}${l.length ? `<b>\u20ac${trSum(l).toFixed(2)}</b>` : ''}</div>`;
     const diff = (get, give)=>{ const d = trSum(get) - trSum(give), v = `<b>\u20ac${Math.abs(d).toFixed(2)}</b>`; return `<div class="tr-d">${Math.abs(d) < 0.005 ? T('Even duur', 'Even trade') : d > 0 ? T(`Jij legt ${v} bij`, `You add ${v}`) : T(`${nm} legt ${v} bij`, `${nm} adds ${v}`)}</div>`; };
     // which list of the request a card sits in, for taking it out
     const cutOf = (x, side, i)=>x.data && x.data.v === 2 && !x.dn ? `${x.xid}:${(side === 'get') === !!x.mine ? 'want' : 'give'}:${i}` : '';
-    const lists = (xs)=>{ const g = { get: [], give: [] }; xs.forEach(x=>{ const c = trCards(x); ['get', 'give'].forEach(k=>c[k].forEach((y, i)=>g[k].push({ y, cut: cutOf(x, k, i) }))); });
-      const part = (k, t)=>g[k].length ? head(t, g[k].map(z=>z.y)) + `<div class="tp-list">${g[k].map(z=>row(z.y, { cut: z.cut })).join('')}</div>` : '';
-      return part('get', T('Jij krijgt', 'You get')) + part('give', T('Jij geeft', 'You give')) + diff(g.get.map(z=>z.y), g.give.map(z=>z.y)); };
+    const lists = (xs, plus)=>{ const g = { get: [], give: [] }; xs.forEach(x=>{ const c = trCards(x); ['get', 'give'].forEach(k=>c[k].forEach((y, i)=>g[k].push({ y, cut: cutOf(x, k, i) }))); });
+      const part = (k, t)=>g[k].length ? head(t, g[k].map(z=>z.y)) + `<div class="tp-list">${g[k].map(z=>row(z.y, { cut: z.cut, side: k })).join('')}</div>` : '';
+      return part('get', T('Jij krijgt', 'You get')) + part('give', T('Jij geeft', 'You give')) + (plus || '') + diff(g.get.map(z=>z.y).concat(xs.length === 1 ? [...(back.get(xs[0].xid) || new Map()).values()] : []), g.give.map(z=>z.y)); };
     const note = (x)=>x.data && x.data.note ? `<div class="tr-note">\u201c${cmtTextHtml(x.data.note)}\u201d</div>` : '';
-    const inc = st.inc.map(x=>`<section class="tr-sec now" data-xrow="${escapeHtml(x.xid)}"><div class="tr-h">${T(`${nm} wil ruilen`, `${nm} wants to trade`)}<small>${profAgo(x.upd || x.t)}</small></div>${note(x)}${lists([x])}<div class="xn-acts"><button type="button" class="ghost-btn" data-trans="${x.xid}:no">${T('Weiger', 'Decline')}</button><button type="button" class="primary-btn" data-trans="${x.xid}:ok">${T('Accepteer', 'Accept')}</button></div></section>`).join('');
+    // a row of cards from a Wants list; a tap takes one along
+    const strip = (t, l, at, on)=>l.length ? `<div class="tr-w"><div class="wo-h">${t}<i class="tr-sp"></i><b>${l.length}</b></div><div class="tr-strip">${l.slice(0, 30).map((c, i)=>{ const im = trImg(c), e = trEur(c), y = on && on(c); return `<button type="button" class="tr-wc${y ? ' on' : ''}" ${at}="${i}" title="${escapeHtml(c.n)}" aria-label="${escapeHtml(c.n)}" aria-pressed="${!!y}">${im ? `<img loading="lazy" src="${escapeHtml(im)}" alt="">` : `<i>${escapeHtml(c.n)}</i>`}<span>${y ? '\u2713 ' : ''}${e != null ? '\u20ac' + e.toFixed(2) : '\u2014'}</span></button>`; }).join('')}</div></div>` : '';
+    const wantOf = (x)=>{ const h = has(trCards(x).get); return M ? M.get.filter(c=>!h.has(c.n)) : []; };
+    const backHtml = (x)=>{ const l = wantOf(x), b = back.get(x.xid) || new Map(); return l.length ? strip(T(`${nm} heeft van je Wants`, `${nm} has from your Wants`), l, `data-trback="${x.xid}" data-i`, c=>b.has(c.n)) : M && M.n && !M.fail ? `<p class="hint" style="margin:0;">${T(`Niets van je Wants in de mappen van ${nm}.`, `Nothing from your Wants in ${nm}’s binders.`)}</p>` : ''; };
+    const incBtns = (x)=>(back.get(x.xid) || new Map()).size ? `<button type="button" class="primary-btn" data-trcounter="${x.xid}">${T('Stuur tegenvoorstel', 'Send counter-offer')}</button>` : `<button type="button" class="primary-btn" data-trans="${x.xid}:ok">${T('Accepteer', 'Accept')}</button>`;
+    const inc = st.inc.map(x=>`<section class="tr-sec now" data-xrow="${escapeHtml(x.xid)}"><div class="tr-h">${x.data && x.data.re ? T(`${nm} doet een tegenvoorstel`, `${nm} makes a counter-offer`) : T(`${nm} wil ruilen`, `${nm} wants to trade`)}<small>${profAgo(x.upd || x.t)}</small></div>${note(x)}${lists([x], backHtml(x))}<div class="xn-acts"><button type="button" class="ghost-btn" data-trans="${x.xid}:no">${T('Weiger', 'Decline')}</button>${incBtns(x)}</div></section>`).join('');
     const out = st.out.map(x=>`<section class="tr-sec" data-xrow="${escapeHtml(x.xid)}"><div class="tr-h">${T('Wacht op antwoord', 'Waiting for an answer')}<small>${profAgo(x.upd || x.t)}</small></div>${note(x)}${lists([x])}<div class="xn-acts"><button type="button" class="ghost-btn" data-trans="${x.xid}:gone">${T('Trek in', 'Withdraw')}</button></div></section>`).join('');
     const okS = st.ok.length ? `<section class="tr-sec now" id="trOk" data-xrow="${escapeHtml(st.ok[0].xid)}"><div class="tr-h">${T('Afgesproken', 'Agreed')}${st.they ? `<small>${T(`${nm} heeft afgerond`, `${nm} has finished`)}</small>` : ''}<button type="button" class="tp-wipe" id="trOff">${T('Zeg af', 'Call off')}</button></div>${lists(st.ok)}</section>` : '';
     // the draft: what I would like to ask
     const n = p.want.length + p.give.length;
+    const live = st.inc.concat(st.out, st.ok).map(trCards), hw = has(p.want.concat(...live.map(c=>c.get))), hg = has(p.give.concat(...live.map(c=>c.give)));
+    const sugW = M ? M.get.filter(c=>!hw.has(c.n)) : [], sugG = M ? M.give.filter(c=>!hg.has(c.n)) : [];
     const own = add === 'g' ? (()=>{ const have = new Set(p.give.map(trKey)), seen = new Set(); return (state.collection.items || []).filter(x=>x.name && (!addQ || x.name.toLowerCase().includes(addQ))).map(x=>Object.assign(trOwn(x), { max: x.qty || 1 })).filter(c=>{ const k = trKey(c); if(have.has(k) || seen.has(k)) return false; seen.add(k); return true; }).sort((a, b)=>a.n.localeCompare(b.n)).slice(0, 8); })() : [];
     const hits = add === 'g' ? own : names.map(x=>({ n: x }));
     const addBox = add ? `<div class="tp-addbox"><div class="searchbar wo-q"><input id="tpAddQ" placeholder="${T('Zoek een kaart…', 'Find a card…')}" value="${escapeHtml(addQ)}" autocomplete="off"></div><div class="tp-list">${hits.map((x, i)=>`<button type="button" class="wo-c" data-tpadd="${i}">${add === 'g' ? (trImg(x) ? `<img loading="lazy" src="${escapeHtml(trImg(x))}" alt="">` : '<i class="wo-noimg"></i>') : ''}<span class="wo-t"><b>${escapeHtml(x.n)}</b>${add === 'g' ? `<span>${x.eur != null ? '\u20ac' + Number(x.eur).toFixed(2) : ''}<em>${x.max}\u00d7${x.f ? ' \u00b7 Foil' : ''}${x.s ? ' \u00b7 ' + String(x.s).toUpperCase() : ''}</em></span>` : ''}</span></button>`).join('') || (addQ ? `<p class="hint" style="margin:0;">${T('Niets gevonden.', 'Nothing found.')}</p>` : '')}</div></div>` : '';
     const chip = (id, t)=>`<button type="button" class="tp-add" id="${id}">${t}</button>`;
-    const side = (k, t, l, chips)=>`<div class="wo-h">${t}<i class="tr-sp"></i>${chips}${l.length ? `<b style="margin-left:4px;">\u20ac${trSum(l).toFixed(2)}</b>` : ''}</div>${add === k ? addBox : ''}${l.length ? `<div class="tp-list">${l.map((c, i)=>row(c, { k, i })).join('')}</div>` : ''}`;
+    const side = (k, t, l, chips)=>`<div class="wo-h">${t}<i class="tr-sp"></i>${chips}${l.length ? `<b style="margin-left:4px;">\u20ac${trSum(l).toFixed(2)}</b>` : ''}</div>${add === k ? addBox : ''}${l.length ? `<div class="tp-list">${l.map((c, i)=>row(c, { k, i, side: k === 'w' ? 'get' : 'give' })).join('')}</div>` : ''}${add ? '' : k === 'w' ? (st.inc.length ? '' : strip(T('Van je Wants', 'From your Wants'), sugW, 'data-trsug="w" data-i')) : strip(T(`Van de Wants van ${nm}`, `From ${nm}’s Wants`), sugG, 'data-trsug="g" data-i')}`;
     const draft = `<section class="tr-sec${n ? ' now' : ''}" id="trDraft"><div class="tr-h">${n ? T('Nog niet verstuurd', 'Not sent yet') : T('Nieuw verzoek', 'New request')}${n ? `<button type="button" class="tp-wipe" id="tpWipe">${T('Wis', 'Clear')}</button>` : ''}</div>
       ${side('w', T('Ik wil', 'I want'), p.want, (per ? chip('tpGet', T('Hun mappen', 'Their binders')) : '') + chip('tpAddW', add === 'w' ? T('Klaar', 'Done') : T('+ Kaart', '+ Card')))}
       ${side('g', T('Ik geef', 'I give'), p.give, (wb ? chip('tpGive', T('Hun Wants', 'Their Wants')) : '') + chip('tpAddG', add === 'g' ? T('Klaar', 'Done') : T('+ Kaart', '+ Card')))}
       ${n ? diff(p.want, p.give) + (far ? '' : `<input id="trNote" maxlength="300" placeholder="${T('Bericht (mag leeg)', 'Message (optional)')}" value="${escapeHtml(p.note || '')}">`) + (far ? `<p class="hint" style="margin:0;">${T(`Verzoeken naar ${escapeHtml((per && per.far) || 'mtgdeckhand.com')} kunnen nog niet. Deze ruil blijft bewaard tot jullie elkaar zien.`, `Requests to ${escapeHtml((per && per.far) || 'mtgdeckhand.com')} are not possible yet. This trade is kept until you see each other.`)}</p>` : '')
         + `<div class="xn-acts"><button type="button" class="ghost-btn" id="tpTab">${T('Naar ruiltafel', 'To trade table')}</button>${far ? `<button type="button" class="primary-btn" id="trFin">${T('Rond ruil af', 'Finish trade')}</button>` : fr ? `<button type="button" class="primary-btn" id="tpSend"${busy ? ' disabled' : ''}>${T('Verstuur verzoek', 'Send request')}</button>` : ''}</div>` : ''}</section>`;
+    const strips = Array.from(document.querySelectorAll('#tradePlanSheet .tr-strip')).map(b=>b.scrollLeft);
     const was = document.querySelector('#tradePlanSheet .bc-sheet'), y = was ? was.scrollHeight - was.scrollTop : 0, nt = document.activeElement && document.activeElement.id === 'trNote';
     // column-reverse: what comes first sits lowest
     const el = xSheet('tradePlanSheet', `<div class="xn-acts"><button type="button" class="ghost-btn" data-xclose>${T('Sluiten', 'Close')}</button>${st.ok.length ? `<button type="button" class="primary-btn" id="trFinOk">${T('Rond ruil af', 'Finish trade')}</button>` : ''}</div>
       ${n ? draft : ''}${okS}${inc}${out}${n ? '' : draft}
-      <div class="bc-head"><div><b>${T('Ruil met', 'Trade with')} ${nm} ${infoBtnHtml(T('Verstuur wat je wilt en wat je geeft. Alles wat jullie allebei goedvinden, komt samen onder Afgesproken. Zien jullie elkaar, dan rondt ieder de ruil in de eigen app af. Pas dan verhuizen de kaarten in je collectie.', 'Send what you want and what you give. All that you both agree on comes together under Agreed. When you see each other, each of you finishes the trade in your own app. Only then the cards move in your collection.'))}</b></div></div>`, 9300);
+      <div class="bc-head"><div><b>${T('Ruil met', 'Trade with')} ${nm} ${infoBtnHtml(T('Verstuur wat je wilt en wat je geeft. Bij een verzoek zie je wat de ander van je Wants heeft: tik erop voor een tegenvoorstel. Alles wat jullie allebei goedvinden, komt samen onder Afgesproken. Zien jullie elkaar, dan rondt ieder de ruil in de eigen app af. Pas dan verhuizen de kaarten in je collectie.', 'Send what you want and what you give. With a request you see what the other has from your Wants: tap it for a counter-offer. All that you both agree on comes together under Agreed. When you see each other, each of you finishes the trade in your own app. Only then the cards move in your collection.'))}</b></div></div>`, 9300);
     if(was){ const sh = el.querySelector('.bc-sheet'); requestAnimationFrame(()=>{ sh.scrollTop = sh.scrollHeight - y; }); }
     if(nt) document.getElementById('trNote')?.focus();
-    wire(el, st, p, per, wb, hits, far);
+    document.querySelectorAll('#tradePlanSheet .tr-strip').forEach((b, i)=>{ if(strips[i]) b.scrollLeft = strips[i]; });
+    wire(el, st, p, per, wb, hits, far, { sugW, sugG, wantOf });
     const all = [p.want, p.give].concat(...st.inc.concat(st.out, st.ok).map(x=>{ const c = trCards(x); return [c.get, c.give]; })).flat();
     trPrices(all).then(ch=>{ if(ch && el.isConnected && !/^(tpAddQ|trNote)$/.test((document.activeElement || {}).id || '')) paint(); });
   };
+  const sendable = (l)=>l.map(c=>({ n: c.n, q: c.q || 1, s: c.s || '', cn: c.cn || '', f: c.f ? 1 : 0, id: trId(c), e: trEur(c) }));
   const plan = ()=>tradePlanGet(pid) || { pid, name: trWith(pid).name, want: [], give: [] };
-  const wire = (el, st, p, per, wb, hits, far)=>{
+  const wire = (el, st, p, per, wb, hits, far, W)=>{
     const on = (q, f)=>el.querySelectorAll(q).forEach(b=>b.addEventListener('click', ()=>f(b)));
     const lst = (pl, k)=>k === 'w' ? pl.want : pl.give;
     on('[data-tpdel]', b=>{ const [k, i] = b.dataset.tpdel.split(':'), pl = plan(); lst(pl, k).splice(+i, 1); tradePlanSet(pid, pl); paint(); });
@@ -25114,12 +25168,23 @@ function openTradePlan(pid){
       if(busy) return; const pl = plan(), nEl = el.querySelector('#trNote'); if(nEl) pl.note = nEl.value.trim();
       if(!proMyName()) await profEnsureName();
       busy = true; paint();
-      const out = (l)=>l.map(c=>({ n: c.n, q: c.q || 1, s: c.s || '', cn: c.cn || '', f: c.f ? 1 : 0, id: trId(c), e: trEur(c) }));
+      const out = sendable;
       const r = await profCall({ action: 'xnew', k: 'trade', to: pid, data: { v: 2, want: out(pl.want), give: out(pl.give), note: pl.note || '' } }, false);
       busy = false;
       if(!r || !r.ok){ const e = r && r.error; tradePlanSet(pid, pl); if(el.isConnected) paint(); toast(e === 'limit' ? T('Even rustig aan — probeer het later.', 'Slow down — try again later.') : e === 'friend' ? T('Jullie zijn geen vrienden meer.', 'You are no longer friends.') : T('Versturen lukte niet — ben je online?', 'Sending failed — are you online?')); return; }
       tradePlanSet(pid, null); await profXRefresh(); if(document.getElementById('tradePlanSheet')) paint();
       toast(T(`Verstuurd — ${st.name || 'je vriend'} krijgt een melding.`, `Sent — ${st.name || 'your friend'} will be told.`));
+    });
+    on('[data-trsug]', b=>{ const k = b.dataset.trsug, c = (k === 'w' ? W.sugW : W.sugG)[+b.dataset.i]; if(!c) return; const pl = plan(); lst(pl, k).push(Object.assign({}, c, { eur: trEur(c) })); tradePlanSet(pid, pl); paint(); });
+    on('[data-trback]', b=>{ const id = b.dataset.trback, x = st.inc.find(z=>z.xid === id), c = x && W.wantOf(x)[+b.dataset.i]; if(!c) return; const m = back.get(id) || new Map(); if(m.has(c.n)) m.delete(c.n); else m.set(c.n, c); back.set(id, m); paint(); });
+    on('[data-trcounter]', async b=>{   // the same cards, with what I ask in return; it takes the place of the request
+      const id = b.dataset.trcounter, x = st.inc.find(z=>z.xid === id), m = back.get(id); if(!x || !m || !m.size) return;
+      b.disabled = true; if(!proMyName()) await profEnsureName();
+      const c = trCards(x); await trPrices(c.get.concat(c.give));
+      const r = await profCall({ action: 'xnew', k: 'trade', to: pid, re: id, data: { v: 2, want: sendable(c.get.concat([...m.values()])), give: sendable(c.give), note: '' } }, false);
+      if(r && r.ok){ back.delete(id); toast(T(`Tegenvoorstel verstuurd naar ${st.name || 'je vriend'}.`, `Counter-offer sent to ${st.name || 'your friend'}.`)); }
+      else toast(r && r.error === 'gone' ? T('Dit verzoek is net veranderd.', 'This request has just changed.') : r && r.error === 'limit' ? T('Even rustig aan — probeer het later.', 'Slow down — try again later.') : friendErr(null));
+      await profXRefresh(); if(document.getElementById('tradePlanSheet')) paint();
     });
     on('[data-trans]', async b=>{ const [xid, act] = b.dataset.trans.split(':'); b.disabled = true; await xAct(xid, act); if(document.getElementById('tradePlanSheet')) paint(); });
     on('[data-trcut]', b=>{ const [xid, sd, i] = b.dataset.trcut.split(':'), x = profX().find(z=>z.xid === xid), c = x && ((x.data || {})[sd === 'want' ? 'wc' : 'gc'] || [])[+i]; if(!c) return;
@@ -25137,6 +25202,7 @@ function openTradePlan(pid){
   _trPaint = ()=>{ if(!document.getElementById('tradePlanSheet')){ _trPaint = null; return; } if(!/^(tpAddQ|trNote)$/.test((document.activeElement || {}).id || '')) paint(); };
   paint();
   if(profKey(false)) profXRefresh();
+  trMatchLoad(pid).then(ch=>{ if(ch && _trPaint) _trPaint(); });   // 4.120
 }
 /* You see each other. For a friend here the server notes that my side is
    done and tells the friend; the cards move in my own collection. For a
@@ -25698,7 +25764,12 @@ function profEventText(e){
     case 'clk': return nl ? `${w} vindt je reactie leuk: \u201c${e.x || ''}\u201d` : `${w} likes your comment: \u201c${e.x || ''}\u201d`;
     case 'gjoin': return nl ? `${w} doet mee in ${e.gn || 'je speelgroep'}` : `${w} joined ${e.gn || 'your playgroup'}`;
     case 'lend': return nl ? `${w} leent je: ${e.x || ''}` : `${w} lends you: ${e.x || ''}`;
-    case 'trade': return (e.g || e.w) ? (nl ? `${w} wil ruilen \u00b7 je krijgt: ${e.g || '\u2013'} \u00b7 je geeft: ${e.w || '\u2013'}` : `${w} wants to trade \u00b7 you get: ${e.g || '\u2013'} \u00b7 you give: ${e.w || '\u2013'}`) : (nl ? `${w} stelt een ruil voor: ${e.x || ''}` : `${w} proposes a trade: ${e.x || ''}`);
+    case 'trade': { const wn = trWantN(e.from, e.xid), L = [];   // 4.120: what of my Wants stands against it comes first
+      if(wn) L.push(nl ? `heeft ${wn} ${wn === 1 ? 'kaart' : 'kaarten'} van je Wants` : `has ${wn} ${wn === 1 ? 'card' : 'cards'} from your Wants`);
+      if(e.g) L.push((nl ? 'je krijgt: ' : 'you get: ') + e.g);
+      if(e.w) L.push((nl ? 'je geeft: ' : 'you give: ') + e.w);
+      if(!e.g && !e.w && e.x) L.push(e.x);
+      return [w + ' ' + (e.re ? (nl ? 'doet een tegenvoorstel' : 'makes a counter-offer') : (nl ? 'wil ruilen' : 'wants to trade'))].concat(L).join(' \u00b7 '); }
     case 'sgn': return e.ed ? (nl ? `${w} paste een voorstel aan bij ${dn}: ${e.x || ''}` : `${w} changed a suggestion on ${dn}: ${e.x || ''}`) : (nl ? `${w} stelt voor bij ${dn}: ${e.x || ''}` : `${w} suggests for ${dn}: ${e.x || ''}`);
     case 'sug': return nl ? `${w} stelt een wijziging voor: ${e.x || ''}` : `${w} suggests a change: ${e.x || ''}`;
     case 'chal': return nl ? `${w} daagt je uit: ${e.x || ''}` : `${w} challenges you: ${e.x || ''}`;
@@ -25938,6 +26009,7 @@ async function profPollInbox(){
     if(fresh.some(e=>e.k === 'game')) _profGamesMem.clear();
     if(fresh.some(e=>['lend', 'trade', 'sug', 'chal', 'xans'].includes(e.k))) profXRefresh();   // 4.0
     const nl = appLang() === 'nl';
+    { const tr = fresh.filter(e=>e.k === 'trade'); if(tr.length) await Promise.race([Promise.all([profXRefresh()].concat([...new Set(tr.map(e=>e.from))].map(trMatchLoad))), new Promise(res=>setTimeout(res, 5000))]); }   // 4.120: what of my Wants stands against it
     if(since){   // the very first look only fills the list
       toast(fresh.length === 1 ? profEventLine(fresh[0]) : (nl ? `${fresh.length} nieuwe berichten` : `${fresh.length} new messages`));
     }
@@ -26755,6 +26827,8 @@ function openProfNews(){
   el.querySelector('#pnPrefs')?.addEventListener('click', ()=>capDropGo('profNews', ()=>openProfPrefs()));
   el.querySelectorAll('[data-pev]').forEach(b=>b.addEventListener('click', ()=>{ const e = evs[+b.dataset.pev]; capDropGo('profNews', ()=>profEventOpen(e)); }));
   profMarkSeen(); capSocPaint();
+  const open = new Set(profX().filter(x=>x.k === 'trade' && x.st === 'open' && !x.mine).map(x=>x.xid));   // 4.120
+  [...new Set(evs.filter(e=>e.k === 'trade' && open.has(e.xid)).map(e=>e.from))].slice(0, 6).forEach(pid=>trMatchLoad(pid).then(ch=>{ if(ch && el.isConnected) el.querySelectorAll('[data-pev]').forEach(b=>{ const e = evs[+b.dataset.pev]; if(e && e.k === 'trade' && e.from === pid) b.querySelector('.pev-t').innerHTML = `<b class="pev-c">${escapeHtml(profEventCat(e))}</b> ${escapeHtml(profEventText(e))}`; }); }));
 }
 /* Which notes from friends to get -- here, in the app and on the phone */
 async function openProfPrefs(){
@@ -26767,7 +26841,7 @@ async function openProfPrefs(){
   const row = (k, l)=>`<label class="settings-row" style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 2px;"><span>${l}</span><span class="toggle-switch"><input type="checkbox" data-pk="${k}"${p[k] !== false ? ' checked' : ''}><span class="track"></span><span class="knob"></span></span></label>`;
   el.innerHTML = `<div class="deckpick" style="border-radius:16px;margin:auto;max-width:360px;">
     <h4>${T('Meldingen van vrienden', 'Notes from friends')}</h4>
-    ${row('new', T('Nieuw deck of potje met een vriend', 'A friend\u2019s new deck or game'))}${row('upd', T('Een vriend past een deck aan', 'A friend changes a deck'))}${row('like', T('Likes op je decks', 'Likes on your decks'))}${row('cmt', T('Reacties', 'Comments'))}${row('trd', T('Ruilvoorstellen en kaarten voor je Wants', 'Trade offers and cards for your Wants'))}
+    ${row('new', T('Nieuw deck of potje met een vriend', 'A friend\u2019s new deck or game'))}${row('upd', T('Een vriend past een deck aan', 'A friend changes a deck'))}${row('like', T('Likes op je decks', 'Likes on your decks'))}${row('cmt', T('Reacties', 'Comments'))}${row('trd', T('Ruilverzoeken en kaarten voor je Wants', 'Trade requests and cards for your Wants'))}
     ${row('seen', T('Vrienden zien wanneer ik er ben en ongeveer wat ik doe', 'Friends see when I am here and roughly what I do'))}
     <button class="primary-btn" id="ppOk" style="margin:0;">${T('Klaar', 'Done')}</button>
   </div>`;

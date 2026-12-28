@@ -50,6 +50,7 @@
    4.0: things between two people -- a loan, a trade proposal, a change
    proposed for someone's deck (co-builder) and a deck challenge.
      xnew { k: lend|trade|sug|chal, to, data } -> { item }
+     xnew { ..., re: xid }     (4.120: a counter-offer: takes the place of the request it answers)
      xcut { xid, side: want|give, i, n } -> { item }          (4.119: one card out of a trade)
      xdone { xids } -> { items }                              (4.119: my side of these trades is done)
      xans { xid, st }           -> { item }   (ok/no by the receiver; back/done by the lender; gone by the maker)
@@ -877,6 +878,12 @@ export async function onProfileApi(req, env, json, underLimit){
     if(k === 'trade' && b.v === 2){ data.v = 2; data.gc = tCards(b.give); data.wc = tCards(b.want); data.give = tLines(data.gc); data.want = tLines(data.wc); }
     else if(k === 'trade'){ data.give = names60(b.give); data.want = names60(b.want); }
     if(k === 'trade'){ if(!data.give.length && !data.want.length) return json({ ok: false, error: 'empty' }, 400); }
+    const re = k === 'trade' && body.re ? String(body.re) : '';   // 4.120
+    if(re){
+      const o = /^[A-Z0-9]{12}$/.test(re) ? await st.get('px:' + re, { type: 'json' }) : null;
+      if(!o || o.k !== 'trade' || o.st !== 'open' || o.by !== to || o.to !== pid) return json({ ok: false, error: 'gone' }, 409);
+      data.re = 1;
+    }
     if(k === 'sug'){
       const id = String(b.deck || ''), e = (tp.decks || []).find(d=>d.id === id);
       if(!e) return json({ ok: false, error: 'gone' }, 404);
@@ -889,7 +896,8 @@ export async function onProfileApi(req, env, json, underLimit){
     const x = { xid, k, by: pid, to, t: Date.now(), upd: Date.now(), st: 'open', data };
     await st.setJSON('px:' + xid, x);
     await listAdd('pxl:' + pid, xid, MAX_X); await listAdd('pxl:' + to, xid, MAX_X);
-    await pushEvent(to, tp, Object.assign({ k, xid, x: xSummary(x) }, xParts(x, false)));
+    if(re){ await st.delete('px:' + re); await listDel('pxl:' + pid, re); await listDel('pxl:' + to, re); }
+    await pushEvent(to, tp, Object.assign({ k, xid, x: xSummary(x) }, xParts(x, false), re ? { re: 1 } : {}));
     return json({ ok: true, item: await xOut(x) });
   }
   if(a === 'xans'){
