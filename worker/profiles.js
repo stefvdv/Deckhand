@@ -77,6 +77,9 @@
    fdeck { pid, id } -> { deck, server }: what those friends share. A deck may
    hold c2, its second commander.
    4.115: a binder is private or for friends, like a deck but never public.
+   4.116: social, comment { ..., pi }, cedit, clike and uncomment also take the
+   address of a friend on the other server as pid; those answer with the whole
+   list again, { comments }, or { error: off } while that server takes none.
    A challenge counts the games the two play together (gpost): the first to
    win the majority of "best of" wins it. */
 import { kvStore, ensureTables } from './store.js';
@@ -85,6 +88,7 @@ import { publicRow, norm } from './public.js';
 import { BIND_OPS, bindGone } from './binders.js';   // 4.115: sharing for a while is gone again
 import { onChatGone } from './chat.js';   // 4.107: the old chat is wiped
 import { farHandle, farQuery, fedFind, fedAct, fedList, fedProfile, fedSeen, fedDecks, fedDeck, CARD_ID } from './fedfriends.js';   // 4.80
+import { farSocial, farComment, fedNote } from './fedcomments.js';   // 4.116
 
 const MAX_SNAP = 400_000, MAX_DECKS = 80, MAX_FRIENDS = 100, INVITE_DAYS = 14;
 const MAX_GROUPS = 20, MAX_MEMBERS = 40, GROUP_INVITE_DAYS = 60;
@@ -419,6 +423,12 @@ export async function onProfileApi(req, env, json, underLimit){
     const r = a === 'fdeck' ? await fedDeck(env, pid, other, String(body.id || '')) : await fedDecks(env, pid, other);
     return json(Object.assign({ ok: !r.error }, r));
   }
+  if(['social', 'comment', 'cedit', 'clike', 'uncomment'].includes(a) && farHandle(body.pid)){   // 4.116: a deck of a friend on the other server
+    if(!who.acct) return json({ ok: false, error: 'account' }, 403);
+    if(!(await underLimit(db, 'fc|' + pid, 1500))) return json({ ok: false, error: 'limit' }, 429);
+    const r = a === 'social' ? await farSocial(env, pid, body.pid, String(body.id || '')) : await farComment(env, pid, body, underLimit);
+    return json(Object.assign({ ok: !r.error }, r));
+  }
   if(a === 'fprof'){   // 4.80
     if(!who.acct) return json({ ok: false, error: 'account' }, 403);
     if(!(await underLimit(db, 'pn|' + pid, 200))) return json({ ok: false, error: 'limit' }, 429);
@@ -529,7 +539,8 @@ export async function onProfileApi(req, env, json, underLimit){
     c.lk = (c.lk || []).filter(x=>x !== pid); if(on) c.lk.push(pid);
     const tell = on && !had && !(c.lt || []).includes(pid); if(tell) c.lt = (c.lt || []).concat([pid]);
     await st.setJSON('ps:' + fp + ':' + id, so);
-    if(tell){ const p = c.by === fp ? acc.p : await getP(c.by); if(p) await pushEvent(c.by, p, { k: 'clk', cid: c.id, owner: fp, deck: id, dn: acc.entry.n, x: c.x.length > 90 ? c.x.slice(0, 88) + '\u2026' : c.x }); }
+    if(tell && farHandle(c.by)) await fedNote(db, fp, c.by, 'like', (me && me.name) || '', id, acc.entry.n, c.id);   // 4.116
+    else if(tell){ const p = c.by === fp ? acc.p : await getP(c.by); if(p) await pushEvent(c.by, p, { k: 'clk', cid: c.id, owner: fp, deck: id, dn: acc.entry.n, x: c.x.length > 90 ? c.x.slice(0, 88) + '\u2026' : c.x }); }
     return json({ ok: true, likes: c.lk.length, liked: on });
   }
   /* ---------- 3.39: likes, comments, notifications ---------- */
@@ -552,10 +563,11 @@ export async function onProfileApi(req, env, json, underLimit){
     const acc = await deckAccess(fp, id); if(acc.err) return acc.err;
     const so = await socialOf(fp, id);
     const names = {}, avs = {}, near = {};   // 4.80: the card on their profile; who they are only to someone who knows them
-    const nameOf = async (x)=>{ if(names[x] == null){ const p = x === pid ? me : await getP(x); names[x] = (p && p.name) || ''; avs[x] = (p && looks(p).av) || ''; near[x] = !!p && (x === pid || isFriend(x, p) || shareGroup(p)); } return names[x]; };
+    const nameOf = async (x)=>{ if(names[x] == null && farHandle(x)){ names[x] = avs[x] = ''; near[x] = fp === pid; }   // 4.116: name and picture stand in the comment; who it is only for the owner
+      if(names[x] == null){ const p = x === pid ? me : await getP(x); names[x] = (p && p.name) || ''; avs[x] = (p && looks(p).av) || ''; near[x] = !!p && (x === pid || isFriend(x, p) || shareGroup(p)); } return names[x]; };
     const likers = []; for(const x of so.likes || []) likers.push(await nameOf(x));
     const comments = [];
-    for(const c of so.cm || []){ const nm = await nameOf(c.by); comments.push({ id: c.id, name: c.name || nm, by: near[c.by] ? c.by : '', av: avs[c.by], to: c.to || c.re || '', own: c.by === fp, x: c.x, t: c.t, card: c.card || '', re: c.re || '', mine: c.by === pid, del: c.by === pid || fp === pid, ed: c.ed || 0, l: (c.lk || []).length, me: (c.lk || []).includes(pid) }); }   // 4.45: re = the comment it answers
+    for(const c of so.cm || []){ const nm = await nameOf(c.by); comments.push({ id: c.id, name: c.name || nm, by: near[c.by] ? c.by : '', av: avs[c.by] || c.av || '', to: c.to || c.re || '', own: c.by === fp, x: c.x, t: c.t, card: c.card || '', re: c.re || '', mine: c.by === pid, del: c.by === pid || fp === pid, ed: c.ed || 0, l: (c.lk || []).length, me: (c.lk || []).includes(pid) }); }   // 4.45: re = the comment it answers
     const sg = [];   // 4.1: the shared list of suggested cuts and adds
     for(const x of so.sg || []) sg.push({ id: x.id, k: x.k, card: x.card, n: x.n || 1, x: x.x || '', name: x.name || await nameOf(x.by), t: x.t, upd: x.upd || 0, ename: x.ename || '', mine: x.by === pid, edit: x.by === pid || fp === pid });
     return json({ ok: true, likes: (so.likes || []).length, liked: (so.likes || []).includes(pid), likers, comments, sg, owner: fp === pid });
@@ -595,7 +607,8 @@ export async function onProfileApi(req, env, json, underLimit){
     await st.setJSON('ps:' + fp + ':' + id, so);
     const snip0 = x.length > 90 ? x.slice(0, 88) + '\u2026' : x, snip = card ? card + ': ' + snip0 : snip0;
     if(fp !== pid) await pushEvent(fp, acc.p, { k: 'cmt', cid: c.id, owner: fp, deck: id, dn: acc.entry.n, x: snip });
-    const others = [...new Set(so.cm.map(o=>o.by))].filter(o=>o !== pid && o !== fp).slice(0, 20);
+    const others = [...new Set(so.cm.map(o=>o.by))].filter(o=>o !== pid && o !== fp && !farHandle(o)).slice(0, 20);
+    { const up = c.to && so.cm.find(o=>o.id === c.to); if(up && farHandle(up.by)) await fedNote(db, fp, up.by, 'reply', c.name, id, acc.entry.n, c.id); }   // 4.116
     for(const o of others){ const p = await getP(o); if(p) await pushEvent(o, p, { k: 're', cid: c.id, owner: fp, deck: id, dn: acc.entry.n, x: snip }); }
     return json({ ok: true, comment: { id: c.id, name: c.name, by: pid, av: (me && looks(me).av) || '', to: c.to || '', own: fp === pid, x: c.x, t: c.t, card: c.card || '', re: c.re || '', mine: true, del: true } });
   }
@@ -654,7 +667,7 @@ export async function onProfileApi(req, env, json, underLimit){
       const m = await seenOf(db, (me && me.friends) || [], act); on = {}; for(const f of (me && me.friends) || []) on[f] = m[f] || 0;
     }
     const box = (await st.get('pn:' + pid, { type: 'json' })) || { seq: 0, ev: [] };
-    return json({ ok: true, pid, now: Date.now(), on, act, last: box.seq || 0, events: (box.ev || []).filter(e=>e.n > since && e.k !== 'msg' && (e.k !== 'bnew' || body.bn || !('fg' in body))), prefs: Object.assign({ new: true, upd: true, like: true, cmt: true, trd: true, seen: true }, (me && me.prefs) || {}) });
+    return json({ ok: true, pid, now: Date.now(), on, act, last: box.seq || 0, events: (box.ev || []).filter(e=>e.n > since && e.k !== 'msg' && (e.k !== 'bnew' || body.bn || !('fg' in body))).map(e=>'fg' in body || e.x || !farHandle(e.owner) ? e : { ...e, x: '\u2026' }), prefs: Object.assign({ new: true, upd: true, like: true, cmt: true, trd: true, seen: true }, (me && me.prefs) || {}) });
   }
   if(a === 'prefs'){
     me = me || fresh();

@@ -25,6 +25,7 @@ import { onInviteApi } from './invite.js';   // 4.87
 import { privacyPage } from './privacy.js';
 import { onFederation, onFederationApi } from './federation.js';   // 4.78: deck links between Deckhand servers
 import { fedKick } from './fedfriends.js';   // 4.80: friends on the other server
+import { fedAfter } from './fedcomments.js';   // 4.116
 import { onPublicApi } from './public.js';   // 4.78: decks set to Public
 import { onRelease, releaseServe, oldAppsOut } from './release.js';   // 4.0: calmer rollout   // 3.38: profiles shared between friends   // 3.38: the maker sets the bracket limits live   // 3.28: the maker edits Admiral's format live
 import { onErr, onErrs } from './errors.js';   // 3.40: errors on players' devices reach the maker
@@ -175,12 +176,12 @@ export default {
       if(path === '/api/format') return onFormat(req, env, json);
       if(path === '/api/brackets') return onBrackets(req, env, json);
       if(path === '/api/profile' || path === '/api/account' || path.startsWith('/federation/')) fedKick(env, ctx);
-      if(path === '/api/profile'){ const probe = req.clone(); return makerCookieFor(probe, env, await onProfileApi(req, env, json, underLimit)); }
+      if(path === '/api/profile'){ const probe = req.clone(); const r = await onProfileApi(req, env, json, underLimit); fedAfter(env, ctx); return makerCookieFor(probe, env, r); }
       if(path === '/api/privacy') return privacyPage(req);   // 4.77
       if(path === '/api/account' || path === '/api/account/google') return onAccountApi(req, env, path, json, underLimit);
       if(path === '/api/maker') return onMaker(req, env, json);   // 4.13: the maker panel follows the maker's profile
       if(path === '/api/release') return onRelease(req, env, json);
-      if(path.startsWith('/federation/')) return onFederation(req, env, path, underLimit);
+      if(path.startsWith('/federation/')){ const r = await onFederation(req, env, path, underLimit); fedAfter(env, ctx); return r; }
       if(path === '/api/federation') return onFederationApi(req, env, json, underLimit);
       if(path === '/api/public' || path.startsWith('/api/public/')) return onPublicApi(req, env, path, json, underLimit);
       if(path.startsWith('/api/invite/')) return onInviteApi(req, env, path, json, underLimit, await sha(req.headers.get('cf-connecting-ip') || ''));
