@@ -28,7 +28,6 @@
 import { kvStore } from './store.js';
 import { acctTables } from './accounts.js';
 import { toSnapshot, cleanSnapshot } from './federation.js';
-import { chatTables } from './chat.js';   // 4.106: only to wipe what is left
 
 const PEER = { alias: 'mtgdeckhand', host: 'mtgdeckhand.com', keyid: 'mtgdeckhand-1' };
 /* 4.90: straight to the friends page of the other Deckhand, with the ID of one of our players */
@@ -76,7 +75,7 @@ export async function fedCaps(env){ return (await fedKeys(env)).ok ? ['friends-v
 /* ---------- tables ---------- */
 let ready = null;
 function tables(db){
-  if(!ready) ready = acctTables(db).then(()=>chatTables(db)).then(()=>db.batch([
+  if(!ready) ready = acctTables(db).then(()=>db.batch([
     db.prepare("CREATE TABLE IF NOT EXISTS fed_link (id TEXT PRIMARY KEY, pid TEXT NOT NULL, other TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', dir TEXT NOT NULL, st TEXT NOT NULL, t INTEGER NOT NULL, joined INTEGER NOT NULL DEFAULT 0, av TEXT NOT NULL DEFAULT '', pt INTEGER NOT NULL DEFAULT 0)"),
     db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS fed_link_pair ON fed_link (pid, other) WHERE st <> 'removed'"),
     db.prepare('CREATE INDEX IF NOT EXISTS fed_link_pid ON fed_link (pid, st)'),
@@ -89,9 +88,7 @@ function tables(db){
 const byId = (db, id)=>db.prepare('SELECT * FROM fed_link WHERE id = ?').bind(id).first();
 const active = (db, pid, other)=>db.prepare("SELECT * FROM fed_link WHERE pid = ? AND other = ? AND st <> 'removed'").bind(pid, other).first();
 /* closed for good; what had not been sent yet stays home */
-const closing = (db, id)=>[   // and what was left of the old chat goes
-  db.prepare("DELETE FROM chat_msg WHERE c = (SELECT pid || '|' || other FROM fed_link WHERE id = ? AND st <> 'removed')").bind(id),
-  db.prepare("DELETE FROM chat_box WHERE c = (SELECT pid || '|' || other FROM fed_link WHERE id = ? AND st <> 'removed')").bind(id),
+const closing = (db, id)=>[
   db.prepare("UPDATE fed_link SET st = 'removed', name = '', av = '', ban = '', joined = 0, pt = 0, t = ? WHERE id = ? AND st <> 'removed'").bind(Date.now(), id),
   db.prepare("DELETE FROM fed_out WHERE id = ? AND op <> 'remove'").bind(id)
 ];
