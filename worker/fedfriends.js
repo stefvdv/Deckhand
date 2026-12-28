@@ -29,6 +29,7 @@ import { kvStore } from './store.js';
 import { acctTables } from './accounts.js';
 import { toSnapshot, cleanSnapshot } from './federation.js';
 import { CM_PATHS, onFarComment, forgetFar, forgetNotes, flushNotes } from './fedcomments.js';   // 4.116
+import { LIST_PATHS, onFarList } from './fedlists.js';   // 4.117: binders, and the friends of a friend
 
 const PEER = { alias: 'mtgdeckhand', host: 'mtgdeckhand.com', keyid: 'mtgdeckhand-1' };
 /* 4.90: straight to the friends page of the other Deckhand, with the ID of one of our players */
@@ -39,7 +40,7 @@ const OURS = /^([0-9a-f]{16})@deckhand$/, THEIRS = /^mage-[0-9a-f]{12}@mtgdeckha
 export const UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 export const CARD_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const MAX_BODY = 4096, WAIT = 2000, MAX_LINKS = 100, MAX_OPEN = 50; export const STOP = 8640000000000000;
-const isPath = (p)=>PATHS.includes(p) || CM_PATHS.includes(p), PATHS = ['/players/lookup', '/friendships', '/players/profile', '/players/decks', '/players/deck'];
+const isPath = (p)=>PATHS.includes(p) || CM_PATHS.includes(p) || LIST_PATHS.includes(p), PATHS = ['/players/lookup', '/friendships', '/players/profile', '/players/decks', '/players/deck'];
 export const DECK_ID = /^[A-Za-z0-9._:-]{1,160}$/, MAX_REPLY = 1048576; const MAX_LIST = 80, MAX_CARDS = 5000;   // 4.103
 const FIELDS = '("@method" "@target-uri" "content-type" "content-digest")';
 export const farHandle = (v)=>THEIRS.test(String(v || ''));
@@ -71,7 +72,7 @@ export async function fedKeys(env){
   mem = { a, b, k };
   return k;
 }
-export async function fedCaps(env){ return (await fedKeys(env)).ok ? ['friends-v1', 'profiles-v1', 'profiles-v2', 'decks-v1', 'comments-v1'] : []; }
+export async function fedCaps(env){ return (await fedKeys(env)).ok ? ['friends-v1', 'profiles-v1', 'profiles-v2', 'decks-v1', 'comments-v1', 'binders-v1', 'connections-v1'] : []; }
 
 /* ---------- tables ---------- */
 let ready = null;
@@ -196,6 +197,12 @@ export async function onFedPost(req, env, path, underLimit){
       if(s && entry && prefer === 'include="bracket"') s.bracket = deckLine(entry).bracket;
       return s && s.cards.reduce((a, c)=>a + c.quantity, 0) <= MAX_CARDS ? out({ ...s, description: s.description || '' }) : out({ error: 'not_found' }, 404);   // missing, private or someone else's: the same answer
     }
+    if(LIST_PATHS.includes(sub)){   // 4.117
+      const e = await byId(env.DB, d.requestId), x = e && e.st === 'accepted' && e.pid === mine[1] && e.other === d.actor ? await player(env.DB, mine[1]) : null;
+      if(!x) return out({ error: 'friendship' }, 403);
+      const r = await onFarList(env, sub, d, mine[1], x);
+      return out(r.o, r.s || 200);
+    }
     if(CM_PATHS.includes(sub)){   // 4.116
       const e = await byId(env.DB, d.requestId), x = e && e.st === 'accepted' && e.pid === mine[1] && e.other === d.actor ? await player(env.DB, mine[1]) : null;
       if(!x) return out({ error: 'friendship' }, 403);
@@ -305,7 +312,7 @@ export function fedKick(env, ctx){
 /* ---------- for our own players (called by profiles.js) ---------- */
 /* q as typed -> the far address to ask about, or '' (names never leave) */
 export function farQuery(q){ const m = String(q || '').trim().replace(/^@/, '').match(/^(mage-[0-9a-f]{12})(?:@(mtgdeckhand(?:\.com)?))?$/i); return m ? { handle: m[1].toLowerCase() + '@' + PEER.alias, only: !!m[2] } : null; }
-const stOf = (e)=>!e ? '' : e.st === 'accepted' ? 'friend' : e.dir;
+export const stOf = (e)=>!e ? '' : e.st === 'accepted' ? 'friend' : e.dir;
 export async function fedFind(env, pid, handle){
   if(!(await fedKeys(env)).ok) return { off: 1 };
   const p = await lookup(env, handle);
