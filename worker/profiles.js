@@ -73,7 +73,6 @@
    do (what you are busy with, roughly). A comment may answer any comment (to).
    Players from before accounts keep their invite codes; nothing of theirs
    changes: what they shared stays for friends only.
-   4.104: chat, chatsend, chatdel (worker/chat.js); inbox also says chat: { pid: unread }.
    4.103: fdecks { pid? } -> { lists: { pid: { decks } | { error } }, more } and
    fdeck { pid, id } -> { deck, server }: what those friends share. A deck may
    hold c2, its second commander.
@@ -82,13 +81,13 @@
 import { kvStore, ensureTables } from './store.js';
 import { whoIs } from './accounts.js';   // 4.75: a key can belong to a signed-in device
 import { publicRow, norm } from './public.js';
-import { farHandle, farQuery, fedFind, fedAct, fedList, fedProfile, fedSeen, fedDecks, fedDeck, fedFriend, CARD_ID } from './fedfriends.js';
-import { chatRead, chatSend, chatDel, chatUnread, chatWipe, chatDrop, chatKey, chatTables } from './chat.js';   // 4.80
+import { chatWipe, chatDrop, chatKey, chatTables } from './chat.js';   // 4.106: only to wipe what is left
+import { farHandle, farQuery, fedFind, fedAct, fedList, fedProfile, fedSeen, fedDecks, fedDeck, CARD_ID } from './fedfriends.js';   // 4.80
 
 const MAX_SNAP = 400_000, MAX_DECKS = 80, MAX_FRIENDS = 100, INVITE_DAYS = 14;
 const MAX_GROUPS = 20, MAX_MEMBERS = 40, GROUP_INVITE_DAYS = 60;
 const MAX_EVENTS = 60, MAX_COMMENTS = 200, UPD_GAP = 20 * 3600 * 1000;
-const PREF_KEYS = ['new', 'upd', 'like', 'cmt', 'trd', 'seen', 'msg'];   // 4.78: seen = friends see when you are here; 4.18: trd = trade offers and cards for your Wants
+const PREF_KEYS = ['new', 'upd', 'like', 'cmt', 'trd', 'seen'];   // 4.78: seen = friends see when you are here; 4.18: trd = trade offers and cards for your Wants
 const MAX_GAMES = 400, MAX_GROUP_GAMES = 600, GAMES_OUT = 150;
 const X_KINDS = ['lend', 'trade', 'sug', 'chal'], MAX_X = 120;
 const MAX_SG = 150;   // 4.1: suggested cuts and adds per deck
@@ -390,18 +389,8 @@ export async function onProfileApi(req, env, json, underLimit){
     if(p){ p.friends = (p.friends || []).filter(x=>x !== pid); await putP(fp, p); }
     await socTables(db);
     await db.prepare('DELETE FROM friend_req WHERE (sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?)').bind(pid, fp, fp, pid).run();
-    await chatTables(db); await db.batch(chatDrop(db, chatKey(pid, fp)));   // 4.104
+    await chatTables(db); await db.batch(chatDrop(db, chatKey(pid, fp)));
     return json({ ok: true });
-  }
-  if(a === 'chat' || a === 'chatsend' || a === 'chatdel'){   // 4.104: messages with one friend (worker/chat.js)
-    const other = String(body.pid || ''), away = farHandle(other);
-    if(!away && !/^[0-9a-f]{16}$/.test(other)) return json({ ok: false, error: 'id' }, 400);
-    if(away && !who.acct) return json({ ok: false, error: 'account' }, 403);
-    const op = away ? null : await getP(other);
-    if(away ? !(await fedFriend(env, pid, other)) : !isFriend(other, op)) return json({ ok: false, error: 'friend' }, 403);
-    if(a === 'chatsend' && !(await underLimit(db, 'cm|' + pid, 1000))) return json({ ok: false, error: 'limit' }, 429);
-    const r = a === 'chat' ? await chatRead(env, pid, other, body, !!(op && op.prefs && op.prefs.seen === false)) : a === 'chatsend' ? await chatSend(env, pid, other, (me && me.name) || '', body) : await chatDel(env, pid, other, String(body.mid || ''));
-    return json(Object.assign({ ok: !r.error }, r));
   }
   if(a === 'fseen'){   // 4.89: who is here on the other server; also only in the open app
     if(!who.acct) return json({ ok: false, error: 'account' }, 403);
@@ -648,7 +637,7 @@ export async function onProfileApi(req, env, json, underLimit){
       const m = await seenOf(db, (me && me.friends) || [], act); on = {}; for(const f of (me && me.friends) || []) on[f] = m[f] || 0;
     }
     const box = (await st.get('pn:' + pid, { type: 'json' })) || { seq: 0, ev: [] };
-    return json({ ok: true, pid, now: Date.now(), on, act, chat: await chatUnread(db, pid), last: box.seq || 0, events: (box.ev || []).filter(e=>e.n > since), prefs: Object.assign({ new: true, upd: true, like: true, cmt: true, trd: true, seen: true, msg: true }, (me && me.prefs) || {}) });
+    return json({ ok: true, pid, now: Date.now(), on, act, last: box.seq || 0, events: (box.ev || []).filter(e=>e.n > since && e.k !== 'msg'), prefs: Object.assign({ new: true, upd: true, like: true, cmt: true, trd: true, seen: true }, (me && me.prefs) || {}) });
   }
   if(a === 'prefs'){
     me = me || fresh();
