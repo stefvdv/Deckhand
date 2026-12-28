@@ -10,6 +10,8 @@
      4.103, decks-v1 (docs/decks-v1.md), only between accepted friends:
      POST /federation/v1/players/decks    { actor, handle, requestId } -> { decks: [...] }
      POST /federation/v1/players/deck     { ..., deckId } -> the deck, as behind a deck link
+     4.104, chat-v1 (our proposal; used only when both servers list it):
+     POST /federation/v1/messages         { actor, handle, requestId, messageId, sentAt, text } -> { messageId, state: 'delivered' }
      Only decks set to Friends or Public; the friendship and that setting are
      looked at again for every question. No games, notes or tags go along.
 
@@ -28,6 +30,7 @@
 import { kvStore } from './store.js';
 import { acctTables } from './accounts.js';
 import { toSnapshot, cleanSnapshot } from './federation.js';
+import { chatTables, chatIn, chatText, chatFlush } from './chat.js';
 
 const PEER = { alias: 'mtgdeckhand', host: 'mtgdeckhand.com', keyid: 'mtgdeckhand-1' };
 /* 4.90: straight to the friends page of the other Deckhand, with the ID of one of our players */
@@ -38,7 +41,7 @@ const OURS = /^([0-9a-f]{16})@deckhand$/, THEIRS = /^mage-[0-9a-f]{12}@mtgdeckha
 const UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 export const CARD_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const MAX_BODY = 4096, WAIT = 2000, MAX_LINKS = 100, MAX_OPEN = 50, STOP = 8640000000000000;
-const PATHS = ['/players/lookup', '/friendships', '/players/profile', '/players/decks', '/players/deck'];
+const PATHS = ['/players/lookup', '/friendships', '/players/profile', '/players/decks', '/players/deck', '/messages'];
 const DECK_ID = /^[A-Za-z0-9._:-]{1,160}$/, MAX_REPLY = 1048576, MAX_LIST = 80, MAX_CARDS = 5000;   // 4.103
 const FIELDS = '("@method" "@target-uri" "content-type" "content-digest")';
 export const farHandle = (v)=>THEIRS.test(String(v || ''));
@@ -70,12 +73,12 @@ export async function fedKeys(env){
   mem = { a, b, k };
   return k;
 }
-export async function fedCaps(env){ return (await fedKeys(env)).ok ? ['friends-v1', 'profiles-v1', 'profiles-v2', 'decks-v1'] : []; }
+export async function fedCaps(env){ return (await fedKeys(env)).ok ? ['friends-v1', 'profiles-v1', 'profiles-v2', 'decks-v1', 'chat-v1'] : []; }
 
 /* ---------- tables ---------- */
 let ready = null;
 function tables(db){
-  if(!ready) ready = acctTables(db).then(()=>db.batch([
+  if(!ready) ready = acctTables(db).then(()=>chatTables(db)).then(()=>db.batch([
     db.prepare("CREATE TABLE IF NOT EXISTS fed_link (id TEXT PRIMARY KEY, pid TEXT NOT NULL, other TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', dir TEXT NOT NULL, st TEXT NOT NULL, t INTEGER NOT NULL, joined INTEGER NOT NULL DEFAULT 0, av TEXT NOT NULL DEFAULT '', pt INTEGER NOT NULL DEFAULT 0)"),
     db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS fed_link_pair ON fed_link (pid, other) WHERE st <> 'removed'"),
     db.prepare('CREATE INDEX IF NOT EXISTS fed_link_pid ON fed_link (pid, st)'),
@@ -88,7 +91,9 @@ function tables(db){
 const byId = (db, id)=>db.prepare('SELECT * FROM fed_link WHERE id = ?').bind(id).first();
 const active = (db, pid, other)=>db.prepare("SELECT * FROM fed_link WHERE pid = ? AND other = ? AND st <> 'removed'").bind(pid, other).first();
 /* closed for good; what had not been sent yet stays home */
-const closing = (db, id)=>[
+const closing = (db, id)=>[   // 4.104: and the conversation goes
+  db.prepare("DELETE FROM chat_msg WHERE c = (SELECT pid || '|' || other FROM fed_link WHERE id = ? AND st <> 'removed')").bind(id),
+  db.prepare("DELETE FROM chat_box WHERE c = (SELECT pid || '|' || other FROM fed_link WHERE id = ? AND st <> 'removed')").bind(id),
   db.prepare("UPDATE fed_link SET st = 'removed', name = '', av = '', ban = '', joined = 0, pt = 0, t = ? WHERE id = ? AND st <> 'removed'").bind(Date.now(), id),
   db.prepare("DELETE FROM fed_out WHERE id = ? AND op <> 'remove'").bind(id)
 ];
@@ -182,6 +187,14 @@ export async function onFedPost(req, env, path, underLimit){
       const rec = mayS.some(q=>q.id === d.deckId) ? await kvStore(env.DB, 'prof').get('pd:' + mine[1] + ':' + d.deckId, { type: 'json' }) : null;
       const s = rec && rec.d ? toSnapshot({ ...rec.d, t: rec.t }, '', true) : null;
       return s && s.cards.reduce((a, c)=>a + c.quantity, 0) <= MAX_CARDS ? out({ ...s, description: s.description || '' }) : out({ error: 'not_found' }, 404);   // missing, private or someone else's: the same answer
+    }
+    if(sub === '/messages'){
+      const x = chatText(d.text);
+      if(!only(d, ['actor', 'handle', 'requestId', 'messageId', 'sentAt', 'text']) || !UUID4.test(typeof d.messageId === 'string' ? d.messageId : '') || !(Number.isInteger(d.sentAt) && d.sentAt > 0 && d.sentAt <= STOP) || !x) return out({ error: 'fields' }, 400);
+      const e = await byId(env.DB, d.requestId);
+      if(!(e && e.st === 'accepted' && e.pid === mine[1] && e.other === d.actor)) return out({ error: 'friendship' }, 403);
+      if(!(await underLimit(env.DB, 'fm|' + e.id, 1000))) return out({ error: 'limit' }, 429, { 'retry-after': '3600' });
+      return (await chatIn(env.DB, mine[1], e.other, e.name, d.messageId, x, d.sentAt)) ? out({ messageId: d.messageId, state: 'delivered' }) : out({ error: 'message' }, 409);
     }
     const keys = ['op', 'requestId', 'actor', 'handle'];
     if(!(d.op === 'request' ? only(d, keys.concat('name')) && okName(d.name) : (d.op === 'accept' || d.op === 'remove') && only(d, keys))) return out({ error: 'fields' }, 400);
@@ -279,6 +292,7 @@ let kicked = 0;
 export function fedKick(env, ctx){
   if(!env.FED_PRIVATE_KEY || !ctx || !ctx.waitUntil || Date.now() - kicked < 30000) return;
   kicked = Date.now();
+  ctx.waitUntil(chatFlush(env).catch(()=>{}));   // 4.104
   ctx.waitUntil(fedFlush(env).catch(e=>console.log('federation flush', String(e && e.name || e))));
 }
 
@@ -433,6 +447,19 @@ export async function fedDeck(env, pid, other, id){
   if(!s || r.j.cards.reduce((a, c)=>a + (+(c && c.quantity) || 0), 0) > MAX_CARDS) return { error: 'down' };
   const again = await byId(db, e.id); if(!again || again.st !== 'accepted') return { error: 'friend' };
   return { deck: s, server: PEER.host };
+}
+/* ---------- 4.104: messages to a far friend ---------- */
+export async function fedChatOn(env){ if(!(await fedKeys(env)).ok) return false; const c = await peerCaps(); return !!c && c.includes('friends-v1') && c.includes('chat-v1'); }
+export async function fedFriend(env, pid, other){
+  if(!THEIRS.test(other) || !(await fedKeys(env)).ok) return null;
+  await tables(env.DB); const e = await active(env.DB, pid, other); return e && e.st === 'accepted' ? e : null;
+}
+export async function fedChatOut(env, pid, other, m){
+  const e = await fedFriend(env, pid, other); if(!e) return 'no';
+  if(!(await fedChatOn(env))) return 60;
+  const r = await post(env, '/messages', { ...ask3(e), messageId: m.mid, sentAt: m.t, text: m.x });
+  if(r.s === 200 && r.j && r.j.messageId === m.mid && r.j.state === 'delivered') return 'ok';
+  return [400, 403, 404, 409].includes(r.s) ? 'no' : r.ra || 0;
 }
 /* the account goes: every link closes, and the other side hears it later even though the account is gone */
 export async function fedForget(db, pid){
