@@ -89,7 +89,7 @@ import { publicRow, norm } from './public.js';
 import { BIND_OPS, bindGone } from './binders.js';   // 4.115: sharing for a while is gone again
 import { onChatGone } from './chat.js';   // 4.107: the old chat is wiped
 import { farHandle, farQuery, fedFind, fedAct, fedList, fedProfile, fedSeen, fedDecks, fedDeck, CARD_ID } from './fedfriends.js';   // 4.80
-import { farSocial, farComment, fedNote } from './fedcomments.js';   // 4.116
+import { farSocial, farComment, fedNote, keepCm } from './fedcomments.js';   // 4.116
 import { farBinders, farBinder, farConns, farOf } from './fedlists.js';   // 4.117
 
 const MAX_SNAP = 400_000, MAX_DECKS = 80, MAX_FRIENDS = 100, INVITE_DAYS = 14;
@@ -227,6 +227,23 @@ export async function onProfileApi(req, env, json, underLimit){
     const entry = (p.decks || []).find(d=>d.id === id);
     if(!entry) return { err: json({ ok: false, error: 'gone' }, 404) };
     return { p, entry };
+  };
+  /* 4.118: comments also go by the address of a public deck (body.pub), for
+     every signed-in player. Whoever is no friend of the maker sees and answers
+     only what was written there (c.pub); the rest stays with the friends. */
+  const cmAccess = async (write)=>{
+    if(body.pub == null){ const fp = String(body.pid || ''), id = String(body.id || ''), acc = await deckAccess(fp, id); return acc.err ? acc : Object.assign(acc, { fp, id, pub: '', near: true }); }
+    if(write && !who.acct) return { err: json({ ok: false, error: 'account' }, 403) };
+    const r = await publicRow(db, String(body.pub)), p = r && (r.pid === pid ? me : await getP(r.pid)), entry = p && (p.decks || []).find(d=>d.id === r.deck && d.v === 'public');
+    return entry ? { fp: r.pid, id: r.deck, p, entry, pub: r.id, near: canSee(r.pid, p) } : { err: json({ ok: false, error: 'gone' }, 404) };
+  };
+  const cmSeen = (acc, so)=>(so.cm || []).filter(c=>acc.near || c.pub === acc.pub);
+  // who hears of a comment: friends of the maker as before, others only of a public one, with the public address
+  const cmTell = async (to, acc, c, ev)=>{
+    if(to === acc.fp) return pushEvent(to, acc.p, ev);
+    const p = await getP(to); if(!p) return;
+    if((acc.p.friends || []).includes(to) || (acc.p.groups || []).some(g=>(p.groups || []).includes(g))) return pushEvent(to, p, ev);
+    if(c.pub) return pushEvent(to, p, Object.assign({}, ev, { from: '', deck: c.pub }));
   };
   const setLikes = async (fp, id, n)=>{ await socTables(db); await db.prepare('UPDATE pub_deck SET likes = ? WHERE pid = ? AND deck = ?').bind(n, fp, id).run(); };
   const befriend = async (op, other)=>{   // both ways, and no request left between the two
@@ -529,12 +546,12 @@ export async function onProfileApi(req, env, json, underLimit){
         if(tell){ const op = await getP(r.pid); if(op) await pushEvent(r.pid, op, { k: 'like', deck: r.deck, dn: r.n }); }
       }
     }
-    return json({ ok: true, likes: so.likes.length, liked: so.likes.includes(pid), mine: r.pid === pid });
+    const op = r.pid === pid ? me : await getP(r.pid);   // 4.118: and how many comments you can read there
+    return json({ ok: true, likes: so.likes.length, liked: so.likes.includes(pid), mine: r.pid === pid, c: cmSeen({ pub: r.id, near: canSee(r.pid, op) }, so).length });
   }
   if(a === 'cedit' || a === 'clike'){
-    const fp = String(body.pid || ''), id = String(body.id || '');
-    const acc = await deckAccess(fp, id); if(acc.err) return acc.err;
-    const so = await socialOf(fp, id), c = (so.cm || []).find(o=>o.id === String(body.cid || ''));
+    const acc = await cmAccess(true); if(acc.err) return acc.err;
+    const { fp, id } = acc, so = await socialOf(fp, id), c = cmSeen(acc, so).find(o=>o.id === String(body.cid || ''));
     if(!c) return json({ ok: false, error: 'gone' }, 404);
     if(!(await underLimit(db, 'pl|' + pid, 300))) return json({ ok: false, error: 'limit' }, 429);
     if(a === 'cedit'){
@@ -551,7 +568,7 @@ export async function onProfileApi(req, env, json, underLimit){
     const tell = on && !had && !(c.lt || []).includes(pid); if(tell) c.lt = (c.lt || []).concat([pid]);
     await st.setJSON('ps:' + fp + ':' + id, so);
     if(tell && farHandle(c.by)) await fedNote(db, fp, c.by, 'like', (me && me.name) || '', id, acc.entry.n, c.id);   // 4.116
-    else if(tell){ const p = c.by === fp ? acc.p : await getP(c.by); if(p) await pushEvent(c.by, p, { k: 'clk', cid: c.id, owner: fp, deck: id, dn: acc.entry.n, x: c.x.length > 90 ? c.x.slice(0, 88) + '\u2026' : c.x }); }
+    else if(tell) await cmTell(c.by, acc, c, { k: 'clk', cid: c.id, owner: fp, deck: id, dn: acc.entry.n, x: c.x.length > 90 ? c.x.slice(0, 88) + '\u2026' : c.x });
     return json({ ok: true, likes: c.lk.length, liked: on });
   }
   /* ---------- 3.39: likes, comments, notifications ---------- */
@@ -570,17 +587,17 @@ export async function onProfileApi(req, env, json, underLimit){
     return json({ ok: true, pid, counts });
   }
   if(a === 'social'){
-    const fp = String(body.pid || ''), id = String(body.id || '');
-    const acc = await deckAccess(fp, id); if(acc.err) return acc.err;
+    const acc = await cmAccess(false); if(acc.err) return acc.err;
+    const { fp, id } = acc;
     const so = await socialOf(fp, id);
     const names = {}, avs = {}, near = {};   // 4.80: the card on their profile; who they are only to someone who knows them
     const nameOf = async (x)=>{ if(names[x] == null && farHandle(x)){ names[x] = avs[x] = ''; near[x] = fp === pid; }   // 4.116: name and picture stand in the comment; who it is only for the owner
       if(names[x] == null){ const p = x === pid ? me : await getP(x); names[x] = (p && p.name) || ''; avs[x] = (p && looks(p).av) || ''; near[x] = !!p && (x === pid || isFriend(x, p) || shareGroup(p)); } return names[x]; };
-    const likers = []; for(const x of so.likes || []) likers.push(await nameOf(x));
+    const likers = []; if(acc.near) for(const x of so.likes || []) likers.push(await nameOf(x));
     const comments = [];
-    for(const c of so.cm || []){ const nm = await nameOf(c.by); comments.push({ id: c.id, name: c.name || nm, by: near[c.by] ? c.by : '', av: avs[c.by] || c.av || '', to: c.to || c.re || '', own: c.by === fp, x: c.x, t: c.t, card: c.card || '', re: c.re || '', mine: c.by === pid, del: c.by === pid || fp === pid, ed: c.ed || 0, l: (c.lk || []).length, me: (c.lk || []).includes(pid) }); }   // 4.45: re = the comment it answers
+    for(const c of cmSeen(acc, so)){ const nm = await nameOf(c.by); comments.push({ id: c.id, publicReply: !!c.pub, name: c.name || nm, by: near[c.by] ? c.by : '', av: avs[c.by] || c.av || '', to: c.to || c.re || '', own: c.by === fp, x: c.x, t: c.t, card: c.card || '', re: c.re || '', mine: c.by === pid, del: c.by === pid || fp === pid, ed: c.ed || 0, l: (c.lk || []).length, me: (c.lk || []).includes(pid) }); }   // 4.45: re = the comment it answers
     const sg = [];   // 4.1: the shared list of suggested cuts and adds
-    for(const x of so.sg || []) sg.push({ id: x.id, k: x.k, card: x.card, n: x.n || 1, x: x.x || '', name: x.name || await nameOf(x.by), t: x.t, upd: x.upd || 0, ename: x.ename || '', mine: x.by === pid, edit: x.by === pid || fp === pid });
+    if(acc.near) for(const x of so.sg || []) sg.push({ id: x.id, k: x.k, card: x.card, n: x.n || 1, x: x.x || '', name: x.name || await nameOf(x.by), t: x.t, upd: x.upd || 0, ename: x.ename || '', mine: x.by === pid, edit: x.by === pid || fp === pid });
     return json({ ok: true, likes: (so.likes || []).length, liked: (so.likes || []).includes(pid), likers, comments, sg, owner: fp === pid });
   }
   if(a === 'like'){
@@ -602,8 +619,8 @@ export async function onProfileApi(req, env, json, underLimit){
     return json({ ok: true, likes: so.likes.length, liked: on });
   }
   if(a === 'comment'){
-    const fp = String(body.pid || ''), id = String(body.id || '');
-    const acc = await deckAccess(fp, id); if(acc.err) return acc.err;
+    const acc = await cmAccess(true); if(acc.err) return acc.err;
+    const { fp, id } = acc;
     const x = str(String(body.x || '').trim(), 1000);
     if(!x) return json({ ok: false, error: 'empty' }, 400);
     if(!(await underLimit(db, 'pc|' + pid, 150))) return json({ ok: false, error: 'limit' }, 429);
@@ -613,21 +630,22 @@ export async function onProfileApi(req, env, json, underLimit){
     const c = { id: newCode(), by: pid, name: (me && me.name) || '', x, t: Date.now() };
     if(card) c.card = card;
     const re = str(String(body.re || '').trim(), 40);   // 4.45: a reply names the comment it answers (one level)
-    if(re){ const par = so.cm.find(o=>o.id === re); if(par){ c.re = par.re || par.id; c.to = par.id; if(!card && par.card) c.card = par.card; } }   // 4.80: an answer to any comment; re stays the first one, for older apps
-    so.cm = so.cm.concat([c]).slice(-MAX_COMMENTS);
+    if(acc.pub && !re) c.pub = acc.pub;   // 4.118: written at the public deck; an answer to friends stays with them
+    if(re){ const par = cmSeen(acc, so).find(o=>o.id === re); if(acc.pub && !par) return json({ ok: false, error: 'gone' }, 404); if(par){ if((body.publicReply === true || acc.pub) && par.pub) c.pub = par.pub; c.re = par.re || par.id; c.to = par.id; if(!card && par.card) c.card = par.card; } }   // 4.80: an answer to any comment; re stays the first one, for older apps
+    so.cm = keepCm(so.cm.concat([c]), MAX_COMMENTS);
     await st.setJSON('ps:' + fp + ':' + id, so);
     const snip0 = x.length > 90 ? x.slice(0, 88) + '\u2026' : x, snip = card ? card + ': ' + snip0 : snip0;
     if(fp !== pid) await pushEvent(fp, acc.p, { k: 'cmt', cid: c.id, owner: fp, deck: id, dn: acc.entry.n, x: snip });
     const others = [...new Set(so.cm.map(o=>o.by))].filter(o=>o !== pid && o !== fp && !farHandle(o)).slice(0, 20);
     { const up = c.to && so.cm.find(o=>o.id === c.to); if(up && farHandle(up.by)) await fedNote(db, fp, up.by, 'reply', c.name, id, acc.entry.n, c.id); }   // 4.116
-    for(const o of others){ const p = await getP(o); if(p) await pushEvent(o, p, { k: 're', cid: c.id, owner: fp, deck: id, dn: acc.entry.n, x: snip }); }
-    return json({ ok: true, comment: { id: c.id, name: c.name, by: pid, av: (me && looks(me).av) || '', to: c.to || '', own: fp === pid, x: c.x, t: c.t, card: c.card || '', re: c.re || '', mine: true, del: true } });
+    for(const o of others) await cmTell(o, acc, c, { k: 're', cid: c.id, owner: fp, deck: id, dn: acc.entry.n, x: snip });
+    return json({ ok: true, comment: { id: c.id, publicReply: !!c.pub, name: c.name, by: pid, av: (me && looks(me).av) || '', to: c.to || '', own: fp === pid, x: c.x, t: c.t, card: c.card || '', re: c.re || '', mine: true, del: true } });
   }
   if(a === 'uncomment'){
-    const fp = String(body.pid || ''), id = String(body.id || ''), cid = String(body.cid || '');
-    const acc = await deckAccess(fp, id); if(acc.err) return acc.err;
+    const acc = await cmAccess(true); if(acc.err) return acc.err;
+    const { fp, id } = acc, cid = String(body.cid || '');
     const so = await socialOf(fp, id);
-    const c = (so.cm || []).find(o=>o.id === cid);
+    const c = cmSeen(acc, so).find(o=>o.id === cid);
     if(!c) return json({ ok: true });
     if(c.by !== pid && fp !== pid) return json({ ok: false, error: 'mine' }, 403);
     so.cm = so.cm.filter(o=>o.id !== cid);

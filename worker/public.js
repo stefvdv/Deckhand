@@ -4,7 +4,8 @@
    public. Only the deck goes out: no games (they name other players).
      GET /api/public?q=&fmt=&sort=new|likes&cur=  -> { decks:[{ ..., handle, bracket }], next }
      GET /api/public/<id>                         -> { deck, by, handle, bracket, likes }
-   Likes go through /api/profile (plike, psoc): they need to know who you are. */
+   Likes go through /api/profile (plike, psoc): they need to know who you are.
+   So do comments (4.118: social, comment ... with pub, the address of the deck). */
 import { kvStore } from './store.js';
 import { socTables } from './profiles.js';
 

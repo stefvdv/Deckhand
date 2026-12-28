@@ -27,6 +27,7 @@
    Bodies, searches and signatures never go into the logs. */
 import { kvStore } from './store.js';
 import { acctTables } from './accounts.js';
+import { publicRow, PUB_RE } from './public.js';
 import { toSnapshot, cleanSnapshot } from './federation.js';
 import { CM_PATHS, onFarComment, forgetFar, forgetNotes, flushNotes } from './fedcomments.js';   // 4.116
 import { LIST_PATHS, onFarList } from './fedlists.js';   // 4.117: binders, and the friends of a friend
@@ -40,7 +41,7 @@ const OURS = /^([0-9a-f]{16})@deckhand$/, THEIRS = /^mage-[0-9a-f]{12}@mtgdeckha
 export const UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 export const CARD_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const MAX_BODY = 4096, WAIT = 2000, MAX_LINKS = 100, MAX_OPEN = 50; export const STOP = 8640000000000000;
-const isPath = (p)=>PATHS.includes(p) || CM_PATHS.includes(p) || LIST_PATHS.includes(p), PATHS = ['/players/lookup', '/friendships', '/players/profile', '/players/decks', '/players/deck'];
+const isPath = (p)=>PATHS.includes(p) || CM_PATHS.includes(p) || LIST_PATHS.includes(p), PATHS = ['/public/comments', '/public/comment', '/players/lookup', '/friendships', '/players/profile', '/players/decks', '/players/deck'];
 export const DECK_ID = /^[A-Za-z0-9._:-]{1,160}$/, MAX_REPLY = 1048576; const MAX_LIST = 80, MAX_CARDS = 5000;   // 4.103
 const FIELDS = '("@method" "@target-uri" "content-type" "content-digest")';
 export const farHandle = (v)=>THEIRS.test(String(v || ''));
@@ -72,7 +73,7 @@ export async function fedKeys(env){
   mem = { a, b, k };
   return k;
 }
-export async function fedCaps(env){ return (await fedKeys(env)).ok ? ['friends-v1', 'profiles-v1', 'profiles-v2', 'decks-v1', 'comments-v1', 'binders-v1', 'connections-v1'] : []; }
+export async function fedCaps(env){ return (await fedKeys(env)).ok ? ['friends-v1', 'profiles-v1', 'profiles-v2', 'decks-v1', 'comments-v1', 'public-comments-v1', 'binders-v1', 'connections-v1'] : []; }
 
 /* ---------- tables ---------- */
 let ready = null;
@@ -159,6 +160,23 @@ export async function onFedPost(req, env, path, underLimit){
     if(!(await genuine(req, env, path, bytes, k))) return out({ error: 'signature' }, 403);
     if(!(await underLimit(env.DB, 'fedin', 30000))) return out({ error: 'limit' }, 429, { 'retry-after': '3600' });
     let d; try{ d = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }catch(e){ return out({ error: 'json' }, 400); }
+    if(sub === '/public/comments' || sub === '/public/comment'){
+      if(!d || typeof d.actor !== 'string' || !THEIRS.test(d.actor)) return out({ error: 'actor' }, 403);
+      if(typeof d.publicId !== 'string' || !PUB_RE.test(d.publicId) || ['handle', 'requestId', 'deckId'].some(key=>key in d))
+        return out({ error: 'fields' }, 400);
+      // Resolve the publication locally on each signed read and write.
+      const { publicId, ...action } = d, row = await publicRow(env.DB, publicId);
+      const x = row && await player(env.DB, row.pid);
+      const entry = x && (x.p.decks || []).find(q=>q && q.id === row.deck && q.v === 'public' && DECK_ID.test(q.id));
+      const rec = entry && await kvStore(env.DB, 'prof').get('pd:' + row.pid + ':' + row.deck, { type: 'json' });
+      if(!rec || !rec.d) return out({ error: 'not_found' }, 404);
+      const edge = await active(env.DB, row.pid, d.actor);
+      const link = edge && edge.st === 'accepted' ? edge : { name: '' };   // 4.118: a visitor who likes sends no name
+      const input = { ...action, handle: row.pid + '@deckhand', requestId: null, deckId: row.deck };
+      const r = await onFarComment(env, sub === '/public/comment' ? '/players/comment' : '/players/comments',
+        input, row.pid, x, link, [entry], underLimit, publicId);
+      return out(r.o, r.s || 200, r.s === 429 ? { 'retry-after': '60' } : null);
+    }
     const mine = d && OURS.exec(String(d.handle || ''));
     if(!mine || typeof d.handle !== 'string') return out({ error: 'handle' }, 400);
     if(sub === '/players/lookup'){

@@ -55,8 +55,12 @@ async function pageFor(db, so, pid, reader){
   }) };
 }
 const okRef = (v)=>typeof v === 'string' && CID.test(v);
-/* the friendship was checked; x = our player, decks = what this friend may see */
-export async function onFarComment(env, sub, d, pid, x, link, decks, underLimit){
+/* 4.118: a full list drops the oldest public comments first, so that visitors never push out what friends wrote */
+export function keepCm(a, max){ const l = a.slice(); while(l.length > max){ const i = l.findIndex((c, n)=>c.pub && n < l.length - 1); l.splice(i < 0 ? 0 : i, 1); } return l; }
+/* the friends of the maker, and who shares a playgroup */
+const reads = (p, to, q)=>(p.friends || []).includes(to) || (p.groups || []).some(g=>((q && q.groups) || []).includes(g));
+/* The caller checked the friendship or current public listing. */
+export async function onFarComment(env, sub, d, pid, x, link, decks, underLimit, publicId = null){
   const db = env.DB, head = ['actor', 'handle', 'requestId'], no = (s, error)=>({ s, o: { error } });
   if(sub === '/players/comment-notice'){
     if(!only(d, head.concat('noticeId', 'kind', 'name', 'deckId', 'deckName', 'commentId')) || typeof d.noticeId !== 'string' || !UUID4.test(d.noticeId) || (d.kind !== 'reply' && d.kind !== 'like') || !okName(d.name)
@@ -74,23 +78,29 @@ export async function onFarComment(env, sub, d, pid, x, link, decks, underLimit)
     : write && (!okRef(d.commentId) || (op === 'edit' && !okText(d.message)))) return no(400, 'fields');
   const entry = decks.find(q=>q.id === d.deckId); if(!entry) return no(404, 'not_found');
   const st = kvStore(db, 'prof'), k = spot(pid, d.deckId), so = (await st.get(k, { type: 'json' })) || { likes: [], cm: [] }; so.cm = so.cm || [];
-  if(!write) return { o: await pageFor(db, so, pid, d.actor) };
-  if(op === 'post' && so.cm.some(c=>c.pi === d.postId && c.by === d.actor)) return { o: await pageFor(db, so, pid, d.actor) };   // sent again: it is here already
-  const c = so.cm.find(o=>o.id === d.commentId), par = op === 'post' && d.replyTo !== null ? so.cm.find(o=>o.id === d.replyTo) : null;
+  // The same social record backs both views. Old friend conversations are
+  // never published by changing a deck's visibility or relisting a deck.
+  const visible = ()=>publicId && link.st !== 'accepted' ? { cm: so.cm.filter(c=>c.pub === publicId) } : so;
+  if(!write) return { o: await pageFor(db, visible(), pid, d.actor) };
+  if(op === 'post' && so.cm.some(c=>c.pi === d.postId && c.by === d.actor)) return { o: await pageFor(db, visible(), pid, d.actor) };   // sent again: it is here already
+  const c = visible().cm.find(o=>o.id === d.commentId), par = op === 'post' && d.replyTo !== null ? visible().cm.find(o=>o.id === d.replyTo) : null;
   if(op === 'post' && d.replyTo !== null && !par) return no(400, 'reply');
-  if(op === 'delete' && !c) return { o: await pageFor(db, so, pid, d.actor) };
+  if(op === 'delete' && !c) return { o: await pageFor(db, visible(), pid, d.actor) };
   if(op !== 'post' && (!c || ((op === 'edit' || op === 'delete') && c.by !== d.actor))) return no(404, 'not_found');
   if((op === 'like' || op === 'unlike') && c.by === d.actor) return no(400, 'self');
   if(!(await roomFor(db, d.actor, op === 'post', underLimit))) return no(429, 'limit');
   const mark = ()=>db.prepare('INSERT INTO fed_cm (pid, other, deck) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').bind(pid, d.actor, d.deckId).run();
-  const say = async (to, ev, pref)=>{ const p = to === pid ? x.p : await st.get('p:' + to, { type: 'json' }); if(p) await tell(db, to, p, { from: d.actor, owner: pid, deck: d.deckId, dn: entry.n, ...ev }, pref); };
+  const say = async (to, about, ev, pref)=>{   // 4.118: someone who is no friend of the maker hears only of a public comment, by its public address
+    const p = to === pid ? x.p : await st.get('p:' + to, { type: 'json' }), far = to !== pid && !reads(x.p, to, p); if(!p || (far && !about.pub)) return;
+    await tell(db, to, p, { from: far ? '' : d.actor, owner: pid, deck: far ? about.pub : d.deckId, dn: entry.n, ...ev }, pref); };
   if(op === 'post'){
     const n = { id: newId(), by: d.actor, name: d.name, x: d.message, t: Date.now(), pi: d.postId }; if(d.avatarId) n.av = d.avatarId;
+    if(publicId && (!par || par.pub === publicId)) n.pub = publicId;
     if(par){ n.re = par.re || par.id; n.to = par.id; }
-    so.cm = so.cm.concat([n]).slice(-MAX_CM);
+    so.cm = keepCm(so.cm.concat([n]), MAX_CM);
     await mark(); await st.setJSON(k, so);
-    await say(pid, { k: 'cmt', name: d.name, cid: n.id, x: snip(d.message) }, 'cmt');
-    for(const o of [...new Set(so.cm.map(q=>q.by))].filter(o=>o !== pid && !farHandle(o)).slice(0, 20)) await say(o, { k: 're', name: d.name, cid: n.id, x: snip(d.message) }, 'cmt');
+    await say(pid, n, { k: 'cmt', name: d.name, cid: n.id, x: snip(d.message) }, 'cmt');
+    for(const o of [...new Set(so.cm.map(q=>q.by))].filter(o=>o !== pid && !farHandle(o)).slice(0, 20)) await say(o, n, { k: 're', name: d.name, cid: n.id, x: snip(d.message) }, 'cmt');
     if(par && par.by !== d.actor) await fedNote(db, pid, par.by, 'reply', d.name, d.deckId, entry.n, n.id);
   } else if(op === 'edit'){ c.x = d.message; c.ed = Date.now(); await st.setJSON(k, so); }
   else if(op === 'delete'){ so.cm = so.cm.filter(o=>o !== c); await st.setJSON(k, so); }
@@ -99,9 +109,9 @@ export async function onFarComment(env, sub, d, pid, x, link, decks, underLimit)
     const first = on && !(c.lt || []).includes(d.actor); if(first) c.lt = (c.lt || []).concat([d.actor]);
     await mark(); await st.setJSON(k, so);
     if(first && farHandle(c.by)) await fedNote(db, pid, c.by, 'like', link.name, d.deckId, entry.n, c.id);
-    else if(first) await say(c.by, { k: 'clk', name: link.name, cid: c.id, x: snip(c.x) }, 'like');
+    else if(first) await say(c.by, c, { k: 'clk', name: link.name, cid: c.id, x: snip(c.x) }, 'like');
   }
-  return { o: await pageFor(db, so, pid, d.actor) };
+  return { o: await pageFor(db, visible(), pid, d.actor) };
 }
 /* the friendship is over: nothing of that person stays at these decks */
 export async function forgetFar(db, pid, other){
