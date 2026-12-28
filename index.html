@@ -11975,10 +11975,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.107';
+const APP_VERSION = '4.108';
 const CHANGELOG_NOTES = {
-  en: ['Friends: old chat messages erased'],
-  nl: ['Vrienden: oude chatberichten gewist']
+  en: ['Card page: swipe rolls like scrolling'],
+  nl: ['Kaartpagina: swipe rolt soepel uit']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -11987,6 +11987,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-28';
 const CHANGELOG_HISTORY = [
+  { v: '4.107', d: '2026-12-28', en: ['Friends: old chat messages erased'], nl: ['Vrienden: oude chatberichten gewist'] },
   { v: '4.106', d: '2026-12-28', en: ['Friends: the chat is gone again'], nl: ['Vrienden: de chat is er weer uit'] },
   { v: '4.105', d: '2026-12-28', en: ['Vehicles and Spacecraft can command', 'EDHREC: missing cards are back', 'EDHREC: High Lift lists are used now', 'Pairs: their own average deck', 'Themes show only real commanders'], nl: ['Vehicles en Spacecraft als commander', 'EDHREC: ontbrekende kaarten terug', 'EDHREC: High Lift-lijsten doen nu mee', 'Duo’s: hun eigen gemiddelde deck', 'Thema’s tonen alleen echte commanders'] },
   { v: '4.104', d: '2026-12-28', en: ['Shorter explanations with friends'], nl: ['Kortere uitleg bij vrienden'] },
@@ -35183,10 +35184,25 @@ function ccFlickSpeed(pts, now){
   const v = b > 0 ? -a / b : 0;
   return Math.max(-9, Math.min(9, v * (idle > 34 ? Math.exp(-(idle - 34) / 40) : 1)));
 }
-/* cards for a speed above CC_ONE: 3 px/ms 2, 3.6 four, 5 nine, 6.5 seventeen */
-function ccFlickCards(v){
-  const u = Math.max(0, Math.min(11, v) - CC_ONE);
-  return Math.max(2, Math.round(1 + 1.6 * u + 0.55 * u * u));
+/* 4.108: a flight moves as Android's own scrolling does. ccFlingDist: how far
+   the phone would roll on from this speed (px per ms); CC_SPL: its slowing
+   down, as [share of the time -> share of the way], quick at first and then
+   ever softer; it sets off at CC_SPL0 times the average speed. */
+const ccFlingDist = (v)=>v > 0 ? 778.4 * Math.pow(350 * v / 778.4, 1.7362) : 0;
+const CC_SPL0 = 2.857, CC_SPL = (()=>{
+  const out = [0]; let lo = 0;
+  for(let i = 1; i < 200; i++){
+    let a = lo, b = 1, x = 0;
+    for(let k = 0; k < 40; k++){ x = (a + b) / 2; if(3 * x * (1 - x) * ((1 - x) * 0.175 + x * 0.35) + x * x * x < i / 200) a = x; else b = x; }
+    lo = a; out.push(3 * x * (1 - x) * ((1 - x) * 0.5 + x) + x * x * x);
+  }
+  out.push(1); return out;
+})();
+const ccSpl = (p)=>{ if(p <= 0) return 0; if(p >= 1) return 1; const i = Math.floor(p * 200), f = p * 200 - i; return CC_SPL[i] + (CC_SPL[i + 1] - CC_SPL[i]) * f; };
+/* cards for a speed above CC_ONE, in a row of this pitch: the phone's own
+   distance, starting where one card ends */
+function ccFlickCards(v, pitch){
+  return Math.max(2, Math.round(1.51 + (ccFlingDist(Math.min(13, v)) - ccFlingDist(CC_ONE)) / (pitch || 350)));
 }
 /* meta.seq = { n, cur, src(i), open(i) }: the whole list, where we are in
    it, a picture for any card in it, and how to show card i. */
@@ -35318,10 +35334,10 @@ function cardCarousel(el, meta){
     try{ if(el._ccPin) el._ccPin(); }catch(e){}
   };
   /* 1.121: the row moves by the app's own hand -- the finger drags it, and
-     on letting go it glides to a card. 4.102: no steps any more. The row
+     on letting go it goes to a card. 4.102: no steps any more. The row
      leaves at the very speed the finger had and slows down from there:
-       up to CC_ONE px/ms  -> exactly one card on, quicker the quicker the swipe
-       above it            -> every bit faster brings it further (2, 3, 4 ...)
+       up to CC_ONE px/ms  -> exactly one card on, with a soft stop
+       above it            -> 4.108: rolls out as the phone's own scrolling
      A flight can be caught with a finger, or pushed on with another swipe. */
   const zoomOf = ()=>{ const w = strip.offsetWidth; return w ? (strip.getBoundingClientRect().width / w || 1) : 1; };
   const clampI = (i)=>Math.max(0, Math.min(S.n - 1, i));
@@ -35353,6 +35369,24 @@ function cardCarousel(el, meta){
     anim = requestAnimationFrame(step);
   };
   S.glide = glide;
+  /* 4.108: the row goes on from a finger. at(t) = where it is t ms after the
+     finger's last move; it is home once less than half a pixel is left. */
+  const coast = (i, at, max, since)=>{
+    stopAnim();
+    const to = i * S.pitch;
+    if(Math.abs(to - strip.scrollLeft) < 0.5){ strip.scrollLeft = to; land(i); return; }
+    S.moving = true; hero.classList.add('cc-moving'); aim = i;
+    let t0 = 0, px = strip.scrollLeft, pt = 0;
+    const step = (now)=>{
+      if(!t0) t0 = now - Math.max(4, Math.min(24, now - since));   // no frame stands still between finger and flight
+      const t = now - t0, x = at(t);
+      if(t >= max || Math.abs(to - x) < 0.5){ anim = 0; aim = null; vel = 0; strip.scrollLeft = to; land(i); return; }
+      if(t > pt) vel = (x - px) / (t - pt);
+      px = x; pt = t; strip.scrollLeft = x;
+      anim = requestAnimationFrame(step);
+    };
+    anim = requestAnimationFrame(step);
+  };
   let G = null;
   const ccTS = (e)=>{
     if(e.touches.length !== 1){ G = null; return; }
@@ -35374,12 +35408,13 @@ function cardCarousel(el, meta){
       if(Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)){ G.dead = true; return; }   // the page scrolls
       if(Math.abs(dx) < 8) return;
       G.eng = true; S.moving = true; hero.classList.add('cc-moving');
+      G.x0 = t.clientX - Math.sign(dx);   // 4.108: from here on the row sticks to the finger, without a jump
     }
     if(e.cancelable) e.preventDefault();
     const now = e.timeStamp || performance.now();
     G.pts.push([now, t.clientX]); if(G.pts.length > 24) G.pts.shift();
     const max = (S.n - 1) * S.pitch;
-    strip.scrollLeft = Math.max(0, Math.min(max, G.sl0 - dx / G.z));
+    strip.scrollLeft = Math.max(0, Math.min(max, G.sl0 - (t.clientX - G.x0) / G.z));
   };
   strip.addEventListener('touchmove', ccTM, {passive:false});
   const release = (ev)=>{
@@ -35396,21 +35431,25 @@ function cardCarousel(el, meta){
     // caught within a card of where it was going: count from that card, so
     // quick swipes one after another each bring one card
     const start = g.was && g.was.aim != null && Math.abs(g.was.aim - at0) <= 1 ? g.was.aim : Math.round(at0);
-    let target, dur;
-    if(av > CC_ONE){
-      // pushed on in flight: what speed was left comes on top
-      const push = g.was && Math.sign(g.was.vel) === Math.sign(v) ? Math.abs(g.was.vel) * 0.5 : 0;
-      target = clampI(start + Math.sign(v) * ccFlickCards(av + push));
-      dur = Math.max(260, Math.min(1100, 1.5 * Math.abs(target * S.pitch - x) / av));
-      S.fill(target); S.fill(nearest());   // the pictures where it lands first
-    } else {
-      // one card on -- or back, when it barely moved or the finger turned round
-      const dd = Math.abs(drag) > S.pitch * 0.06 ? Math.sign(drag) : 0, dv = av > 0.25 ? Math.sign(v) : 0;
-      target = clampI(start + (dd && dv && dd !== dv ? 0 : (dd || dv)));
-      dur = Math.max(130, Math.min(320, 1.9 * Math.abs(target * S.pitch - x) / Math.max(av, 0.6)));
-    }
     strip._noClickUntil = Date.now() + 250;
-    glide(target, dur, v);
+    const since = g.pts[g.pts.length - 1][0];
+    if(av > CC_ONE){
+      // pushed on in flight: the speed that was left comes on top, as with any list
+      const push = g.was && Math.sign(g.was.vel) === Math.sign(v) && now - g.pts[0][0] < 400 ? Math.abs(g.was.vel) : 0;
+      const sp = Math.min(13, av + push), target = clampI(start + Math.sign(v) * ccFlickCards(sp * g.z, S.pitch * g.z));
+      const way = target * S.pitch - x;
+      S.fill(target); S.fill(nearest());   // the pictures where it lands first
+      if(way * v > 0){ const dur = CC_SPL0 * Math.abs(way) / sp; coast(target, (t)=>x + way * ccSpl(t / dur), dur, since); }
+      else glide(target, 240);
+      return;
+    }
+    // one card on -- or back, when it barely moved or the finger turned round
+    const dd = Math.abs(drag) > S.pitch * 0.06 ? Math.sign(drag) : 0, dv = av > 0.25 ? Math.sign(v) : 0;
+    const target = clampI(start + (dd && dv && dd !== dv ? 0 : (dd || dv)));
+    const way = target * S.pitch - x, v0 = way * v > 0 ? v : 0;
+    // from the finger's own speed, without a push, to a soft stop
+    const dur = Math.max(140, Math.min(460, v0 ? CC_SPL0 * way / v0 : 460)), c = 3 - Math.min(3, Math.abs(way) > 1 ? v0 * dur / way : 0);
+    coast(target, (t)=>{ const q = 1 - Math.min(1, t / dur); return x + way * (1 - q * q * q * (1 + c * (1 - q))); }, dur, since);
   };
   strip.addEventListener('touchend', release, {passive:true});
   strip.addEventListener('touchcancel', release, {passive:true});
