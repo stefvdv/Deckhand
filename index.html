@@ -5802,6 +5802,7 @@ html.tag-typing:not(.desk) body > .overlay{bottom:0 !important;}
 .soc-list{display:flex;flex-direction:column;gap:14px;}
 .soc-h{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ink-text);}
 .soc-h span{opacity:.7;font-size:11.5px;}
+.soc-pub{display:inline-flex;width:14px;height:14px;opacity:.8;} .soc-pub svg{width:14px;height:14px;}
 .soc-x{font-size:14px;color:var(--ink-text);margin-top:3px;white-space:pre-wrap;word-break:break-word;}
 .soc-likes{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
 .soc-write{display:flex;gap:8px;align-items:center;position:relative;}
@@ -12086,10 +12087,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.117';
+const APP_VERSION = '4.118';
 const CHANGELOG_NOTES = {
-  en: ['See the friends of a mtgdeckhand friend', 'Binders work with mtgdeckhand.com', 'Binders: they need an update there first'],
-  nl: ['Zie vrienden van je mtgdeckhand-vriend', 'Mappen delen ook met mtgdeckhand.com', 'Mappen: daar eerst nog een update nodig']
+  en: ['Public decks: everyone can comment', 'Also from mtgdeckhand.com', 'Globe icon: a comment everyone can see'],
+  nl: ['Openbare decks: iedereen kan reageren', 'Ook vanaf mtgdeckhand.com', 'Wereldbol: reactie is voor iedereen']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -12098,6 +12099,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-28';
 const CHANGELOG_HISTORY = [
+  { v: '4.117', d: '2026-12-28', en: ['See the friends of a mtgdeckhand friend', 'Binders work with mtgdeckhand.com', 'Binders: they need an update there first'], nl: ['Zie vrienden van je mtgdeckhand-vriend', 'Mappen delen ook met mtgdeckhand.com', 'Mappen: daar eerst nog een update nodig'] },
   { v: '4.116', d: '2026-12-28', en: ['Comments work with mtgdeckhand.com', 'Comment on decks and cards over there', 'They need the update there first'], nl: ['Reacties ook met mtgdeckhand.com', 'Reageer daar op decks en kaarten', 'Daar is eerst nog een update nodig'] },
   { v: '4.115', d: '2026-12-28', en: ['Binders: Private or Friends, like decks', 'Binders: a lock shows who sees them', 'Friend’s binder: exact printing and foil'], nl: ['Mappen: Privé of Vrienden, net als decks', 'Mappen: slotje toont wie ze ziet', 'Map van vriend: juiste versie en foil'] },
   { v: '4.114', d: '2026-12-28', en: ['Friend’s deck: dots left, jump right', 'Big card: hold it to comment'], nl: ['Deck van vriend: stippen nu links', 'Grote kaart: houd vast = reageer'] },
@@ -24098,7 +24100,7 @@ function dlSocPaint(d){
   const html = dlSocHtml(d); if(!html){ box.remove(); return; }
   box.outerHTML = html; dlSocWire(d);
 }
-function dlSocTarget(d){ return d._view ? { pid: d._view.pid || d._view.far, id: d._view.id, name: d.name, own: false } : { pid: profPid(), id: d.id, name: d.name, own: true }; }
+function dlSocTarget(d){ return d._view && d._view.pub ? { pub: d._view.pub, id: d._view.pub, name: d.name, own: false } : d._view ? { pid: d._view.pid || d._view.far, id: d._view.id, name: d.name, own: false } : { pid: profPid(), id: d.id, name: d.name, own: true }; }
 function dlSocWire(d){
   const after = ()=>{ if(d._view) dvCountsRefresh(d); else profCountsRefresh(true); };
   document.getElementById('dlSocL')?.addEventListener('click', ()=>openDeckLikers(Object.assign(dlSocTarget(d), { onChange: after })));
@@ -24584,12 +24586,13 @@ function shTabsWire(root){
   root.querySelector('#shPub')?.addEventListener('click', ()=>{ if((state.shNav || {}).pub) return; _pub.n = 0; _pub.list = null; _pub.err = 0; go({ pub: 1 }); });
   root.querySelector('#shGrp')?.addEventListener('click', ()=>go({ grp: true }));
 }
-async function openPublicDeck(id){
+async function openPublicDeck(id, openSocial){   // 4.118: openSocial = from a message about a comment there
   const nl = appLang() === 'nl';
   let j = null; try{ j = await (await fetch(deckShareBase() + '/api/public/' + id, { cache: 'no-store', signal: AbortSignal.timeout(15000) })).json(); }catch(e){}
   if(!j || !j.ok || !j.deck || !j.deck.x){ toast(j ? (nl ? 'Dit deck is niet meer openbaar.' : 'This deck is no longer public.') : friendErr(null)); return; }
   await viewDeckShow(j.deck, { pid: '', id, pub: id, by: j.by, fid: (/^([0-9a-f]{16})@deckhand$/.exec(j.handle || '') || [])[1] || '', counts: { l: j.likes || 0, c: 0, me: 0 } });
-  dvCountsRefresh(getDeck(state.activeDeckId));
+  const d = getDeck(state.activeDeckId); dvCountsRefresh(d);
+  if(openSocial && d && d._view && d._view.pub === id) openDeckSocial(Object.assign(dlSocTarget(d), { onChange: ()=>dvCountsRefresh(d) }));
 }
 /* 4.85: every page about friends has one bar above the navigation, like a
    deck's: first the four pages, then what you can do on this one. A page
@@ -25493,7 +25496,7 @@ function profPid(){ try{ return localStorage.getItem(LS_PREFIX + PROF_PID_LS) ||
 function profPidSave(p){ if(p && /^[0-9a-f]{16}$/.test(p) && p !== profPid()){ try{ localStorage.setItem(LS_PREFIX + PROF_PID_LS, p); }catch(e){} } }
 function profEvDedupe(a){   // 3.43: the same note twice (a friend who accepted twice) shows once, the newest
   const seen = new Set(), out = [];
-  for(let i = a.length - 1; i >= 0; i--){ const e = a[i]; if(!e) continue; const key = [e.k, e.from || '', e.deck || '', e.gid || '', e.k === 'friend' ? '' : (e.x || ''), e.k === 'want' ? (e.name || '') : /@/.test(e.owner || '') ? (e.cid || '') + (e.name || '') : ''].join('|'); if(seen.has(key)) continue; seen.add(key); out.unshift(e); }
+  for(let i = a.length - 1; i >= 0; i--){ const e = a[i]; if(!e) continue; const key = [e.k, e.from || '', e.deck || '', e.gid || '', e.k === 'friend' ? '' : (e.x || ''), e.k === 'want' ? (e.name || '') : /@/.test(e.owner || '') || (!e.from && e.cid) ? (e.cid || '') + (e.name || '') : ''].join('|'); if(seen.has(key)) continue; seen.add(key); out.unshift(e); }
   return out;
 }
 function profEvents(){ try{ const a = JSON.parse(localStorage.getItem(LS_PREFIX + PROF_EV_LS) || '[]'); return Array.isArray(a) ? profEvDedupe(a.filter(e=>!(e && ['msg', 'bask', 'bgive', 'bno', 'bstop'].includes(e.k)))) : []; }catch(e){ return []; } }
@@ -25508,7 +25511,7 @@ function profAgo(t){
   const d = Math.round(h / 24); return d + (nl ? ' d' : ' d');
 }
 function profEventText(e){
-  const nl = appLang() === 'nl', w = e.name || (nl ? 'Een vriend' : 'A friend'), dn = e.dn || '';
+  const nl = appLang() === 'nl', w = e.name || (!e.from || /@/.test(e.from) ? (nl ? 'Iemand' : 'Someone') : nl ? 'Een vriend' : 'A friend'), dn = e.dn || '';
   if(!e.x && (e.k === 're' || e.k === 'clk') && /@/.test(e.owner || ''))   // 4.116: from the other server, without the text
     return e.k === 're' ? (nl ? `${w} antwoordde je bij ${dn || 'een deck'}` : `${w} answered you on ${dn || 'a deck'}`) : (nl ? `${w} vindt je reactie bij ${dn || 'een deck'} leuk` : `${w} likes your comment on ${dn || 'a deck'}`);
   switch(e.k){
@@ -25559,6 +25562,7 @@ function profEventOpen(e){
   }
   if(e.k === 'freq'){ openSharedSheet(null, null, 'fr'); showHit(`[data-rq="${e.from}"]`); return; }   // 4.78
   if(e.k === 'bnew'){ openColShared(profFriends().some(f=>f.pid === e.from) ? e.from : null); return; }
+  if((e.k === 're' || e.k === 'clk') && /^[0-9a-f]{32}$/.test(e.deck || '')){ openPublicDeck(e.deck, true); return; }   // 4.118: at a public deck of someone you do not know
   if(e.k === 're' || e.k === 'clk'){ profOpenFriendDeck(e.owner, e.deck, true); return; }
   if((e.k === 'new' || e.k === 'upd') && e.deck){ profOpenFriendDeck(e.from, e.deck, false); return; }
   if(e.k === 'gjoin' && e.gid){ openSharedSheet(null, e.gid); return; }
@@ -25596,7 +25600,7 @@ async function dvCountsRefresh(d){
   if(v.pub){   // 4.78
     const p = profKey(false) ? await profCall({ action: 'psoc', id: v.pub }, false) : null;
     if(!p || !p.ok) return;
-    v.mine = p.mine; v.counts = { l: p.likes || 0, c: 0, me: p.liked ? 1 : 0 };
+    v.mine = p.mine; v.counts = { l: p.likes || 0, c: p.c || 0, me: p.liked ? 1 : 0 };
     if(state.screen === 'decklist' && state.activeDeckId === d.id){ try{ updateDeckMeter(d); dlSocPaint(d); }catch(e){} }
     return;
   }
@@ -25611,7 +25615,7 @@ function dvToolsHtml(d){
   return `${desk ? '' : more /* 4.114 phone: as in your own deck, the dots at the far left and the jump at the far right */}
     ${v.by && desk ? `<span class="dv-by">${NL ? 'van' : 'by'} <b>${escapeHtml(v.by)}</b></span>` : ''}
     ${!v.pid && !v.pub ? '' : `<button class="dk-tool dv-t${c.me ? ' active' : ''}" id="dvLike" title="${NL ? 'Vind ik leuk' : 'Like'}"${desk ? ` data-lbl="${c.l} ${c.l === 1 ? 'like' : 'likes'}"` : ''}>${ICONS.thumb}${desk || !c.l ? '' : `<span class="dv-n">${c.l}</span>`}</button>`}
-    ${!v.pid && !v.cm ? '' : `<button class="dk-tool dv-t" id="dvCmt" title="${NL ? 'Reacties' : 'Comments'}"${desk ? ` data-lbl="${c.c} ${NL ? (c.c === 1 ? 'reactie' : 'reacties') : (c.c === 1 ? 'comment' : 'comments')}"` : ''}>${ICONS.chat}${desk || !c.c ? '' : `<span class="dv-n">${c.c}</span>`}</button>`}
+    ${!v.pid && !v.cm && !v.pub ? '' : `<button class="dk-tool dv-t" id="dvCmt" title="${NL ? 'Reacties' : 'Comments'}"${desk ? ` data-lbl="${c.c} ${NL ? (c.c === 1 ? 'reactie' : 'reacties') : (c.c === 1 ? 'comment' : 'comments')}"` : ''}>${ICONS.chat}${desk || !c.c ? '' : `<span class="dv-n">${c.c}</span>`}</button>`}
     <button class="dk-tool${state.dlSearchOpen ? ' active' : ''}" id="dockSearchBtn" title="${trS('Search deck')}"${desk ? ` data-lbl="${NL ? 'Zoek' : 'Find'}"` : ''}>${ICONS.search}</button>
     <button class="dk-tool" id="dvSave" title="${NL ? 'Bewaar bij mijn decks' : 'Save to my decks'}"${desk ? ` data-lbl="${NL ? 'Bewaar' : 'Save'}"` : ''}>${ICONS.heart}</button>
     ${desk ? more : `<button class="dk-tool" id="dlCatJump" title="${trS('Jump to section')}">${ICONS.burger}</button>`}`;
@@ -25924,16 +25928,18 @@ function farCmtSay(far, r){
    to write in sits at the bottom, the newest comment right above it. */
 async function openDeckSocial(o){
   const nl = appLang() === 'nl', T = (a, b)=>nl ? a : b;
-  if(!o || !o.pid || !o.id) return;
+  if(!o || !(o.pid || o.pub) || !o.id) return;
+  const at = o.pub ? { pub: o.pub } : { pid: o.pid, id: o.id };   // 4.118: a public deck goes by its own address
+  const mayPost = ()=>{ if(!o.pub || acctOn()) return true; openAccountSheet({ why: 1 }); return false; };
   let el = document.getElementById('socialSheet');
   if(!el){ el = document.createElement('div'); el.className = 'deckpick-scrim'; el.id = 'socialSheet'; }
   el.style.alignItems = 'flex-end';
   if(o.card) el.style.zIndex = 9000;   // 4.0: over the card's own sheet
   if(!el.isConnected){ brSheetOpen(el, 'socialSheet', ()=>{ try{ o.onChange && o.onChange(); }catch(e){} }); el.addEventListener('click', ev=>{ if(ev.target === el) brSheetClose('socialSheet'); }); }
   el.innerHTML = `<div class="deckpick bc-sheet" style="max-height:86vh;"><div class="status"><div class="spinner"></div></div></div>`;
-  const j = await profCall({ action: 'social', pid: o.pid, id: o.id }, false);
+  const j = await profCall(Object.assign({ action: 'social' }, at), false);
   if(!el.isConnected) return;
-  const far = String(o.pid).includes('@') ? o.pid.split('@')[1] + '.com' : '';   // 4.116: a deck on the other server
+  const far = String(o.pid || '').includes('@') ? o.pid.split('@')[1] + '.com' : '';   // 4.116: a deck on the other server
   const fail = (r, m)=>toast(farCmtSay(far, r) || m, 4000);
   if(!j || !j.ok){ el.querySelector('.bc-sheet').innerHTML = `<p class="hint">${escapeHtml(farCmtSay(far, j) || T('Kon de reacties niet laden \u2014 ben je online?', 'Could not load the comments \u2014 are you online?'))}</p>`; return; }
   const own = !!j.owner;
@@ -25950,7 +25956,7 @@ async function openDeckSocial(o){
     const count = (id)=>(kids[id] || []).reduce((a, k)=>a + 1 + count(k.id), 0);
     const who = (c)=>{ const f = c.mine ? shPerson(profPid()) : profFriends().concat(profFar()).find(x=>x.pid === c.by); return avHtml({ pid: c.mine ? '' : c.by || '', name: c.name, cpic: f && f.cpic, av: (f && f.av) || c.av }); };
     const one = (c, lvl)=>{ const n = count(c.id), shut = folds.has(c.id);
-      return `<div class="soc-t${lvl ? ' sub' : ''}${lvl > 4 ? ' deep' : ''}"><div class="soc-c${c.mine ? ' mine' : ''}" data-cmid="${escapeHtml(c.id)}">${who(c)}<div class="soc-b"><div class="soc-h"><b>${escapeHtml(c.name || T('Naamloos', 'No name'))}</b>${c.own ? `<i>${T('maker', 'owner')}</i>` : ''}<span>${escapeHtml(profAgo(c.t))}${c.ed ? ' · ' + T('aangepast', 'edited') : ''}</span></div>
+      return `<div class="soc-t${lvl ? ' sub' : ''}${lvl > 4 ? ' deep' : ''}"><div class="soc-c${c.mine ? ' mine' : ''}" data-cmid="${escapeHtml(c.id)}">${who(c)}<div class="soc-b"><div class="soc-h"><b>${escapeHtml(c.name || T('Naamloos', 'No name'))}</b>${c.own ? `<i>${T('maker', 'owner')}</i>` : ''}${c.publicReply && !o.pub ? `<em class="soc-pub" title="${T('Iedereen kan dit zien', 'Everyone can see this')}">${ICONS.globe}</em>` : ''}<span>${escapeHtml(profAgo(c.t))}${c.ed ? ' · ' + T('aangepast', 'edited') : ''}</span></div>
         <div class="soc-x">${c.card && !o.card ? `<span class="soc-card">${escapeHtml(c.card)}</span>` : ''}${cmtTextHtml(c.x, names)}</div>
         <div class="soc-f"><button type="button" class="soc-re soc-lk${c.me ? ' on' : ''}" ${c.mine ? 'disabled' : `data-clk="${escapeHtml(c.id)}"`} aria-label="${T('Leuk', 'Like')}"><span class="ib">${ICONS.thumb}</span>${c.l || ''}</button><button type="button" class="soc-re" data-re="${escapeHtml(c.id)}" data-rename="${escapeHtml(c.name || '')}">${T('Reageer', 'Reply')}</button>${c.mine ? `<button type="button" class="soc-re" data-ced="${escapeHtml(c.id)}">${T('Pas aan', 'Edit')}</button>` : ''}${c.del ? `<button type="button" class="soc-re" data-cdel="${escapeHtml(c.id)}">${T('Verwijder', 'Delete')}</button>` : ''}${n && !lvl ? `<button type="button" class="soc-re soc-fold" data-cfold="${escapeHtml(c.id)}" aria-expanded="${!shut}">${shut ? T(`Toon ${n} ${n === 1 ? 'antwoord' : 'antwoorden'}`, `Show ${n} ${n === 1 ? 'reply' : 'replies'}`) : T('Verberg', 'Hide')}</button>` : ''}</div></div></div>
         ${n && !shut ? kids[c.id].map(k=>one(k, lvl + 1)).join('') : ''}</div>`; };
@@ -25961,19 +25967,25 @@ async function openDeckSocial(o){
         : `<p class="hint" style="margin:0;">${T('Nog geen reacties.', 'No comments yet.')}</p>`}</div>
       ${far ? '' : `<div class="soc-likes">${own ? '' : `<button type="button" class="${j.liked ? 'primary-btn' : 'ghost-btn'}" id="socLike" style="margin:0;display:flex;align-items:center;gap:6px;"><span class="ib" style="margin:0;">${ICONS.thumb}</span>${j.liked ? T('Leuk gevonden', 'Liked') : T('Leuk', 'Like')}</button>`}
         <span class="hint" style="margin:0;">${j.likes ? `${j.likes} \u00d7 ${T('leuk', 'liked')}${j.likers && j.likers.length ? ': ' + escapeHtml(j.likers.filter(Boolean).join(', ')) : ''}` : T('Nog geen likes', 'No likes yet')}</span></div>`}
-      <div class="bc-head"><div><b>${escapeHtml(o.name || T('Deck', 'Deck'))}</b><span>${far ? T('Reacties op ', 'Comments on ') + escapeHtml(far) : own ? T('Likes en reacties van je vrienden', 'Likes and comments from your friends') : T('Likes en reacties', 'Likes and comments')}</span></div></div>
+      <div class="bc-head"><div><b>${escapeHtml(o.name || T('Deck', 'Deck'))}</b><span>${far ? T('Reacties op ', 'Comments on ') + escapeHtml(far) : o.pub ? T('Iedereen kan lezen wat je hier schrijft', 'Everyone can read what you write here') : own ? T('Likes en reacties', 'Likes and comments') : T('Likes en reacties', 'Likes and comments')}</span></div></div>
     </div>`;
     el.querySelector('#socLike')?.addEventListener('click', async ()=>{
-      const r = await profCall({ action: 'like', pid: o.pid, id: o.id, on: !j.liked }, false);
-      if(r && r.ok){ j.liked = r.liked; j.likes = r.likes; const me = proMyName() || T('jij', 'you'); j.likers = (j.likers || []).filter(x=>x !== me); if(j.liked) j.likers.push(me); paint(); }
+      if(!mayPost()) return;
+      const r = await profCall(o.pub ? { action: 'plike', id: o.pub, on: !j.liked } : { action: 'like', pid: o.pid, id: o.id, on: !j.liked }, false);
+      if(r && r.ok){ j.liked = r.liked; j.likes = r.likes; const me = proMyName() || T('jij', 'you'); if(!o.pub){ j.likers = (j.likers || []).filter(x=>x !== me); if(j.liked) j.likers.push(me); } paint(); }
       else toast(T('Dat lukte niet \u2014 ben je online?', 'That did not work \u2014 are you online?'));
     });
     const send = async ()=>{
-      const inp = el.querySelector('#socX'), x = (inp.value || '').trim(); if(!x) return;
+      const inp = el.querySelector('#socX'), x = (inp.value || '').trim(); if(!x || sending || !mayPost()) return;
       if(!proMyName()) await profEnsureName();
+      const publicReply = !far && !o.pub && !!reTo && (j.comments || []).some(c=>c.id === reTo.id && c.publicReply);
+      if(publicReply){   // after Remo's patch: an answer to a public comment is public too
+        const yes = await new Promise(done=>{ openInAppConfirm(T('Dit deck is openbaar. Iedereen kan je antwoord zien. Plaatsen?', 'This deck is public. Everyone can see your reply. Post it?'), done, { ok: T('Plaats', 'Post') }); });
+        if(!yes || !el.isConnected) return;
+      }
       if(sending) return; sending = true;
       const k = x + '|' + (reTo ? reTo.id : ''); if(tryX !== k){ tryX = k; tryId = far && crypto.randomUUID ? crypto.randomUUID() : ''; }   // 4.116: sent again after silence, it is still one comment
-      let r = null; try{ r = await profCall(Object.assign({ action: 'comment', pid: o.pid, id: o.id, x }, o.card ? { card: o.card } : {}, reTo ? { re: reTo.id } : {}, tryId ? { pi: tryId } : {}), false); }finally{ sending = false; }
+      let r = null; try{ r = await profCall(Object.assign({ action: 'comment', x }, at, o.card ? { card: o.card } : {}, reTo ? { re: reTo.id } : {}, publicReply ? { publicReply: true } : {}, tryId ? { pi: tryId } : {}), false); }finally{ sending = false; }
       if(!el.isConnected) return;
       if(r && r.ok){ tryX = ''; if(reTo) folds.delete(reTo.id); j.comments = r.comments || (j.comments || []).concat([r.comment]); reTo = null; paint(); }
       else fail(r, T('Plaatsen lukte niet \u2014 ben je online?', 'Posting failed \u2014 are you online?'));
@@ -25989,20 +26001,20 @@ async function openDeckSocial(o){
       const c = j.comments.find(x=>x.id === b.dataset.ced); if(!c) return;
       openInAppPrompt(T('Reactie aanpassen', 'Edit comment'), '', c.x, async (v)=>{
         const x = String(v || '').trim(); if(!x || x === c.x) return;
-        const r = await profCall({ action: 'cedit', pid: o.pid, id: o.id, cid: c.id, x }, false);
+        const r = await profCall(Object.assign({ action: 'cedit', cid: c.id, x }, at), false);
         if(r && r.ok){ if(r.comments) j.comments = r.comments; else { c.x = r.x; c.ed = r.ed; } paint(); } else fail(r, T('Dat lukte niet \u2014 ben je online?', 'That did not work \u2014 are you online?'));
       });
       const p = document.getElementById('inAppPrompt'); if(p) p.style.zIndex = 9300;
     }));
     el.querySelectorAll('[data-clk]').forEach(b=>b.addEventListener('click', async ()=>{
-      const c = j.comments.find(x=>x.id === b.dataset.clk); if(!c) return;
-      const r = await profCall({ action: 'clike', pid: o.pid, id: o.id, cid: c.id, on: !c.me }, false);
+      const c = j.comments.find(x=>x.id === b.dataset.clk); if(!c || !mayPost()) return;
+      const r = await profCall(Object.assign({ action: 'clike', cid: c.id, on: !c.me }, at), false);
       if(r && r.ok){ if(r.comments) j.comments = r.comments; else { c.l = r.likes; c.me = r.liked; } paint(); } else fail(r, T('Dat lukte niet \u2014 ben je online?', 'That did not work \u2014 are you online?'));
     }));
     el.querySelectorAll('[data-cdel]').forEach(b=>b.addEventListener('click', ()=>{
       openInAppConfirm(T('Deze reactie verwijderen?', 'Delete this comment?'), async ok=>{
         if(!ok) return;
-        const r = await profCall({ action: 'uncomment', pid: o.pid, id: o.id, cid: b.dataset.cdel }, false);
+        const r = await profCall(Object.assign({ action: 'uncomment', cid: b.dataset.cdel }, at), false);
         if(r && r.ok){ j.comments = r.comments || j.comments.filter(c=>c.id !== b.dataset.cdel); paint(); } else fail(r, T('Dat lukte niet \u2014 ben je online?', 'That did not work \u2014 are you online?'));
       }, { ok: T('Verwijder', 'Delete'), danger: true });
     }));
@@ -26557,7 +26569,7 @@ function cmpShow(d, bName, B){
 /* 4.114, 4.116: the deck of a friend on the other server, while that server takes no comments; a tap says so */
 function cmtFar(d){ const v = d && d._view; return !!(v && v.far && !v.cm); }
 function csCardCmtHtml(d){
-  if(!d || !(d._view ? d._view.pid || d._view.far : (deckIsPublic(d) && profKey(false)))) return '';
+  if(!d || !(d._view ? d._view.pid || d._view.far || d._view.pub : (deckIsPublic(d) && profKey(false)))) return '';
   return `<div class="cs-xrow"><button class="ghost-btn" id="csCardCmt"><span class="ib">${ICONS.chat}</span>${appLang() === 'nl' ? 'Reageer op deze kaart' : 'Comment on this card'}</button></div>`;
 }
 /* 3.43, 4.79: the messages drop from the button at the top left, the newest
@@ -48279,7 +48291,7 @@ function aboutHtml(){
     ['Wis je de app, dan is alles weg', 'app-gegevens wissen, de app verwijderen of je telefoon resetten haalt alles mee. Daarom zet de Android-app elke dag vanzelf een back-up in Downloads/Deckhand: die blijft staan als je de app wist of opnieuw installeert. Gaat je telefoon zelf verloren, dan helpt alleen een bestand in je eigen cloud (Extra\u2019s → Back-up).'],
     ['Je account', 'de Deckhand-site (Cloudflare) bewaart je e-mailadres, je naam en een nummer dat Google voor jou gebruikt, met een kopie van je decks, collectie, mappen, tags en instellingen. Kies je een wachtwoord, dan verlaat dat je toestel nooit: de site krijgt en bewaart alleen een versleutelde vingerafdruk. Met wachtwoord controleren we niet of het e-mailadres van jou is, en herstellen per mail kan nog niet. Je vrienden zien je naam, nooit je e-mailadres. In Extra\u2019s \u2192 Account verwijder je alles; reacties die je bij anderen schreef blijven staan.'],
     ['Gedeelde decks', 'deel je een deck met een link, dan staat dat deck (met primer, potjes en wijzigingen) op de Deckhand-site (Cloudflare) en kan iedereen met de link het zien, tot je op Stop met delen tikt.'],
-    ['Vrienden, likes en reacties', 'wat je met vrienden deelt (decks, mappen, Wants) staat op de Deckhand-site (Cloudflare), samen met likes en reacties. Alleen je vrienden en speelgroepen zien het. Wie jouw hele naam of adres kent, kan je een verzoek sturen; jij beslist. Een map uit je collectie is privé tot jij hem op Vrienden zet. Zet je een deck op Openbaar, dan kan iedereen het vinden, met jouw naam en ID en zonder je potjes. Vrienden zien wanneer je er voor het laatst was en ongeveer wat je doet, zoals \u201cBewerkt een deck\u201d; dat zet je uit bij Meldingen instellen, onder je berichten. Word je vrienden met iemand op mtgdeckhand.com, de Deckhand van Remo, dan krijgt die site je naam, je ID, sinds wanneer je meedoet en de kaart op je profiel. Die vriend ziet daar ook de decks die op Vrienden of Openbaar staan, zonder je potjes. Die site bewaart ze niet. Ook de mappen die je op Vrienden zet en de namen van je vrienden kan die vriend daar bekijken. Reageer je op een deck van een vriend daar, dan bewaart die site je reactie, met je naam en profielplaatje; reacties op jouw decks staan bij ons.'],
+    ['Vrienden, likes en reacties', 'wat je met vrienden deelt (decks, mappen, Wants) staat op de Deckhand-site (Cloudflare), samen met likes en reacties. Alleen je vrienden en speelgroepen zien het. Wie jouw hele naam of adres kent, kan je een verzoek sturen; jij beslist. Een map uit je collectie is privé tot jij hem op Vrienden zet. Zet je een deck op Openbaar, dan kan iedereen het vinden, met jouw naam en ID en zonder je potjes, en kan elke ingelogde speler er reageren. Vrienden zien wanneer je er voor het laatst was en ongeveer wat je doet, zoals \u201cBewerkt een deck\u201d; dat zet je uit bij Meldingen instellen, onder je berichten. Word je vrienden met iemand op mtgdeckhand.com, de Deckhand van Remo, dan krijgt die site je naam, je ID, sinds wanneer je meedoet en de kaart op je profiel. Die vriend ziet daar ook de decks die op Vrienden of Openbaar staan, zonder je potjes. Die site bewaart ze niet. Ook de mappen die je op Vrienden zet en de namen van je vrienden kan die vriend daar bekijken. Reageer je op een deck van een vriend daar, dan bewaart die site je reactie, met je naam en profielplaatje; reacties op jouw decks staan bij ons.'],
     ['Links van en naar mtgdeckhand.com', 'wie jouw uitnodiging of decklink opent en die app gebruikt, kan daar verder: vrienden worden of het deck overnemen. Plak je een link van mtgdeckhand.com, dan haalt onze site dat deck daar op. Van jou gaat niets mee en het deck wordt niet bewaard. Andersom kan die site een deck ophalen dat jij met een link deelde, zonder je naam.'],
     ['De verhuizing', 'toen Deckhand naar een nieuw adres ging, gingen je gegevens één keer via de Deckhand-site (Cloudflare) van het oude naar het nieuwe adres, met een eenmalige code. Zodra de app ze ophaalt, zijn ze daar weer weg.'],
     ['Beschermde opslag', 'de app vraagt Android of zijn opslag beschermd mag blijven, zodat het systeem hem niet opruimt als je telefoon vol raakt. In Extra\u2019s → Back-up zie je of dat gelukt is.']
@@ -48294,7 +48306,7 @@ function aboutHtml(){
     ['Clear the app and it is all gone', 'clearing app data, uninstalling or resetting your phone takes everything with it. That is why the Android app puts a backup in Downloads/Deckhand by itself every day: it stays when you clear or reinstall the app. If the phone itself is lost, only a file in your own cloud helps (Extras → Backup).'],
     ['Your account', 'the Deckhand site (Cloudflare) keeps your email address, your name and a number Google uses for you, with a copy of your decks, collection, binders, tags and settings. Choose a password and it never leaves your device: the site gets and keeps only a scrambled fingerprint. With a password we do not check that the email address is yours, and a reset by mail is not possible yet. Friends see your name, never your email address. Extras \u2192 Account deletes it all; comments you wrote on other people\u2019s decks stay.'],
     ['Shared decks', 'share a deck by link and that deck (with primer, games and changes) is kept on the Deckhand site (Cloudflare), where anyone with the link can see it, until you tap Stop sharing.'],
-    ['Friends, likes and comments', 'what you share with friends (decks, binders, Wants) is kept on the Deckhand site (Cloudflare), together with likes and comments. Only your friends and playgroups see it. Whoever knows your whole name or address can send you a request; you decide. A binder from your collection is private until you set it to Friends. Set a deck to Public and everyone can find it, with your name and ID and without your games. Friends see when you were last here and roughly what you do, such as \u201cEditing a deck\u201d; switch that off under Notification settings, below your messages. Befriend someone on mtgdeckhand.com, Remo\u2019s Deckhand, and that site gets your name, your ID, since when you play here and the card on your profile. That friend also sees the decks you set to Friends or Public, without your games. That site does not keep them. That friend can also view the binders you set to Friends and the names of your friends. When you comment on a deck of a friend there, that site keeps your comment, with your name and profile picture; comments on your decks are kept here.'],
+    ['Friends, likes and comments', 'what you share with friends (decks, binders, Wants) is kept on the Deckhand site (Cloudflare), together with likes and comments. Only your friends and playgroups see it. Whoever knows your whole name or address can send you a request; you decide. A binder from your collection is private until you set it to Friends. Set a deck to Public and everyone can find it, with your name and ID and without your games, and every signed-in player can comment on it. Friends see when you were last here and roughly what you do, such as \u201cEditing a deck\u201d; switch that off under Notification settings, below your messages. Befriend someone on mtgdeckhand.com, Remo\u2019s Deckhand, and that site gets your name, your ID, since when you play here and the card on your profile. That friend also sees the decks you set to Friends or Public, without your games. That site does not keep them. That friend can also view the binders you set to Friends and the names of your friends. When you comment on a deck of a friend there, that site keeps your comment, with your name and profile picture; comments on your decks are kept here.'],
     ['Links to and from mtgdeckhand.com', 'whoever opens your invite or deck link and uses that app can go on there: become friends or take the deck. Paste a link from mtgdeckhand.com and our site fetches that deck there. Nothing about you goes along and the deck is not kept. The other way round, that site can fetch a deck you shared by link, without your name.'],
     ['The move', 'when Deckhand went to a new address, your data went once through the Deckhand site (Cloudflare) from the old address to the new one, with a one-time code. As soon as the app picks it up, it is gone from there.'],
     ['Protected storage', 'the app asks Android to keep its storage protected, so the system does not clean it up when your phone runs full. Extras → Backup shows whether that worked.']
