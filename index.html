@@ -1839,6 +1839,8 @@ img.art-missing::after{
 }
 .art-missing-holder{display:block !important;width:100% !important;}
 .empty-note{color:var(--sub-text);font-size:14px;text-align:center;padding:12px 10px;}
+.far-note{display:flex;flex-direction:column;align-items:center;gap:10px;}   /* 4.103 */
+.far-note .far-again{margin:0;width:auto;min-height:40px;padding:0 22px;}
 .status{text-align:center;color:var(--sub-text);font-size:14px;padding:16px;}
 #searchResultsBox > .status:only-child{
   position:fixed;left:50%;top:44%;transform:translate(-50%,-50%);
@@ -11960,18 +11962,19 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.102';
+const APP_VERSION = '4.103';
 const CHANGELOG_NOTES = {
-  en: ['Card page: swipe follows your speed', 'Card page: tap stops a fast swipe', 'Card page: swipe again to go further'],
-  nl: ['Kaartpagina: swipe volgt je snelheid', 'Kaartpagina: tik stopt snelle swipe', 'Kaartpagina: swipe door = nog verder']
+  en: ['mtgdeckhand friends: see their decks', 'They see your shared decks there too'],
+  nl: ['mtgdeckhand-vrienden: bekijk hun decks', 'Zij zien daar ook jouw gedeelde decks']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
    above and set APP_DATE. The start-up note shows every release since the
    player's last visit; Extras -> What's new shows the past month (the
    button appears once there is a history: 1.0 is the starting point). */
-const APP_DATE = '2026-12-27';
+const APP_DATE = '2026-12-28';
 const CHANGELOG_HISTORY = [
+  { v: '4.102', d: '2026-12-27', en: ['Card page: swipe follows your speed', 'Card page: tap stops a fast swipe', 'Card page: swipe again to go further'], nl: ['Kaartpagina: swipe volgt je snelheid', 'Kaartpagina: tik stopt snelle swipe', 'Kaartpagina: swipe door = nog verder'] },
   { v: '4.101', d: '2026-12-27', en: ['Commander card page: minus button', 'Commander: to main deck or maybeboard', 'Change Commander: picker stays open'], nl: ['Kaartpagina commander: min-knop erbij', 'Commander: naar main deck of maybeboard', 'Commander wisselen: keuze blijft open'] },
   { v: '4.100', d: '2026-12-27', en: ['Bulk edit: card names as you type', 'Bulk edit: unknown names underlined', 'Card lists: same help when importing', 'Collection: + hides behind open filter'], nl: ['Bulk bewerken: kaartnamen tijdens typen', 'Bulk bewerken: onbekende naam onderlijnd', 'Ook bij importeren en andere lijsten', 'Collectie: + weg bij open filter'] },
   { v: '4.99', d: '2026-12-27', en: ['Wants: filter finds every set now', 'Wants: shows the card from that set', 'Binder: filter lists that binder’s sets'], nl: ['Wants: filter vindt nu elke set', 'Wants: toont de kaart uit die set', 'Map: filter toont sets uit die map'] },
@@ -23584,6 +23587,54 @@ function profReqs(){ try{ const o = JSON.parse(localStorage.getItem(LS_PREFIX + 
 /* 4.80: friends on the other Deckhand server. They stay apart from
    profFriends(): no decks, trades or games with them, only the profile. */
 function profFar(){ return profReqs().fed.friends || []; }
+/* 4.103: the decks friends on mtgdeckhand.com share. Only in memory, five
+   minutes at most: never in the storage, the sync or a backup. */
+const _farDecks = new Map(), FAR_KEEP = 300000;
+function farDecksOf(pid){ const m = _farDecks.get(pid); return m && m.decks && Date.now() - m.t < FAR_KEEP ? m.decks : null; }
+function farFriend(x){ return Object.assign({}, x, { decks: farDecksOf(x.pid) || [] }); }
+function farDecksState(pid){ const m = _farDecks.get(pid); return farDecksOf(pid) ? 'ok' : m && m.err ? m.err : 'wait'; }
+let _farBusy = '';
+async function farDecksLoad(pid, again){
+  const far = profFar().filter(x=>!pid || x.pid === pid), now = Date.now(), k = pid || '*';
+  for(const id of [..._farDecks.keys()]) if(!profFar().some(x=>x.pid === id)) _farDecks.delete(id);
+  if(!far.length || _farBusy === '*' || _farBusy === k || !(again || far.some(x=>{ const m = _farDecks.get(x.pid); return !m || now - m.at > 60000; }))) return;
+  const sig = ()=>far.map(x=>farDecksState(x.pid) + JSON.stringify(farDecksOf(x.pid))).join(), was = sig();
+  _farBusy = k; let j = null;
+  try{ j = await profCall(Object.assign({ action: 'fdecks' }, pid ? { pid } : {}), false); }finally{ _farBusy = ''; }
+  if(!profKey(false)) return;
+  far.forEach(x=>{
+    const l = j && j.ok && j.lists ? j.lists[x.pid] : j && j.ok ? { error: 'friend' } : { error: 'down' }, m = _farDecks.get(x.pid);
+    if(!l){ if(!j.more) _farDecks.set(x.pid, { err: 'friend', at: Date.now() }); return; }
+    if(Array.isArray(l.decks)) _farDecks.set(x.pid, { at: Date.now(), t: Date.now() - (+l.age || 0), decks: l.decks.map(d=>Object.assign({}, d, { img: artOfId(d.art), v: '' })) });
+    else _farDecks.set(x.pid, l.error === 'friend' || !m ? { err: l.error, at: Date.now() } : Object.assign({}, m, { err: l.error, at: Date.now() }));   // an outage leaves what was just shown
+  });
+  if((sig() !== was || again) && state.screen === 'decks' && state.folderNav === SHARED_NAV && !document.querySelector('.deckpick-scrim')) keepFoot(render);
+  if(j && j.ok && j.more && !pid) setTimeout(()=>{ if(state.folderNav === SHARED_NAV) farDecksLoad('', 1); }, 1500);
+}
+/* draw again while what you look at stays where it is */
+function keepFoot(f){
+  const E = document.documentElement, low = E.scrollHeight - window.scrollY; f();
+  if(!readsDown()) try{ window.scrollTo(0, Math.max(0, E.scrollHeight - low)); }catch(e){}
+}
+function farDecksSay(x){
+  const T = (a, b)=>appLang() === 'nl' ? a : b, h = escapeHtml(x.far || 'mtgdeckhand.com'), n = escapeHtml(x.name || T('Deze persoon', 'This person'));
+  return { ok: T(`${n} deelt nog geen decks.`, `${n} shares no decks yet.`), wait: T('Decks laden…', 'Loading decks…'), off: T(`Decks bekijken van ${h} kan nog niet.`, `Viewing decks from ${h} is not possible yet.`),
+    friend: T(`${h} laat de decks nog niet zien. Probeer het later nog eens.`, `${h} does not show the decks yet. Try again later.`) }[farDecksState(x.pid)]
+    || T(`${h} antwoordt nu niet. De decks zijn even niet te zien.`, `${h} does not answer now. The decks cannot be shown for a moment.`);
+}
+function farAgainBtn(x){ return ['ok', 'wait', 'off'].includes(farDecksState(x.pid)) ? '' : `<button type="button" class="ghost-btn far-again" data-faragain="${escapeHtml(x.pid)}">${appLang() === 'nl' ? 'Opnieuw' : 'Try again'}</button>`; }
+async function farDeckOpen(pid, id){
+  const nl = appLang() === 'nl', T = (a, b)=>nl ? a : b, x = profFar().find(f=>f.pid === pid) || {};
+  const j = await profCall({ action: 'fdeck', pid, id }, false), e = j && j.error;
+  if(j && j.ok && j.deck){
+    if(document.getElementById('sharedSheet')?.isConnected){ brSheetClose('sharedSheet'); await brAfterPop(); }
+    await viewDeckShow(peerToShare(j.deck, j.server), { pid: '', id, peer: j.server, by: x.name || j.server }); return; }
+  toast(e === 'gone' ? T('Dit deck wordt niet meer gedeeld.', 'This deck is no longer shared.') : e === 'friend' ? T('Je kunt dit deck niet meer bekijken.', 'You can no longer view this deck.')
+    : e === 'limit' || e === 'account' ? friendErr(j) : T(`${x.far || 'mtgdeckhand.com'} antwoordt nu niet. Probeer het zo nog eens.`, `${x.far || 'mtgdeckhand.com'} does not answer now. Try again in a moment.`), 4500);
+  if(e === 'friend') _farDecks.delete(pid);
+  const m = _farDecks.get(pid); if(e === 'gone' && m && m.decks) m.decks = m.decks.filter(d=>d.id !== id);
+  if((e === 'gone' || e === 'friend') && state.folderNav === SHARED_NAV) keepFoot(render);
+}
 function frSeenAt(pid){ return (state._frSeen || {})[pid] || 0; }
 function frAgo(pid){ return Date.now() + (state._srvSkew || 0) - frSeenAt(pid); }   // the server's clock, not the phone's
 function frOnline(pid){ return !!frSeenAt(pid) && frAgo(pid) < (String(pid).includes('@') ? 120000 : 200000); }   // 4.79: the open app reports every two minutes
@@ -23741,7 +23792,7 @@ async function profPublish(){
       let snap; try{ snap = await deckSharePayload(d); }catch(e){ continue; }
       const h = profHash(JSON.stringify(snap));
       const L = deckLeaders(d)[0], cv = deckCoverCard(d);
-      const e = { id: d.id, n: d.name || '', cmdr: L ? L.name : '', img: cv ? (cardImageMed(cv) || '') : '', fmt: deckFormat(d), ci: deckColorIdentity(d).join(''), h, f: d.folderId || '', v: deckVis(d) === 'public' ? 'public' : 'friends', b: deckBrkOf(d) };
+      const e = { id: d.id, n: d.name || '', cmdr: L ? L.name : '', c2: (deckLeaders(d)[1] || {}).name || '', img: cv ? (cardImageMed(cv) || '') : '', fmt: deckFormat(d), ci: deckColorIdentity(d).join(''), h, f: d.folderId || '', v: deckVis(d) === 'public' ? 'public' : 'friends', b: deckBrkOf(d) };
       if(d.folderId) addChain(d.folderId);
       // 3.39: only a change in its cards tells friends "changed" (not prices)
       e.ch = profHash(deckLeaders(d).map(c=>c.name).concat((d.cards || []).map(c=>(c.qty || 1) + ' ' + c.name)).sort().join('|'));
@@ -24361,10 +24412,10 @@ function sharedTitle(){
   return shTabNow() === 'dk' ? (nl ? 'GEDEELDE DECKS' : 'SHARED DECKS') : nl ? 'VRIENDEN' : 'FRIENDS';
 }
 function shDeckTile(d, o){   // 4.80: as in Remo's Deckhand -- who sees it and the bracket on one label, the colours opposite
-  o = o || {}; const ci = (d.ci || '').split('').filter(c=>/[WUBRGC]/.test(c)), v = o.pub || d.v === 'public' ? 'public' : 'friends', f = d.fmt || 'commander';
+  o = o || {}; const ci = (d.ci || '').split('').filter(c=>/[WUBRGC]/.test(c)), v = o.pub || d.v === 'public' ? 'public' : 'friends', f = d.fmt || 'commander', who = o.pub || d.v;   // 4.103: the other server does not say who else sees it
   return `<div class="deck-tile sd" data-${o.attr || 'fdeck'}="${escapeHtml(d.id)}"${o.pid ? ` data-fpid="${o.pid}"` : ''}>
       <div class="art" style="${d.img ? `background-image:url('${escapeHtml(artCropFrom(d.img))}')` : ''}">${d.img ? '' : `<div class="ph">${fmtFolderGlyph(f, 34)}</div>`}</div>
-      <span class="sd-pill" title="${deckVisName(v)}">${visIco(v)}${d.b ? `<b>B${+d.b}</b>` : ''}</span>${ci.length ? `<span class="sd-ci">${ci.map(c=>manaIconSvg(c, 16)).join('')}</span>` : ''}
+      ${who || d.b ? `<span class="sd-pill"${who ? ` title="${deckVisName(v)}"` : ''}>${who ? visIco(v) : ''}${d.b ? `<b>B${+d.b}</b>` : ''}</span>` : ''}${ci.length ? `<span class="sd-ci">${ci.map(c=>manaIconSvg(c, 16)).join('')}</span>` : ''}
       <div class="body"><div class="nm">${escapeHtml(d.n || '')}</div><div class="meta">${o.extra || `<span>${f === 'commander' ? '' : escapeHtml(fmtLabelOf(f)) + (d.t ? ' \u00b7 ' : '')}${d.t ? profAgoLong(d.t) : ''}</span>`}</div></div>
     </div>`;
 }
@@ -24736,15 +24787,17 @@ function sharedPageHtml(){
       return `<div class="fr-h${off ? ' shut' : ''}"><button type="button" class="fr-n" data-fperson="${x.pid}">${avHtml(x)}<b>${escapeHtml(x.name || T('Naamloos', 'No name'))} · ${ds.length}</b></button><button type="button" class="fr-f" data-frfold="${x.pid}" aria-expanded="${!off}" aria-label="${T('Decks tonen of verbergen', 'Show or hide decks')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></div>`
         + (off ? '' : grid(ds.slice(0, MAXD).map(d=>shDeckTile(d, { pid: x.pid })).join('')) + (ds.length > MAXD ? `<button type="button" class="ghost-btn" data-fperson="${x.pid}" style="margin:0;">${T(`Alle ${ds.length} decks`, `All ${ds.length} decks`)}</button>` : '')); };
     const by = (a, b)=>(frSeenAt(b.pid) - frSeenAt(a.pid)) || (a.name || '').localeCompare(b.name || '');
-    const ppl = capFriends(), dks = friends.filter(x=>(x.decks || []).length).sort(by), nd = dks.reduce((a, x)=>a + x.decks.length, 0);
+    const ppl = capFriends(), dks = friends.concat(profFar().map(farFriend)).filter(x=>(x.decks || []).length).sort(by), nd = dks.reduce((a, x)=>a + x.decks.length, 0);
     const none = `<div class="empty-note">${T('Nog geen vrienden.', 'No friends yet.')}${infoBtnHtml(mInfo + ' ' + T('Zoek een vriend op naam, nodig iemand uit, of vul de code in die je kreeg. Houd daarna een deck vast en kies bij Zichtbaar wie het mag zien.', 'Find a friend by name, invite someone, or enter the code you got. Then hold a deck and choose under Visible who may see it.'))}</div>`;
+    const farL = profFar(), farX = farL.find(x=>!['ok', 'off', 'wait'].includes(farDecksState(x.pid))) || (!dks.length && farL.find(x=>farDecksState(x.pid) === 'wait'));   // 4.103: an outage is said, never shown as "no decks"
+    const farNote = farX ? `<div class="empty-note far-note"><span>${farDecksSay(farX)}</span>${farAgainBtn(farX)}</div>` : '';
     const me = shPerson(profPid());
     body = `${shTabsBar(tab, shTool('id="shAdd"', SH_ICO.add, T('Vriend zoeken', 'Find a friend')))}
       ${tab === 'fr' ? `${rqBox(T('Vriendschapsverzoeken', 'Friend requests'), rq.inc, true)}${rqBox(T('Verstuurde verzoeken', 'Sent requests'), rq.out, false)}
       ${ppl.length ? `<div class="fr-list">${ppl.map(x=>frRowHtml(x)).join('')}</div>` : none}
       ${me ? frRowHtml(me) : ''}
       <div class="pgm-box" data-xbox="" data-xk="nolend">${xListHtml('', 'nolend')}</div>`
-      : dks.length ? dks.map(sec).join('') : ppl.length ? `<div class="empty-note">${T('Je vrienden delen nog geen decks.', 'Your friends share no decks yet.')}${infoBtnHtml(mInfo)}</div>` : none}`;
+      : dks.length || farX ? farNote + dks.map(sec).join('') : ppl.length ? `<div class="empty-note">${T('Je vrienden delen nog geen decks.', 'Your friends share no decks yet.')}${infoBtnHtml(mInfo)}</div>` : none}`;
   }
   const html = `<main class="dk-home has-bar" id="sharedPage">${body}</main>`;
   return folderView('decks') === 'list' ? html.replace(/class="deck-grid"/g, 'class="deck-grid as-list"') : html;
@@ -24765,7 +24818,8 @@ function shPerson(pid){
     const decks = (state.decksIndex || []).filter(d=>deckIsPublic(d)).map(d=>{ const cv = deckCoverCard(d); return { id: d.id, n: d.name || '', img: cv ? cardImageMed(cv) || '' : '', fmt: deckFormat(d), ci: deckColorIdentity(d).join(''), v: deckVis(d) === 'public' ? 'public' : 'friends', b: deckBrkOf(d), t: d.updatedAt || 0 }; });
     return { pid, self: 1, name: proMyName() || m.name || '', cpic: colPicGet(), av: own('av'), ban: own('ban'), joined: m.joined || 0, address: m.address || '', decks };
   }
-  return profFriends().find(x=>x.pid === pid) || profFar().find(x=>x.pid === pid) || null;
+  const fx = profFar().find(x=>x.pid === pid);
+  return profFriends().find(x=>x.pid === pid) || (fx ? farFriend(fx) : null);
 }
 function frRowHtml(x){
   const T = (a, b)=>appLang() === 'nl' ? a : b;
@@ -24789,9 +24843,9 @@ function shPersonHtml(fr, s, groups, grid, label){
       ${fr.self ? '' : row(on ? 'Online' : T('Laatst online', 'Last online'), frSeenAt(fr.pid) ? escapeHtml(on ? (FR_ACTS[(state._frAct || {})[fr.pid]] || [T('Nu', 'Now'), 'Now'])[nl ? 0 : 1] : profAgoLong(Date.now() - frAgo(fr.pid))) : '')}
       ${row(T('Laatst bewerkt', 'Last edited'), last && last.t ? escapeHtml(last.n || '') : '')}${row(T('Via', 'Through'), escapeHtml(gn.join(', ')))}
       ${fr.self && fr.address ? `<button type="button" class="pr-r" id="shAddr"><span>ID</span><b>${escapeHtml(fr.address)}</b></button>` : far ? row('ID', escapeHtml(fr.pid.split('@')[0])) : ''}</div>
-    ${all.length ? label((fr.self ? T('Wat anderen zien', 'What others see') : T('Gedeelde decks', 'Shared decks')) + ' \u00b7 ' + all.length, fr.self ? T('Deze decks staan op Vrienden of Openbaar. Houd een deck vast om dat te wijzigen.', 'These decks are set to Friends or Public. Hold a deck to change that.') : T('Tik een deck: lijst, stats en decklog. Aanpassen kan niet, wel wijzigingen voorstellen.', 'Tap a deck: list, stats and deck log. You can\u2019t change it, but you can suggest changes.')) + grid(all.map(d=>shDeckTile(d, fr.self ? { attr: 'mdeck' } : { pid: fr.pid })).join('')) : ''}
+    ${all.length ? label((fr.self ? T('Wat anderen zien', 'What others see') : T('Gedeelde decks', 'Shared decks')) + ' \u00b7 ' + all.length, fr.self ? T('Deze decks staan op Vrienden of Openbaar. Houd een deck vast om dat te wijzigen.', 'These decks are set to Friends or Public. Hold a deck to change that.') : far ? T('Tik een deck om de lijst te bekijken. Potjes en reacties gaan niet mee tussen de twee apps.', 'Tap a deck to see its list. Games and comments do not travel between the two apps.') : T('Tik een deck: lijst, stats en decklog. Aanpassen kan niet, wel wijzigingen voorstellen.', 'Tap a deck: list, stats and deck log. You can\u2019t change it, but you can suggest changes.')) + grid(all.map(d=>shDeckTile(d, fr.self ? { attr: 'mdeck' } : { pid: fr.pid })).join('')) : ''}
     ${bnd.length ? label(T('Collectie', 'Collection'), T('Tik de Wants om aan te geven wat je hebt, of een map om kaarten te kiezen voor een ruil.', 'Tap the Wants to say what you have, or a binder to pick cards for a trade.')) + grid(bnd.map(b=>shBinderTile(b)).join('')) : ''}
-    ${all.length || bnd.length ? '' : `<div class="empty-note">${far ? T(`Decks delen met ${escapeHtml(fr.far)} kan nog niet.`, `Sharing decks with ${escapeHtml(fr.far)} is not possible yet.`) : fr.self ? T('Je deelt nog geen decks.', 'You share no decks yet.') : T(`${escapeHtml(fr.name || 'Deze persoon')} deelt nog geen decks.`, `${escapeHtml(fr.name || 'This person')} shares no decks yet.`)}</div>`}
+    ${all.length || bnd.length ? '' : `<div class="empty-note${far ? ' far-note' : ''}">${far ? `<span>${farDecksSay(fr)}</span>${farAgainBtn(fr)}` : fr.self ? T('Je deelt nog geen decks.', 'You share no decks yet.') : T(`${escapeHtml(fr.name || 'Deze persoon')} deelt nog geen decks.`, `${escapeHtml(fr.name || 'This person')} shares no decks yet.`)}</div>`}
     ${far || fr.self ? '' : `<div class="pgm-box" data-xbox="${fr.pid}" data-xk="nolend">${xListHtml(fr.pid, 'nolend')}</div>
     <div class="pgm-box" id="shStand" data-for="${fr.pid}">${profStandHtml(fr, _profGamesMem.get('p:' + fr.pid))}</div>`}`;
 }
@@ -24817,7 +24871,7 @@ function openFriendActs(fr){
       if(v == null) return;
       const j = await profCall({ action: 'nick', pid: fr.pid, name: String(v).trim() }, false);
       if(j && j.ok){ await profRefreshFriends(); render(); } else toast(friendErr(j)); }),
-    del: ()=>openInAppConfirm(far ? T(`${nm} verwijderen als vriend?`, `Remove ${nm} as a friend?`) : T(`${nm} verwijderen als vriend? Jullie zien elkaars decks dan niet meer.`, `Remove ${nm} as a friend? You will no longer see each other's decks.`), async ok=>{
+    del: ()=>openInAppConfirm(T(`${nm} verwijderen als vriend? Jullie zien elkaars decks dan niet meer.`, `Remove ${nm} as a friend? You will no longer see each other's decks.`), async ok=>{
       if(!ok) return;
       const j = await profCall({ action: 'unfriend', pid: fr.pid }, false);
       if(!j || !j.ok){ toast(T('Dat lukte niet \u2014 probeer het zo opnieuw.', 'That did not work \u2014 try again in a moment.')); return; }
@@ -24906,6 +24960,8 @@ function wireSharedPage(){
     const r = await groupCreate(String(name).trim());
     if(r){ await profRefreshFriends(); sharedGo({ gid: r.gid, pid: null }); }
   });
+  on('[data-faragain]', (t)=>{ t.disabled = true; farDecksLoad(s.pid ? t.dataset.faragain : '', 1); });   // 4.103
+  if(fr ? fr.far : !g && !s.grp && shTabNow() === 'dk') setTimeout(()=>farDecksLoad(fr ? fr.pid : ''), 0);
   on('#shMore', ()=>{ if(fr) openFriendActs(fr); });   // 4.80
   on('#shStats', ()=>{ const n = fr && (fr.self ? proMyName() : proNameOfPid(fr.pid)); if(n) openProPlayer(n); });   // 4.93
   on('#shLook', ()=>openMyLook());
@@ -25376,6 +25432,7 @@ async function viewPrints(d, prints){
 async function profOpenFriendDeck(pid, id, openSocial){
   const nl = appLang() === 'nl';
   if(!pid){ openDeckSocial({ pid: profPid(), id, own: true }); return; }
+  if(String(pid).includes('@')){ await farDeckOpen(pid, id); return; }   // 4.103
   const j = await profCall({ action: 'deck', pid, id }, false);
   if(!j || !j.ok || !j.deck || !j.deck.x){ toast(nl ? 'Dit deck kon niet geladen worden.' : 'This deck could not be loaded.'); return; }
   if(document.getElementById('sharedSheet')?.isConnected){ brSheetClose('sharedSheet'); await brAfterPop(); }
@@ -47352,7 +47409,7 @@ function aboutHtml(){
     ['Wis je de app, dan is alles weg', 'app-gegevens wissen, de app verwijderen of je telefoon resetten haalt alles mee. Daarom zet de Android-app elke dag vanzelf een back-up in Downloads/Deckhand: die blijft staan als je de app wist of opnieuw installeert. Gaat je telefoon zelf verloren, dan helpt alleen een bestand in je eigen cloud (Extra\u2019s → Back-up).'],
     ['Je account', 'de Deckhand-site (Cloudflare) bewaart je e-mailadres, je naam en een nummer dat Google voor jou gebruikt, met een kopie van je decks, collectie, mappen, tags en instellingen. Kies je een wachtwoord, dan verlaat dat je toestel nooit: de site krijgt en bewaart alleen een versleutelde vingerafdruk. Met wachtwoord controleren we niet of het e-mailadres van jou is, en herstellen per mail kan nog niet. Je vrienden zien je naam, nooit je e-mailadres. In Extra\u2019s \u2192 Account verwijder je alles; reacties die je bij anderen schreef blijven staan.'],
     ['Gedeelde decks', 'deel je een deck met een link, dan staat dat deck (met primer, potjes en wijzigingen) op de Deckhand-site (Cloudflare) en kan iedereen met de link het zien, tot je op Stop met delen tikt.'],
-    ['Vrienden, likes en reacties', 'wat je met vrienden deelt (decks, mappen, Wants) staat op de Deckhand-site (Cloudflare), samen met likes en reacties. Alleen je vrienden en speelgroepen zien het. Wie jouw hele naam of adres kent, kan je een verzoek sturen; jij beslist. Zet je een deck op Openbaar, dan kan iedereen het vinden, met jouw naam en zonder je potjes. Vrienden zien wanneer je er voor het laatst was en ongeveer wat je doet, zoals \u201cBewerkt een deck\u201d; dat zet je uit bij Meldingen instellen, onder je berichten. Word je vrienden met iemand op mtgdeckhand.com, de Deckhand van Remo, dan krijgt die site je naam, je ID, sinds wanneer je meedoet en de kaart op je profiel, niet je decks.'],
+    ['Vrienden, likes en reacties', 'wat je met vrienden deelt (decks, mappen, Wants) staat op de Deckhand-site (Cloudflare), samen met likes en reacties. Alleen je vrienden en speelgroepen zien het. Wie jouw hele naam of adres kent, kan je een verzoek sturen; jij beslist. Zet je een deck op Openbaar, dan kan iedereen het vinden, met jouw naam en zonder je potjes. Vrienden zien wanneer je er voor het laatst was en ongeveer wat je doet, zoals \u201cBewerkt een deck\u201d; dat zet je uit bij Meldingen instellen, onder je berichten. Word je vrienden met iemand op mtgdeckhand.com, de Deckhand van Remo, dan krijgt die site je naam, je ID, sinds wanneer je meedoet en de kaart op je profiel. Die vriend ziet daar ook de decks die op Vrienden of Openbaar staan, zonder je potjes. Die site bewaart ze niet.'],
     ['Links van en naar mtgdeckhand.com', 'wie jouw uitnodiging of decklink opent en die app gebruikt, kan daar verder: vrienden worden of het deck overnemen. Plak je een link van mtgdeckhand.com, dan haalt onze site dat deck daar op. Van jou gaat niets mee en het deck wordt niet bewaard. Andersom kan die site een deck ophalen dat jij met een link deelde, zonder je naam.'],
     ['De verhuizing', 'toen Deckhand naar een nieuw adres ging, gingen je gegevens één keer via de Deckhand-site (Cloudflare) van het oude naar het nieuwe adres, met een eenmalige code. Zodra de app ze ophaalt, zijn ze daar weer weg.'],
     ['Beschermde opslag', 'de app vraagt Android of zijn opslag beschermd mag blijven, zodat het systeem hem niet opruimt als je telefoon vol raakt. In Extra\u2019s → Back-up zie je of dat gelukt is.']
@@ -47367,7 +47424,7 @@ function aboutHtml(){
     ['Clear the app and it is all gone', 'clearing app data, uninstalling or resetting your phone takes everything with it. That is why the Android app puts a backup in Downloads/Deckhand by itself every day: it stays when you clear or reinstall the app. If the phone itself is lost, only a file in your own cloud helps (Extras → Backup).'],
     ['Your account', 'the Deckhand site (Cloudflare) keeps your email address, your name and a number Google uses for you, with a copy of your decks, collection, binders, tags and settings. Choose a password and it never leaves your device: the site gets and keeps only a scrambled fingerprint. With a password we do not check that the email address is yours, and a reset by mail is not possible yet. Friends see your name, never your email address. Extras \u2192 Account deletes it all; comments you wrote on other people\u2019s decks stay.'],
     ['Shared decks', 'share a deck by link and that deck (with primer, games and changes) is kept on the Deckhand site (Cloudflare), where anyone with the link can see it, until you tap Stop sharing.'],
-    ['Friends, likes and comments', 'what you share with friends (decks, binders, Wants) is kept on the Deckhand site (Cloudflare), together with likes and comments. Only your friends and playgroups see it. Whoever knows your whole name or address can send you a request; you decide. Set a deck to Public and everyone can find it, with your name and without your games. Friends see when you were last here and roughly what you do, such as \u201cEditing a deck\u201d; switch that off under Notification settings, below your messages. Befriend someone on mtgdeckhand.com, Remo\u2019s Deckhand, and that site gets your name, your ID, since when you play here and the card on your profile, not your decks.'],
+    ['Friends, likes and comments', 'what you share with friends (decks, binders, Wants) is kept on the Deckhand site (Cloudflare), together with likes and comments. Only your friends and playgroups see it. Whoever knows your whole name or address can send you a request; you decide. Set a deck to Public and everyone can find it, with your name and without your games. Friends see when you were last here and roughly what you do, such as \u201cEditing a deck\u201d; switch that off under Notification settings, below your messages. Befriend someone on mtgdeckhand.com, Remo\u2019s Deckhand, and that site gets your name, your ID, since when you play here and the card on your profile. That friend also sees the decks you set to Friends or Public, without your games. That site does not keep them.'],
     ['Links to and from mtgdeckhand.com', 'whoever opens your invite or deck link and uses that app can go on there: become friends or take the deck. Paste a link from mtgdeckhand.com and our site fetches that deck there. Nothing about you goes along and the deck is not kept. The other way round, that site can fetch a deck you shared by link, without your name.'],
     ['The move', 'when Deckhand went to a new address, your data went once through the Deckhand site (Cloudflare) from the old address to the new one, with a one-time code. As soon as the app picks it up, it is gone from there.'],
     ['Protected storage', 'the app asks Android to keep its storage protected, so the system does not clean it up when your phone runs full. Extras → Backup shows whether that worked.']
@@ -48010,7 +48067,7 @@ async function acctCall(body){
 /* the server no longer knows this device: ask to sign in again, keep everything */
 function acctLost(){
   const a = acctGet(); if(!a || a.out) return;
-  a.out = 1; acctWrite(ACCT_LS, a);
+  a.out = 1; acctWrite(ACCT_LS, a); _farDecks.clear();
   toast(appLang() === 'nl' ? 'Je bent uitgelogd. Log opnieuw in via Extra’s → Account.' : 'You are signed out. Sign in again via Extras → Account.', 5000);
 }
 /* Before something that needs to know who you are. True: go on. False: the
@@ -48039,7 +48096,7 @@ function acctPend(){ const p = acctRead(ACCT_PEND_LS); return p && /^[0-9a-f]{64
 function acctForgetProfile(){
   [PROF_SENT_LS, 'profSentB', 'colPicSent', PROF_FRIENDS_LS, PROF_CNT_LS, PROF_PID_LS, PROF_EV_LS, PROF_SINCE_LS, PROF_SEEN_LS, PROF_GROUPS_LS, PROF_GSENT_LS, PROF_X_LS, LINK_G_LS, 'profReqs', 'makerClaim', 'makerLinked']
     .forEach(k=>{ try{ localStorage.removeItem(LS_PREFIX + k); }catch(e){} });
-  try{ _profGamesMem.clear(); }catch(e){}
+  try{ _profGamesMem.clear(); _farDecks.clear(); }catch(e){}
 }
 function acctDropKeys(){
   acctWrite(ACCT_LS, null);
