@@ -81,7 +81,7 @@
 import { kvStore, ensureTables } from './store.js';
 import { whoIs } from './accounts.js';   // 4.75: a key can belong to a signed-in device
 import { publicRow, norm } from './public.js';
-import { chatWipe, chatDrop, chatKey, chatTables } from './chat.js';   // 4.106: only to wipe what is left
+import { onChatGone } from './chat.js';   // 4.107: the old chat is wiped
 import { farHandle, farQuery, fedFind, fedAct, fedList, fedProfile, fedSeen, fedDecks, fedDeck, CARD_ID } from './fedfriends.js';   // 4.80
 
 const MAX_SNAP = 400_000, MAX_DECKS = 80, MAX_FRIENDS = 100, INVITE_DAYS = 14;
@@ -118,7 +118,7 @@ export function socTables(db){
   return socReady;
 }
 export async function wipeSocial(db, pid){
-  await socTables(db); await chatWipe(db, pid);
+  await socTables(db);
   const p = await kvStore(db, 'prof').get('p:' + pid, { type: 'json' });
   if(p && p.handle) await kvStore(db, 'prof').delete('ph:' + p.handle);
   await db.batch([
@@ -169,6 +169,7 @@ export async function onProfileApi(req, env, json, underLimit){
   const text = await req.text();
   if(!text || text.length > MAX_SNAP * 3) return json({ ok: false, error: 'size' }, 413);
   let body; try{ body = JSON.parse(text); }catch(e){ return json({ ok: false, error: 'json' }, 400); }
+  if(body.action === 'chat' || body.action === 'chatsend' || body.action === 'chatdel') return onChatGone(db, json);
   const key = String(body.key || '');
   if(!/^[0-9a-f]{32}$/.test(key)) return json({ ok: false, error: 'key' }, 400);
   const st = kvStore(db, 'prof');
@@ -389,7 +390,6 @@ export async function onProfileApi(req, env, json, underLimit){
     if(p){ p.friends = (p.friends || []).filter(x=>x !== pid); await putP(fp, p); }
     await socTables(db);
     await db.prepare('DELETE FROM friend_req WHERE (sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?)').bind(pid, fp, fp, pid).run();
-    await chatTables(db); await db.batch(chatDrop(db, chatKey(pid, fp)));
     return json({ ok: true });
   }
   if(a === 'fseen'){   // 4.89: who is here on the other server; also only in the open app
