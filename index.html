@@ -12117,18 +12117,19 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.121';
+const APP_VERSION = '4.122';
 const CHANGELOG_NOTES = {
-  en: ['Filter icon now beside the ☰', 'Only the icon opens the filter', 'Inspiration: loading ring in full view'],
-  nl: ['Filtericoon staat nu naast de ☰', 'Alleen het icoon opent het filter', 'Inspiratie: laadring goed in beeld']
+  en: ['Hold a deck or binder: Rename', 'Binder menu opens above your finger'],
+  nl: ['Houd een deck of map vast: Hernoemen', 'Mapmenu opent boven je vinger']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
    above and set APP_DATE. The start-up note shows every release since the
    player's last visit; Extras -> What's new shows the past month (the
    button appears once there is a history: 1.0 is the starting point). */
-const APP_DATE = '2026-12-28';
+const APP_DATE = '2026-12-29';
 const CHANGELOG_HISTORY = [
+  { v: '4.121', d: '2026-12-28', en: ['Filter icon now beside the ☰', 'Only the icon opens the filter', 'Inspiration: loading ring in full view'], nl: ['Filtericoon staat nu naast de ☰', 'Alleen het icoon opent het filter', 'Inspiratie: laadring goed in beeld'] },
   { v: '4.120', d: '2026-12-28', en: ['Trade: see who has your Wants', 'Trade request: send a counter-offer', 'Message: what they have from your Wants'], nl: ['Ruil: zie wie jouw Wants heeft', 'Ruilverzoek: stuur een tegenvoorstel', 'Melding: wat de ander van je Wants heeft'] },
   { v: '4.119', d: '2026-12-28', en: ['Trade by request: accept or decline', 'Saved trades: finish when you meet', 'Friend: button from decks to collection', 'Friend’s binder: nothing picked for you', 'Public decks: also mtgdeckhand.com'], nl: ['Ruilen met verzoek: ja of nee', 'Bewaarde ruilen: afronden bij elkaar', 'Vriend: knop van decks naar collectie', 'Map van vriend: niets vooraf gekozen', 'Openbare decks: ook mtgdeckhand.com'] },
   { v: '4.118', d: '2026-12-28', en: ['Public decks: everyone can comment', 'Also from mtgdeckhand.com', 'Globe icon: a comment everyone can see'], nl: ['Openbare decks: iedereen kan reageren', 'Ook vanaf mtgdeckhand.com', 'Wereldbol: reactie is voor iedereen'] },
@@ -16457,12 +16458,7 @@ function wireNav(){
     document.getElementById('brandTitle')?.addEventListener('click', ()=>{
       const d = getDeck(state.activeDeckId);
       if(!d) return;
-      openInAppPrompt('Rename this deck', 'Deck name', d.name, (name)=>{
-        if(name === null) return;
-        d.name = name.trim() || 'Untitled deck';
-        scheduleSave(d);
-        render();
-      });
+      renameDeckAsk(d);
     });
   }
 }
@@ -17936,10 +17932,20 @@ function profSocMenuItems(d){
   if(c.s) out.push({ ico: 'list', id: 'mSgs', t: (nl ? 'Voorstellen' : 'Suggestions') + ` (${c.s})`, fn: ()=>openSgList(d) });
   return out;
 }
+/* 4.122: one way to rename a deck -- its title in the decklist and its tile's menu */
+function renameDeckAsk(d){
+  openInAppPrompt('Rename this deck', 'Deck name', d.name, (name)=>{
+    if(name === null) return;
+    d.name = name.trim() || 'Untitled deck';
+    scheduleSave(d);
+    render();
+  });
+}
 function openDeckTileMenu(id, anchorEl){
   const d = getDeck(id); if(!d) return;
   openTileMenu(anchorEl, [
     {label:mIco('folder') + trS('Move to…'), fn:()=>openFolderPicker(d)},
+    {label:mIco('edit') + trS('Rename'), fn:()=>renameDeckAsk(d)},   // 4.122
     {label:'⚔ Set format…', fn:()=>openFormatPicker(d)},
     {label:mIco('image') + (appLang() === 'nl' ? 'Deckplaatje…' : 'Cover art…'), fn:()=>openCoverPicker(d)},
     {label:mIco('copy') + trS('Duplicate deck'), fn:()=>{ duplicateDeck(d); }},
@@ -19763,11 +19769,15 @@ function openBinderLongMenu(binder, x, y){
   const pop = document.createElement('div');
   pop.id = 'binderLongPop';
   pop.style.cssText = 'position:fixed;z-index:120;background:var(--pop-bg);border:1.5px solid var(--pop-line);border-radius:12px;overflow:hidden;box-shadow:0 12px 30px rgba(0,0,0,0.5);display:flex;flex-direction:column;min-width:200px;';
-  pop.innerHTML = `<button data-a="ren">${mIco('settings')}${appLang() === 'nl' ? 'Map-instellingen' : 'Binder settings'}</button><button data-a="art">${mIco('image')}${trS('Choose cover art')}</button><button data-a="own">${mIco('image')}${appLang() === 'nl' ? 'Eigen afbeelding' : 'Own picture'}</button><button data-a="vis">${mIco('people')}${appLang() === 'nl' ? 'Zichtbaar: ' : 'Visible: '}${deckVisName(binderVis(binder.id))}</button><button data-a="del" style="color:var(--danger);">${mIco('trash')}${trS('Delete binder')}</button>`;
+  pop.innerHTML = `<button data-a="name">${mIco('edit')}${trS('Rename')}</button><button data-a="ren">${mIco('settings')}${appLang() === 'nl' ? 'Map-instellingen' : 'Binder settings'}</button><button data-a="art">${mIco('image')}${trS('Choose cover art')}</button><button data-a="own">${mIco('image')}${appLang() === 'nl' ? 'Eigen afbeelding' : 'Own picture'}</button><button data-a="vis">${mIco('people')}${appLang() === 'nl' ? 'Zichtbaar: ' : 'Visible: '}${deckVisName(binderVis(binder.id))}</button><button data-a="del" style="color:var(--danger);">${mIco('trash')}${trS('Delete binder')}</button>`;
   pop.querySelectorAll('button').forEach(b=>b.style.cssText += ';background:none;border:none;color:inherit;padding:12px 16px;font-size:15px;text-align:left;cursor:pointer;border-bottom:2px solid var(--line);');
   document.body.appendChild(pop);
   pop.style.left = Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, x - pop.offsetWidth/2)) + 'px';
-  pop.style.top = Math.max(8, Math.min(window.innerHeight - pop.offsetHeight - 8, y)) + 'px';
+  // 4.122: above the finger, as the deck and folder menus; never under it, or
+  // letting go would tap an entry
+  const H = pop.offsetHeight, up = y - 16 - H;
+  pop.style.top = (up >= 8 ? up : Math.max(8, Math.min(window.innerHeight - H - 8, y + 16))) + 'px';
+  pop.addEventListener('click', e=>{ if(lpHoldClick()){ e.preventDefault(); e.stopPropagation(); } }, true);
   pop.querySelector('[data-a="art"]').addEventListener('click', ()=>{ pop.remove(); openBinderArtPicker(binder); });
   pop.querySelector('[data-a="own"]').addEventListener('click', async ()=>{   // 3.32: a picture of your own as the binder's cover
     pop.remove();
@@ -19776,6 +19786,10 @@ function openBinderLongMenu(binder, x, y){
     binder.face = url; binder.faceManual = 1; saveCollection(); render();
   });
   pop.querySelector('[data-a="vis"]').addEventListener('click', ()=>{ pop.remove(); openBinderVis(binder.id); });   // 4.115
+  pop.querySelector('[data-a="name"]').addEventListener('click', ()=>{   // 4.122: straight to the name
+    pop.remove();
+    openInAppPrompt('Rename binder', 'New binder name', binder.name, (v)=>{ v = String(v || '').trim().slice(0, 60); if(!v) return; binder.name = v; saveCollection(); render(); if(binder.pub) profPublishSoon(1500); });
+  });
   pop.querySelector('[data-a="ren"]').addEventListener('click', ()=>{ pop.remove(); openBinderRules(binder); });   // 4.22: the settings, name included
   pop.querySelector('[data-a="del"]').addEventListener('click', ()=>{ pop.remove(); openBinderDeleteChoice(binder); });   // 4.55: the binder alone, or with its cards
   setTimeout(()=>document.addEventListener('click', function once(ev){ if(lpHoldClick()) return; if(!pop.contains(ev.target)){ pop.remove(); document.removeEventListener('click', once); } }), 0);
