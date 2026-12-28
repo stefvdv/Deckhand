@@ -28,6 +28,7 @@
 import { kvStore } from './store.js';
 import { acctTables } from './accounts.js';
 import { toSnapshot, cleanSnapshot } from './federation.js';
+import { CM_PATHS, onFarComment, forgetFar, forgetNotes, flushNotes } from './fedcomments.js';   // 4.116
 
 const PEER = { alias: 'mtgdeckhand', host: 'mtgdeckhand.com', keyid: 'mtgdeckhand-1' };
 /* 4.90: straight to the friends page of the other Deckhand, with the ID of one of our players */
@@ -35,15 +36,15 @@ export const farFriendUrl = (pid)=>'https://' + PEER.host + '/share?go=playgroup
 export const farDeckUrl = (list)=>'https://' + PEER.host + '/?share_text=' + encodeURIComponent(list);
 const KEYID = 'deckhand-1', BASE = '/federation/v1';
 const OURS = /^([0-9a-f]{16})@deckhand$/, THEIRS = /^mage-[0-9a-f]{12}@mtgdeckhand$/;
-const UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+export const UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 export const CARD_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
-const MAX_BODY = 4096, WAIT = 2000, MAX_LINKS = 100, MAX_OPEN = 50, STOP = 8640000000000000;
-const PATHS = ['/players/lookup', '/friendships', '/players/profile', '/players/decks', '/players/deck'];
-const DECK_ID = /^[A-Za-z0-9._:-]{1,160}$/, MAX_REPLY = 1048576, MAX_LIST = 80, MAX_CARDS = 5000;   // 4.103
+const MAX_BODY = 4096, WAIT = 2000, MAX_LINKS = 100, MAX_OPEN = 50; export const STOP = 8640000000000000;
+const isPath = (p)=>PATHS.includes(p) || CM_PATHS.includes(p), PATHS = ['/players/lookup', '/friendships', '/players/profile', '/players/decks', '/players/deck'];
+export const DECK_ID = /^[A-Za-z0-9._:-]{1,160}$/, MAX_REPLY = 1048576; const MAX_LIST = 80, MAX_CARDS = 5000;   // 4.103
 const FIELDS = '("@method" "@target-uri" "content-type" "content-digest")';
 export const farHandle = (v)=>THEIRS.test(String(v || ''));
-const okName = (n)=>typeof n === 'string' && n.length > 0 && n.length <= 80 && !/[\u0000-\u001f\u007f]/.test(n);
-const only = (o, keys)=>!!o && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).length === keys.length && keys.every(k=>Object.prototype.hasOwnProperty.call(o, k));
+export const okName = (n)=>typeof n === 'string' && n.length > 0 && n.length <= 80 && !/[\u0000-\u001f\u007f]/.test(n);
+export const only = (o, keys)=>!!o && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).length === keys.length && keys.every(k=>Object.prototype.hasOwnProperty.call(o, k));
 const out = (o, status = 200, more)=>new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...more } });
 const b64 = (buf)=>btoa(String.fromCharCode(...new Uint8Array(buf)));
 const un64 = (s)=>Uint8Array.from(atob(s), c=>c.charCodeAt(0));
@@ -70,10 +71,11 @@ export async function fedKeys(env){
   mem = { a, b, k };
   return k;
 }
-export async function fedCaps(env){ return (await fedKeys(env)).ok ? ['friends-v1', 'profiles-v1', 'profiles-v2', 'decks-v1'] : []; }
+export async function fedCaps(env){ return (await fedKeys(env)).ok ? ['friends-v1', 'profiles-v1', 'profiles-v2', 'decks-v1', 'comments-v1'] : []; }
 
 /* ---------- tables ---------- */
 let ready = null;
+export const fedTables = (db)=>tables(db);
 function tables(db){
   if(!ready) ready = acctTables(db).then(()=>db.batch([
     db.prepare("CREATE TABLE IF NOT EXISTS fed_link (id TEXT PRIMARY KEY, pid TEXT NOT NULL, other TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', dir TEXT NOT NULL, st TEXT NOT NULL, t INTEGER NOT NULL, joined INTEGER NOT NULL DEFAULT 0, av TEXT NOT NULL DEFAULT '', pt INTEGER NOT NULL DEFAULT 0)"),
@@ -85,8 +87,8 @@ function tables(db){
     .catch(e=>{ ready = null; throw e; });
   return ready;
 }
-const byId = (db, id)=>db.prepare('SELECT * FROM fed_link WHERE id = ?').bind(id).first();
-const active = (db, pid, other)=>db.prepare("SELECT * FROM fed_link WHERE pid = ? AND other = ? AND st <> 'removed'").bind(pid, other).first();
+export const byId = (db, id)=>db.prepare('SELECT * FROM fed_link WHERE id = ?').bind(id).first();
+export const active = (db, pid, other)=>db.prepare("SELECT * FROM fed_link WHERE pid = ? AND other = ? AND st <> 'removed'").bind(pid, other).first();
 /* closed for good; what had not been sent yet stays home */
 const closing = (db, id)=>[
   db.prepare("UPDATE fed_link SET st = 'removed', name = '', av = '', ban = '', joined = 0, pt = 0, t = ? WHERE id = ? AND st <> 'removed'").bind(Date.now(), id),
@@ -112,8 +114,8 @@ async function presence(db, pid, p){
   return { seen: Math.floor(x.t), activity: Date.now() - x.t < HERE ? SAY[x.act] || null : null };
 }
 /* a message for one of our own players (as pushEvent in profiles.js) */
-async function tell(db, pid, p, ev){
-  if(p && p.prefs && p.prefs.new === false) return;
+export async function tell(db, pid, p, ev, pref = 'new'){
+  if(p && p.prefs && p.prefs[pref] === false) return;
   const st = kvStore(db, 'prof'), box = (await st.get('pn:' + pid, { type: 'json' })) || { seq: 0, ev: [] };
   box.seq = (box.seq || 0) + 1;
   box.ev = (box.ev || []).concat([{ n: box.seq, t: Date.now(), ...ev }]).slice(-60);
@@ -149,7 +151,7 @@ const sigBase = (uri, dig, params)=>`"@method": POST\n"@target-uri": ${uri}\n"co
 
 export async function onFedPost(req, env, path, underLimit){
   const sub = path.slice(BASE.length), k = await fedKeys(env);
-  if(!PATHS.includes(sub) || !k.ok) return out({ error: 'not_found' }, 404);
+  if(!isPath(sub) || !k.ok) return out({ error: 'not_found' }, 404);
   try{
     const bytes = await readBody(req);
     if(!bytes) return out({ error: 'size' }, 400);
@@ -194,6 +196,12 @@ export async function onFedPost(req, env, path, underLimit){
       if(s && entry && prefer === 'include="bracket"') s.bracket = deckLine(entry).bracket;
       return s && s.cards.reduce((a, c)=>a + c.quantity, 0) <= MAX_CARDS ? out({ ...s, description: s.description || '' }) : out({ error: 'not_found' }, 404);   // missing, private or someone else's: the same answer
     }
+    if(CM_PATHS.includes(sub)){   // 4.116
+      const e = await byId(env.DB, d.requestId), x = e && e.st === 'accepted' && e.pid === mine[1] && e.other === d.actor ? await player(env.DB, mine[1]) : null;
+      if(!x) return out({ error: 'friendship' }, 403);
+      const r = await onFarComment(env, sub, d, mine[1], x, e, (x.p.decks || []).filter(q=>q && (q.v === 'friends' || q.v === 'public') && DECK_ID.test(q.id || '')), underLimit);
+      return out(r.o, r.s || 200, r.s === 429 ? { 'retry-after': '60' } : null);
+    }
     const keys = ['op', 'requestId', 'actor', 'handle'];
     if(!(d.op === 'request' ? only(d, keys.concat('name')) && okName(d.name) : (d.op === 'accept' || d.op === 'remove') && only(d, keys))) return out({ error: 'fields' }, 400);
     for(let i = 0; i < 3; i++){ try{ const r = await receive(env.DB, d, mine[1]); return out(r.o, r.s || 200, r.s === 429 ? { 'retry-after': '3600' } : null); }catch(e){ if(i === 2 || !/UNIQUE/i.test(String(e && e.message))) throw e; } }   // two at the same moment: look again
@@ -209,7 +217,7 @@ async function receive(db, d, pid){
   const say = (state)=>({ o: { requestId: d.requestId, state } });
   const e = await byId(db, d.requestId);
   if(e && (e.pid !== pid || e.other !== d.actor)) return { s: 409, o: { error: 'participants' } };
-  if(d.op === 'remove'){ await db.batch(e ? closing(db, e.id) : [tomb(db, d.requestId, pid, d.actor, 'in')]); return say('removed'); }
+  if(d.op === 'remove'){ await db.batch(e ? closing(db, e.id) : [tomb(db, d.requestId, pid, d.actor, 'in')]); if(e) await forgetFar(db, pid, d.actor); return say('removed'); }
   if(e && e.st === 'removed') return say('removed');
   if(d.op === 'accept'){
     if(!e) return { s: 409, o: { error: 'unknown' } };
@@ -246,9 +254,9 @@ async function signed(env, sub, data){
   return { url, init: { method: 'POST', redirect: 'manual', body, headers: { 'content-type': 'application/json', accept: 'application/json', 'content-digest': dig, 'signature-input': 'sig1=' + params, signature: 'sig1=:' + sig + ':' } } };
 }
 const go = async (q, max)=>{ try{ const r = await fetch(q.url, { ...q.init, signal: AbortSignal.timeout(WAIT) }); return { s: r.status, ra: +r.headers.get('retry-after') || 0, j: await answer(r, max) }; }catch(e){ return { s: 0, ra: 0, j: null }; } };
-const post = async (env, sub, data, max)=>go(await signed(env, sub, data), max);
+export const post = async (env, sub, data, max)=>go(await signed(env, sub, data), max);
 let info = { t: 0, caps: null, why: '' };
-async function peerCaps(wait){
+export async function peerCaps(wait){
   if(Date.now() - info.t < 60000) return info.caps;
   let caps = null, why = '';
   try{ const r = await fetch('https://' + PEER.host + BASE + '/info', { redirect: 'manual', headers: { accept: 'application/json' }, signal: AbortSignal.timeout(wait || WAIT) }), s = r.status, j = await answer(r);
@@ -283,6 +291,7 @@ export async function fedFlush(env, pid, other){
     else if(r.s === 404 || r.s === 409) await db.batch([done].concat(closing(db, e.id)));
     else if(r.s === 400 || r.s === 403){ await db.prepare('UPDATE fed_out SET next = ?, err = ? WHERE seq = ?').bind(STOP, r.s, e.seq).run(); console.log('federation: refused', r.s, e.op); }   // stops until the maker's check is green again
     else { await db.prepare('UPDATE fed_out SET next = ? WHERE seq = ?').bind(now + Math.max(r.ra * 1000, Math.min(6 * 3600000, 30000 * 2 ** Math.min(e.tries, 12))) + Math.floor(Math.random() * 10000), e.seq).run(); if(pid || r.s === 0) return; }
+    if((good && st === 'removed') || (!good && (r.s === 404 || r.s === 409))) await forgetFar(db, e.pid, e.other);   // 4.116
   }
 }
 /* now and then, after someone's request was answered: try what still waits */
@@ -290,7 +299,7 @@ let kicked = 0;
 export function fedKick(env, ctx){
   if(!env.FED_PRIVATE_KEY || !ctx || !ctx.waitUntil || Date.now() - kicked < 30000) return;
   kicked = Date.now();
-  ctx.waitUntil(fedFlush(env).catch(e=>console.log('federation flush', String(e && e.name || e))));
+  ctx.waitUntil(fedFlush(env).then(()=>flushNotes(env)).catch(e=>console.log('federation flush', String(e && e.name || e))));
 }
 
 /* ---------- for our own players (called by profiles.js) ---------- */
@@ -333,6 +342,7 @@ export async function fedAct(env, pid, op, other, myName, underLimit){
   } else {
     if(!cur) return { st: '' };
     await db.batch(closing(db, cur.id).concat([db.prepare("INSERT INTO fed_out (id, op, pid, other) VALUES (?, 'remove', ?, ?) ON CONFLICT DO NOTHING").bind(cur.id, pid, other)]));
+    await forgetFar(db, pid, other);   // 4.116
   }
   await fedFlush(env, pid, other);
   cur = await active(db, pid, other);
@@ -349,7 +359,7 @@ export async function fedList(env, pid){
 /* The profile of a far friend. Name, picture and banner are kept; when they
    were here and what they do only stays in this Worker's memory, per
    friendship (a new one starts empty), and is asked again after 25 seconds. */
-const NOW_MS = 25000, near = new Map(); let hold = 0;
+const NOW_MS = 25000, near = new Map(); let hold = 0; export const busy = ()=>Date.now() < hold;
 async function askProfile(env, e, v2){
   const r = await post(env, '/players/profile', { actor: e.pid + '@deckhand', handle: e.other, requestId: e.id, ...(v2 ? { version: 2 } : {}) }), p = r.j && only(r.j, ['player']) && r.j.player, was = near.get(e.id) || {};
   if(r.s === 429) hold = Date.now() + Math.max(30000, Math.min(3600000, r.ra * 1000));
@@ -389,8 +399,8 @@ export async function fedSeen(env, pid){
    a deck itself is asked for every time it opens. Nothing goes to the
    database. An outage is told as one, never as "no decks". */
 const lists = new Map(), LIST_MS = 60000, KEEP_MS = 300000;
-const ask3 = (e)=>({ actor: e.pid + '@deckhand', handle: e.other, requestId: e.id });
-const slow = (r)=>{ if(r.s === 429) hold = Date.now() + Math.max(30000, Math.min(3600000, r.ra * 1000)); };
+export const ask3 = (e)=>({ actor: e.pid + '@deckhand', handle: e.other, requestId: e.id });
+export const slow = (r)=>{ if(r.s === 429) hold = Date.now() + Math.max(30000, Math.min(3600000, r.ra * 1000)); };
 function readList(j){
   if(!only(j, ['decks']) || !Array.isArray(j.decks) || j.decks.length > MAX_LIST) return null;
   const txt = (v, n)=>v === null || (typeof v === 'string' && v.length > 0 && v.length <= n), a = [];
@@ -443,11 +453,11 @@ export async function fedDeck(env, pid, other, id){
   const s = r.s === 200 && r.j && typeof r.j.description === 'string' ? cleanSnapshot(r.j) : null;
   if(!s || r.j.cards.reduce((a, c)=>a + (+(c && c.quantity) || 0), 0) > MAX_CARDS) return { error: 'down' };
   const again = await byId(db, e.id); if(!again || again.st !== 'accepted') return { error: 'friend' };
-  return { deck: s, server: PEER.host };
+  return { deck: s, server: PEER.host, cm: ((await peerCaps()) || []).includes('comments-v1') ? 1 : 0 };   // cm: it takes comments (4.116)
 }
 /* the account goes: every link closes, and the other side hears it later even though the account is gone */
 export async function fedForget(db, pid){
-  await tables(db);
+  await tables(db); await forgetNotes(db, pid);
   await db.batch([
     db.prepare("DELETE FROM fed_out WHERE pid = ? AND op <> 'remove'").bind(pid),
     db.prepare("INSERT INTO fed_out (id, op, pid, other) SELECT id, 'remove', pid, other FROM fed_link WHERE pid = ? AND st <> 'removed' ON CONFLICT DO NOTHING").bind(pid),
