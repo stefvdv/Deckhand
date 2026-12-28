@@ -160,6 +160,35 @@ export async function openPeerDeck(link){
   const deck = r.j && (fed ? cleanSnapshot(r.j) : fromOwn(r.j.payload));
   return deck ? { deck, server: peer.name } : { error: 'unsupported', server: peer.name };
 }
+/* 4.119: the public decks of the other site, as its own app reads them (no
+   signature: everyone may see them). Our own decks stand in that list too and
+   are left out, and so are the ones it brings in from Moxfield. */
+const pubMem = new Map();   // in memory, one minute
+const FAR = PEERS[0], IMG = (id)=>`https://cards.scryfall.io/normal/front/${id[0]}/${id[1]}/${id}.jpg`;
+export async function peerPublicList({ q, fmt, likes, cur }){
+  if(cur && !/^(?:d~)?[\d.~]{1,40}$/.test(cur)) return { decks: [], next: '' };
+  if(fmt === 'admiral') return { decks: [], next: '' };   // agreed: that format stays here
+  const u = '/api/public-decks?' + new URLSearchParams(Object.assign({}, likes ? { sort: 'likes' } : {}, q ? { q } : {}, fmt ? { format: fmt } : {}, cur ? { cursor: cur } : {}));
+  const c = pubMem.get(u); if(c && Date.now() - c.t < 60000) return c.v;
+  const r = await ask(FAR, u);
+  if(r.s !== 200 || !r.j || !Array.isArray(r.j.decks)) return { decks: [], next: '', down: FAR.name };
+  const decks = r.j.decks.slice(0, 60).filter(d=>d && /^[0-9a-f]{32}$/.test(d.id || '')).map(d=>{
+    const b = +d.bracket, f = text(d.format, 20).toLowerCase();
+    return { id: 'r-' + d.id, n: text(d.name, 200) || 'Deck', cmdr: '', img: UUID.test(d.coverId || '') ? IMG(d.coverId.toLowerCase()) : '', fmt: f || 'commander', ci: text(d.colors, 6).replace(/[^WUBRGC]/g, ''),
+      by: text(d.author, 60), likes: Math.max(0, Math.min(1e7, Math.round(+d.likes) || 0)), handle: null, bracket: [1, 2, 3, 4, 5].includes(b) ? b : null, far: FAR.name };
+  });
+  const nx = typeof r.j.next === 'string' ? r.j.next : r.j.next ? String(r.j.next) : '';
+  const v = { decks, next: /^(?:d~)?[\d.~]{1,40}$/.test(nx) ? nx : '' };
+  if(pubMem.size > 60) pubMem.clear();
+  pubMem.set(u, { t: Date.now(), v });
+  return v;
+}
+export async function peerPublicDeck(id){
+  const r = await ask(FAR, '/api/public-decks/' + id);
+  if(r.s === 404 || r.s === 410) return { error: 'gone' };
+  const p = r.s === 200 && r.j && r.j.payload, deck = p && fromOwn(p);
+  return deck ? { deck, by: text(p.by, 60), far: FAR.name } : { error: 'busy' };
+}
 export async function onFederationApi(req, env, json, underLimit){
   if(req.method === 'GET') return json({ ok: true, server: new URL(env.URL || req.url).host, peers: PEERS.map(p=>({ host: p.host, name: p.name })) });
   if(req.method !== 'POST') return json({ ok: false }, 405);
