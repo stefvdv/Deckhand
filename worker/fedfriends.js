@@ -419,6 +419,17 @@ export async function fedSeen(env, pid){
   for(const e of all){ const m = near.get(e.id); if(m){ o.on[e.other] = m.seen; o.act[e.other] = m.act; } }
   return o;
 }
+/* 4.128, invites-v1 (offered to the other side): tell a friend there about a
+   draft here. Only who asks and the link of its page go along. Nothing is sent
+   until that server says it takes them. '' = try again later, 'no' = never. */
+export async function fedInvite(env, pid, other, inviteId, url){
+  if(!THEIRS.test(other) || Date.now() < hold || !(await usable(env, 'friends-v1')) || !((await peerCaps()) || []).includes('invites-v1')) return '';
+  await tables(env.DB);
+  const e = await active(env.DB, pid, other); if(!e || e.st !== 'accepted') return 'no';
+  const r = await post(env, '/players/invite', { ...ask3(e), inviteId, kind: 'draft', url }); slow(r);
+  if(r.s === 200 && r.j && only(r.j, ['inviteId']) && r.j.inviteId === inviteId) return 'sent';
+  return [400, 403, 404].includes(r.s) ? 'no' : '';
+}
 /* ---------- 4.103: the decks a far friend shares ----------
    Lists stay in this Worker's memory, per friendship, five minutes at most;
    a deck itself is asked for every time it opens. Nothing goes to the

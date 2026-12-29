@@ -94,7 +94,7 @@ import { whoIs } from './accounts.js';   // 4.75: a key can belong to a signed-i
 import { publicRow, norm } from './public.js';
 import { BIND_OPS, bindGone } from './binders.js';   // 4.115: sharing for a while is gone again
 import { onChatGone } from './chat.js';   // 4.107: the old chat is wiped
-import { farHandle, farQuery, fedFind, fedAct, fedList, fedProfile, fedSeen, fedDecks, fedDeck, CARD_ID } from './fedfriends.js';   // 4.80
+import { farHandle, farQuery, fedFind, fedAct, fedList, fedProfile, fedSeen, fedDecks, fedDeck, fedInvite, CARD_ID } from './fedfriends.js';   // 4.80
 import { farSocial, farComment, fedNote, keepCm } from './fedcomments.js';   // 4.116
 import { draftOp } from './draft.js';   // 4.127
 import { farBinders, farBinder, farConns, farOf } from './fedlists.js';   // 4.117
@@ -996,7 +996,7 @@ export async function onProfileApi(req, env, json, underLimit){
       }
     }catch(e){}
   };
-  if(a === 'draft') return json(await draftOp(db, body, { pid, name: (me && me.name) || '' }, { getP, canSee, push: pushEvent }, underLimit));   // 4.127
+  if(a === 'draft') return json(await draftOp(db, body, { pid, name: (me && me.name) || '' }, { getP, canSee, push: pushEvent, far: (other, inviteId, code)=>fedInvite(env, pid, other, inviteId, new URL(req.url).origin + '/g/draft-' + code) }, underLimit));   // 4.127
   if(a === 'gpost'){
     if(/_[0-9a-f]{6}$/.test(String((body.game && body.game.id) || ''))) return json({ ok: true });   // 4.127: a game that came from a friend is already here
     if(!(await underLimit(db, 'pgm|' + pid, 400))) return json({ ok: false, error: 'limit' }, 429);
