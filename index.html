@@ -2314,10 +2314,16 @@ html.desk .ban-stacks{max-width:520px;}
 .dr-sub{color:var(--sub-text);font-size:13.5px;}
 .dr-dir{color:var(--brass);font-size:18px;font-weight:700;}
 .dr-clock{font-family:'JetBrains Mono',monospace;font-size:68px;font-weight:600;color:var(--brass);line-height:1.05;margin:6px 0 2px;letter-spacing:-1px;}
-.dr-clock.low{color:var(--danger);}
+.dr-clock.low{color:color-mix(in srgb, var(--danger) 55%, var(--ink-text));}
 .dr-bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin:6px 0 10px;}
 .dr-bar i{display:block;height:100%;width:0;background:var(--brass);transition:width .25s linear;}
-.dr-over{color:var(--danger);}
+.dr-over{color:var(--ink-text);font-size:17px;}
+.dr-pips{display:flex;justify-content:center;gap:8px;margin:10px 0 2px;}
+.dr-pips i{width:12px;height:12px;border-radius:50%;border:1.5px solid var(--brass);box-sizing:border-box;}
+.dr-pips i.on{background:var(--brass);}
+.dr-row.dr-turn{justify-content:center;}
+.dr-row.dr-turn > .primary-btn{flex:1;min-height:50px;margin:0;}
+.dr-row.dr-turn > .dr-undo{flex:0 0 56px;min-height:50px;font-size:22px;padding:0;}
 .dr-row{display:flex;gap:8px;margin-top:12px;}
 .dr-row > .ghost-btn{flex:1;padding:11px 6px;font-size:14px;}
 .dr-set{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid var(--line);}
@@ -9313,11 +9319,11 @@ setInterval(()=>{
     }
   });
 }, 250);
-function toast(msg){
+function toast(msg, ms){
   const t = document.getElementById('toast');
   t.textContent = msg; t.classList.add('show');
   // Multi-line toasts (deck issues) get reading time proportional to length.
-  const hold = Math.min(6500, 1700 + Math.max(0, String(msg).length - 40) * 30);
+  const hold = typeof ms === 'number' && ms > 0 ? ms : Math.min(6500, 1700 + Math.max(0, String(msg).length - 40) * 30);
   clearTimeout(toast._h); toast._h = setTimeout(()=>t.classList.remove('show'), hold);
 }
 function getDeck(id){ if(state._viewDeck && id === state._viewDeck.id) return state._viewDeck; const d = state.decksIndex.find(d=>d.id===id) || null; if(d && !d.maybeboard) d.maybeboard = []; if(d && d.mvo) applyMvo(d); return d; }
@@ -12220,10 +12226,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.130';
+const APP_VERSION = '4.131';
 const CHANGELOG_NOTES = {
-  en: ['Spoilers: line above the filter bar'],
-  nl: ['Spoilers: streep boven de filterbalk']
+  en: ['Draft: warns at 5 minutes and 1 minute', 'Draft: clock is heard on every page', 'Draft: count the 5 turns after time', 'Draft: 1–0 and 0–0 possible after time'],
+  nl: ['Draft: seintje bij 5 minuten en 1 minuut', 'Draft: klok piept op elke pagina', 'Draft: tel de 5 beurten na de tijd', 'Draft: na de tijd ook 1–0 en 0–0']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -12232,6 +12238,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-29';
 const CHANGELOG_HISTORY = [
+  { v: '4.130', d: '2026-12-29', en: ['Spoilers: line above the filter bar'], nl: ['Spoilers: streep boven de filterbalk'] },
   { v: '4.129', d: '2026-12-29', en: ['Trade requests with mtgdeckhand.com', 'See Wants from friends over there', 'They need the update there first'], nl: ['Ruilverzoeken met mtgdeckhand.com', 'Zie ook de Wants van vrienden daar', 'Daar is eerst nog een update nodig'] },
   { v: '4.128', d: '2026-12-29', en: ['Classic scrolling: fixed on more pages', 'Trade: now in Extras', 'Spoilers: pick a set in the filter', 'Packages: fold them, + at bottom right', 'Binders: long names fit on the tile', 'Card page: buttons stay in place'], nl: ['Klassiek scrollen: meer pagina’s goed', 'Ruilen staat nu bij Extra’s', 'Spoilers: kies een set in het filter', 'Pakketten: inklapbaar, + rechtsonder', 'Mappen: lange namen passen op de tegel', 'Kaartpagina: knoppen op een vaste plek'] },
   { v: '4.127', d: '2026-12-29', en: ['Draft tools: friends in the name list', 'Draft: friends get an invitation', 'Draft: everyone fills in own results', 'Draft: QR code for players without app', 'Life counter: find friends as you type', 'Life counter: pick a friend’s deck', 'Games and stats shared with who played', 'Drafts and Basic count head to head'], nl: ['Draft tools: vrienden in de namenlijst', 'Draft: vrienden krijgen een uitnodiging', 'Draft: ieder vult zijn uitslag zelf in', 'Draft: QR-code voor wie geen app heeft', 'Levensteller: vind vrienden al typend', 'Levensteller: kies deck van een vriend', 'Potjes en analyse ook bij je vrienden', 'Drafts en Basis tellen in jullie stand'] },
@@ -50895,7 +50902,7 @@ function draftTake(d, j){   // what came back: answers and results, the newest r
 /* a look at the server while the page is open: host and player alike */
 async function draftPoll(force){
   const g = draftGuest(), d = state.draft;
-  if(_drBusy || (!g && !(d && d.live)) || (!force && (Date.now() - _drPollAt < 8000 || document.visibilityState !== 'visible'))) return;
+  if(_drBusy || (!g && !(d && d.live)) || (!force && (Date.now() - _drPollAt < (state.screen === 'draft' ? 8000 : 20000) || document.visibilityState !== 'visible'))) return;
   _drPollAt = Date.now();
   if(!g){ if(d.live.wait){ draftPush(1); return; } if(d.phase === 'final' && !force) return; }
   _drBusy = true; let j = null; try{ j = await draftCall({ op: 'get', id: g ? g.id : d.live.id, v: force ? 0 : g ? g.v || 0 : d.live.v || 0 }); }finally{ _drBusy = false; }
@@ -50903,7 +50910,7 @@ async function draftPoll(force){
 }
 function draftGuestTake(j){
   const g = draftGuest(); if(!g || !j) { if(g && !g.d && draftOnPage()){ g.err = 1; draftRepaint(); } return; }
-  if(!j.ok){ if(j.error === 'gone' || j.error === 'id'){ draftJoinKeep(null); toast(dT('This draft has ended.', 'Deze draft is afgelopen.')); draftRepaint(); } else if(j.error !== 'limit' && j.error !== 'round') toast(dT('That did not work. Try again in a moment.', 'Dat lukte niet. Probeer het zo nog eens.')); return; }
+  if(!j.ok){ if(j.error === 'gone' || j.error === 'id'){ draftJoinKeep(null); toast(dT('This draft has ended.', 'Deze draft is afgelopen.')); draftRepaint(); } else if(j.error !== 'limit' && j.error !== 'round' && draftOnPage()) toast(dT('That did not work. Try again in a moment.', 'Dat lukte niet. Probeer het zo nog eens.')); return; }
   if(j.same) return;
   const off = (j.skew || 0) - (j.now - Date.now()), fix = (t)=>{ if(t && t.endsAt) t.endsAt += off; };   // the host's clock and mine
   fix(j.d.pick); fix(j.d.build); j.d.rs.forEach(r=>fix(r.t));
@@ -51078,24 +51085,60 @@ function draftAudioArm(){
   try{ const AC = window.AudioContext || window.webkitAudioContext; if(AC && !_drAudio) _drAudio = new AC(); if(_drAudio && _drAudio.state === 'suspended') _drAudio.resume(); }catch(e){}
 }
 function draftBeep(long){
-  try{ navigator.vibrate && navigator.vibrate(long ? [220, 120, 220] : 140); }catch(e){}
+  // long: true = time is up, 'warn' = almost up (twice short), else one short beep
+  const warn = long === 'warn';
+  try{ navigator.vibrate && navigator.vibrate(warn ? [140, 110, 140] : long ? [220, 120, 220] : 140); }catch(e){}
   try{
     if(!_drAudio) return;
-    const o = _drAudio.createOscillator(), g = _drAudio.createGain();
-    o.frequency.value = long ? 660 : 880; g.gain.value = 0.18;
-    o.connect(g); g.connect(_drAudio.destination);
-    o.start(); o.stop(_drAudio.currentTime + (long ? 0.6 : 0.16));
+    (warn ? [0, 0.28] : [0]).forEach(at=>{
+      const o = _drAudio.createOscillator(), g = _drAudio.createGain(), t0 = _drAudio.currentTime + at;
+      o.frequency.value = long === true ? 660 : 880; g.gain.value = 0.18;
+      o.connect(g); g.connect(_drAudio.destination);
+      o.start(t0); o.stop(t0 + (long === true ? 0.6 : 0.16));
+    });
   }catch(e){}
 }
+/* 4.131: the clock is heard on every page, and warns at 5 minutes and at 1.
+   After time a match has the turn in progress plus five more: everyone counts
+   them on their own phone (_drTurns, this session only). */
+const DRAFT_WARN = [300000, 60000], DRAFT_TURNS_KEY = LS_PREFIX + 'draftTurns';
+let _drOn = false, _drW = {}, _drE = '', _drTurns;
+function draftClockKey(d){ const g = draftGuest(); return (g ? g.id : d.createdAt) + ':' + (d.phase === 'rounds' ? d.rs.length : d.phase); }
+function draftTurnsLeft(d){   // -1: the turn in progress, then 5 .. 0
+  if(_drTurns === undefined){ try{ _drTurns = JSON.parse(sessionStorage.getItem(DRAFT_TURNS_KEY) || 'null'); }catch(e){ _drTurns = null; } }
+  return _drTurns && _drTurns.k === draftClockKey(d) ? _drTurns.n : -1;
+}
+function draftTurnsSet(x){ _drTurns = x; try{ if(x) sessionStorage.setItem(DRAFT_TURNS_KEY, JSON.stringify(x)); else sessionStorage.removeItem(DRAFT_TURNS_KEY); }catch(e){} }
+function draftTurnStep(back){ const d = draftCur(); if(!d) return; const n = draftTurnsLeft(d), to = back ? (n >= 5 ? -1 : n + 1) : n < 0 ? 5 : Math.max(0, n - 1); draftTurnsSet(to < 0 ? null : { k: draftClockKey(d), n: to }); render(); }
+function draftOverHtml(d, count){
+  if(!count) return `<b class="dr-over">${dT('Time!', 'Tijd!')}</b>`;
+  const n = draftTurnsLeft(d), txt = n < 0 ? dT('Time! Finish this turn.', 'Tijd! Maak deze beurt af.') : n > 1 ? dT(`${n} more turns`, `Nog ${n} beurten`) : n ? dT('Last turn', 'Laatste beurt') : dT('No winner? Then this game is a draw.', 'Geen winnaar? Dan is dit potje gelijk.');
+  return `<b class="dr-over">${txt}</b><span class="dr-pips" aria-hidden="true">${[1, 2, 3, 4, 5].map(i=>`<i class="${n < 0 || i <= n ? 'on' : ''}"></i>`).join('')}</span>
+    <span class="dr-row dr-turn">${n < 0 ? '' : `<button type="button" class="ghost-btn dr-undo" data-dr="turn-undo" title="${dT('One turn back', 'Beurt terug')}" aria-label="${dT('One turn back', 'Beurt terug')}">↶</button>`}${n === 0 ? '' : `<button type="button" class="primary-btn" data-dr="turn-done">${dT('Turn done', 'Beurt klaar')}</button>`}</span>`;
+}
+/* what a match can end in: after time a best of three may stop at 1-0 or 0-0 */
+function draftScores(d, over, res){
+  if(d.bo === 1) return [[1, 0, 0], [0, 0, 1], [0, 1, 0]];
+  return over || (res && res.aw + res.bw < 2) ? [[2, 0, 0], [2, 1, 0], [1, 0, 1], [1, 1, 0], [0, 0, 1], [0, 1, 1], [1, 2, 0], [0, 2, 0]] : [[2, 0, 0], [2, 1, 0], [1, 1, 0], [1, 2, 0], [0, 2, 0]];
+}
+/* a player who joined keeps hearing the clock, wherever they are in the app */
+function draftFollows(){ const g = draftGuest(); if(!g || Date.now() - (g.at || 0) > 12 * 36e5) return false; const d = g.d; return !d || (d.phase !== 'final' && (d.players.find(p=>p.id === g.me) || {}).st === 'yes'); }
+function draftWatch(){   // after a restart: a clock that still runs
+  if(_draftT) return;
+  if(draftGuest()){ if(!draftFollows()) return; }
+  else { let x = null; try{ x = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); }catch(e){} const t = x && x.v === 1 && draftActiveTimer(x); if(!t || !(t.endsAt > Date.now())) return; if(!state.draft) state.draft = draftLoad(); }
+  _draftT = setInterval(draftTick, 250);
+}
+setTimeout(()=>{ try{ draftWatch(); }catch(e){} }, 4000);
+document.addEventListener('click', ()=>{ if(_draftT) draftAudioArm(); }, true);   // sound needs a tap first
 let _draftT = null;
 function draftTick(){
-  if(state.screen !== 'draft'){
-    clearInterval(_draftT); _draftT = null;
-    try{ if(!state.lifeOpen) releaseWakeLock(); }catch(e){}
-    return;
-  }
-  draftPoll();   // 4.127
-  const d = draftCur();
+  const on = state.screen === 'draft', d = draftCur();
+  if(!on){
+    if(_drOn){ _drOn = false; try{ if(!state.lifeOpen) releaseWakeLock(); }catch(e){} }
+    if(!(d && (draftActiveTimer(d) || {}).endsAt) && !draftFollows()){ clearInterval(_draftT); _draftT = null; return; }
+  }else if(!_drOn){ _drOn = true; if(d && (draftActiveTimer(d) || {}).endsAt) try{ acquireWakeLock(); }catch(e){} }
+  if(on || draftGuest()) draftPoll();   // 4.127
   if(!d) return;
   const now = Date.now();
   let structural = false, beep = 0;
@@ -51112,11 +51155,29 @@ function draftTick(){
     }
     structural = true; beep = p.mode === 'pick' ? 1 : 2;
   }
-  const end = (t)=>{ if(t && t.endsAt && now >= t.endsAt){ t.endsAt = null; t.pausedLeft = 0; t.over = true; structural = true; beep = 2; } };
+  const end = (t)=>{ if(t && t.endsAt && now >= t.endsAt){ t.endsAt = null; t.pausedLeft = 0; t.over = true; structural = true; } };
   if(d.phase === 'building') end(d.build);
   if(d.phase === 'rounds') end((d.rs[d.rs.length - 1] || {}).t);
-  if(structural){ draftSave(); draftBeep(beep === 2); render(); return; }
-  draftPaintClock();
+  const t = d.phase === 'building' || d.phase === 'rounds' ? draftActiveTimer(d) : null;
+  if(t){
+    const k = draftClockKey(d), left = drTLeft(t, now), was = _drW.k === k ? _drW.left : null, what = d.phase === 'rounds' ? dT('Round ', 'Ronde ') + d.rs.length : dT('Deckbuilding', 'Deckbouwen');
+    if(_drW.k !== k) _drW = { k };
+    _drW.left = left;
+    if(t.over){
+      if(_drE !== k){
+        _drE = k;
+        if(structural || was > 0){ beep = 2; if(!on || state.lifeOpen) toast(what + (d.phase === 'rounds' ? dT(': time! Finish this turn, then 5 more.', ': tijd! Maak deze beurt af, dan nog 5.') : dT(': time! Decks down.', ': tijd! Decks klaar.')), 7000); }
+      }
+    }else if(left > 0){
+      if(left > 5000) _drE = '';
+      if(_drTurns && _drTurns.k === k) draftTurnsSet(null);   // more time on the clock: the turns start again
+      const hit = t.endsAt && was ? DRAFT_WARN.filter(x=>was > x && left <= x && now - (_drW[x] || 0) > 30000).pop() : 0;
+      if(hit){ _drW[hit] = now; const m = Math.max(1, Math.ceil(left / 60000)); draftBeep('warn'); toast(what + dT(`: ${m} ${m === 1 ? 'minute' : 'minutes'} left`, `: nog ${m} ${m === 1 ? 'minuut' : 'minuten'}`), 5000); }
+    }
+  }
+  if(beep) draftBeep(beep === 2);
+  if(structural){ draftSave(); if(on) render(); return; }
+  if(on) draftPaintClock();
 }
 function draftActiveTimer(d){
   if(d.phase === 'drafting' && d.pick && (d.pick.mode === 'pick' || d.pick.mode === 'review')) return d.pick;
@@ -51185,10 +51246,10 @@ function draftGuestHtml(g){
 }
 function draftMineHtml(d, g){
   const r = d.rs[d.rs.length - 1], i = r.matches.findIndex(m=>m.a === g.me || m.b === g.me), m = r.matches[i], nm = (id)=>escapeHtml(draftName(d, id)), t = r.t;
-  const clk = draftClockHtml(t, t.over ? `<b class="dr-over">${dT('Time! Finish this turn, then 5 more turns.', 'Tijd! Maak de beurt af, plus nog 5 beurten.')}</b>` : ''), h = `${dT('Round ', 'Ronde ')}${r.n} ${dT('of', 'van')} ${d.rounds}`;
+  const clk = draftClockHtml(t, t.over ? draftOverHtml(d, m && m.b != null && !m.res) : ''), h = `${dT('Round ', 'Ronde ')}${r.n} ${dT('of', 'van')} ${d.rounds}`;
   const rest = r.matches.filter((x, k)=>k !== i), others = rest.length ? `<div class="panel-card dr-past"><div class="panel-h">${dT('Other matches', 'Andere wedstrijden')}</div>${rest.map(x=>x.b == null ? `<div>${nm(x.a)} — bye</div>` : `<div>${nm(x.a)} <b>${x.res ? x.res.aw + '–' + x.res.bw : 'vs'}</b> ${nm(x.b)}</div>`).join('')}</div>` : '';
   if(!m || m.b == null) return `<div class="panel-card dr-center"><div class="dr-sub">${h}</div><div class="dr-big">${m ? dT('You have a bye this round', 'Deze ronde ben je vrij (bye)') : dT('You sit this round out', 'Je speelt deze ronde niet')}</div>${clk}</div>${others}`;
-  const A = m.a === g.me, opt = d.bo === 1 ? [[1, 0, 0], [0, 0, 1], [0, 1, 0]] : [[2, 0, 0], [2, 1, 0], [1, 1, 0], [1, 2, 0], [0, 2, 0]], on = (o)=>m.res && (A ? m.res.aw : m.res.bw) === o[0] && (A ? m.res.bw : m.res.aw) === o[1];
+  const A = m.a === g.me, opt = draftScores(d, t.over, m.res), on = (o)=>m.res && (A ? m.res.aw : m.res.bw) === o[0] && (A ? m.res.bw : m.res.aw) === o[1];
   return `<div class="panel-card dr-center"><div class="dr-sub">${h} · ${dT('table', 'tafel')} ${i + 1}</div>
     <div class="dr-sub" style="margin-top:8px;">${dT('You play against', 'Je speelt tegen')}</div><div class="dr-big dr-vsn">${nm(A ? m.b : m.a)}</div>${clk}
     <div class="dr-res">${opt.map(o=>`<button type="button" class="${on(o) ? 'on' : ''}" aria-pressed="${!!on(o)}" data-dr="g-res" data-s="${o.join()}"><small>${o[0] > o[1] ? dT('Won', 'Gewonnen') : o[0] < o[1] ? dT('Lost', 'Verloren') : dT('Draw', 'Gelijk')}</small>${d.bo === 1 ? '' : o[0] + '–' + o[1]}</button>`).join('')}</div>
@@ -51351,7 +51412,7 @@ function draftPhaseHtml(d){
       <div class="dr-matches">${rows}</div>
     </div>
     <div class="panel-card dr-center">
-      ${draftClockHtml(t, t.over ? `<b class="dr-over">${dT('Time! Finish this turn, then 5 more turns.', 'Tijd! Maak de beurt af, plus nog 5 beurten.')}</b>` : '')}
+      ${draftClockHtml(t, t.over ? draftOverHtml(d, r.matches.some(m=>m.b != null && !m.res)) : '')}
       <div class="dr-row">${t.endsAt ? `<button type="button" class="ghost-btn" data-dr="rt-pause">⏸ ${dT('Pause', 'Pauze')}</button>` : `<button type="button" class="ghost-btn" data-dr="rt-go">▶ ${t.pausedLeft != null && !t.over ? dT('Resume', 'Verder') : dT('Start round', 'Start ronde')}</button>`}<button type="button" class="ghost-btn" data-dr="rt-plus">+5 min</button></div>
     </div>`;
   }
@@ -51404,7 +51465,7 @@ function draftResultMenu(anchor, d, i){
   const set = (aw, bw, dd)=>()=>{ mt.res = aw == null ? null : { aw, bw, d: dd || 0 }; mt.rt = Math.max(Date.now() + (state._srvSkew || 0), (mt.rt || 0) + 1); draftSave(); render(); };
   const items = d.bo === 1
     ? [{ label: A + ' ' + dT('wins', 'wint'), fn: set(1, 0) }, { label: dT('Draw', 'Gelijkspel'), fn: set(0, 0, 1) }, { label: B + ' ' + dT('wins', 'wint'), fn: set(0, 1) }]
-    : [{ label: A + ' 2–0', fn: set(2, 0) }, { label: A + ' 2–1', fn: set(2, 1) }, { label: '1–1 ' + dT('(draw)', '(gelijk)'), fn: set(1, 1) }, { label: B + ' 2–1', fn: set(1, 2) }, { label: B + ' 2–0', fn: set(0, 2) }];
+    : draftScores(d, r.t.over, mt.res).map(([a, b, x])=>({ label: a > b ? `${A} ${a}–${b}` : b > a ? `${B} ${b}–${a}` : `${a}–${b} ` + dT('(draw)', '(gelijk)'), fn: set(a, b, x) }));   // 4.131: after time also 1-0 and 0-0
   if(mt.res) items.push({ label: dT('Clear result', 'Uitslag wissen'), fn: set(null), danger: true });
   openTileMenu(anchor, items);
 }
@@ -51425,6 +51486,7 @@ function draftGuestAction(act, el){
 }
 function draftInvDone(id){ try{ localStorage.setItem(LS_PREFIX + PROF_EV_LS, JSON.stringify(profEvents().filter(e=>!(e.k === 'draft' && e.deck === id)))); }catch(e){} }
 function draftAction(act, el){
+  if(act === 'turn-done' || act === 'turn-undo'){ draftTurnStep(act === 'turn-undo'); return; }
   if(draftGuest()){ draftGuestAction(act, el); return; }
   const d = state.draft;
   if(!d) return;
