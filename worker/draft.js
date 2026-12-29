@@ -38,6 +38,8 @@ export function standings(d){
 const newCode = ()=>{ const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', b = new Uint8Array(8); crypto.getRandomValues(b); return Array.from(b).map(x=>A[x % 32]).join(''); };
 /* who: { pid, name } from the app, or nothing from the page (then the code is
    the key). api: { getP, canSee, push } for the invitations. */
+/* 4.132: the clock that runs now, as a word: another word = the phones look again */
+const clockWord = (d)=>{ const t = d.phase === 'building' ? d.build : d.phase === 'rounds' ? (d.rs[d.rs.length - 1] || {}).t : null; return !t ? '' : t.over ? 'over' : t.endsAt ? d.phase + d.rs.length + ':' + t.endsAt : ''; };
 export async function draftOp(db, body, who, api, limit){
   const st = kvStore(db, 'draft'), op = String(body.op || ''), now = Date.now(), pid = (who && who.pid) || '';
   const no = (error)=>({ ok: false, error });
@@ -65,6 +67,7 @@ export async function draftOp(db, body, who, api, limit){
       doc = { by: pid, code: newCode(), inv: [], c: now }; await st.set('c:' + doc.code, id);
     }
     doc.name = str(who.name || body.name, 40); doc.skew = Math.abs(now - (+body.now || now)) < 864e5 ? now - (+body.now || now) : 0;
+    const was = doc.d ? clockWord(doc.d) : '', is = clockWord(d);
     doc.d = d; doc.t = Math.max(now, (doc.t || 0) + 1);
     for(const p of d.players){
       if(!p.pid || p.pid === pid || doc.inv.includes(p.pid)) continue;
@@ -78,6 +81,7 @@ export async function draftOp(db, body, who, api, limit){
       if(!f.s) f.s = await api.far(o, f.i, doc.code).catch(()=>'');
     }));
     await st.setJSON('d:' + id, doc); await st.set('c:' + doc.code, id);
+    if(is !== was && is !== 'over' && api.clock){ const x = await rows(); api.clock(d.players.filter(p=>p.pid && p.pid !== pid && !p.dropped && (x['a:' + p.id] || {}).st === 'yes').map(p=>p.pid)); }   // 4.132
     return view();
   }
   if(!doc) return no('gone');

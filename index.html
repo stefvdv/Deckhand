@@ -12226,10 +12226,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.131';
+const APP_VERSION = '4.132';
 const CHANGELOG_NOTES = {
-  en: ['Draft: warns at 5 minutes and 1 minute', 'Draft: clock is heard on every page', 'Draft: count the 5 turns after time', 'Draft: 1–0 and 0–0 possible after time'],
-  nl: ['Draft: seintje bij 5 minuten en 1 minuut', 'Draft: klok piept op elke pagina', 'Draft: tel de 5 beurten na de tijd', 'Draft: na de tijd ook 1–0 en 0–0']
+  en: ['Android app 2.10: notices in seconds', 'Draft: clock also with the screen off', 'Draft: notice when a round starts', 'No update notice if you already have it'],
+  nl: ['Android-app 2.10: meldingen meteen', 'Draft: klok gaat ook met scherm uit', 'Draft: melding als een ronde begint', 'Geen updatemelding als je die al hebt']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -12238,6 +12238,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-29';
 const CHANGELOG_HISTORY = [
+  { v: '4.131', d: '2026-12-29', en: ['Draft: warns at 5 minutes and 1 minute', 'Draft: clock is heard on every page', 'Draft: count the 5 turns after time', 'Draft: 1–0 and 0–0 possible after time'], nl: ['Draft: seintje bij 5 minuten en 1 minuut', 'Draft: klok piept op elke pagina', 'Draft: tel de 5 beurten na de tijd', 'Draft: na de tijd ook 1–0 en 0–0'] },
   { v: '4.130', d: '2026-12-29', en: ['Spoilers: line above the filter bar'], nl: ['Spoilers: streep boven de filterbalk'] },
   { v: '4.129', d: '2026-12-29', en: ['Trade requests with mtgdeckhand.com', 'See Wants from friends over there', 'They need the update there first'], nl: ['Ruilverzoeken met mtgdeckhand.com', 'Zie ook de Wants van vrienden daar', 'Daar is eerst nog een update nodig'] },
   { v: '4.128', d: '2026-12-29', en: ['Classic scrolling: fixed on more pages', 'Trade: now in Extras', 'Spoilers: pick a set in the filter', 'Packages: fold them, + at bottom right', 'Binders: long names fit on the tile', 'Card page: buttons stay in place'], nl: ['Klassiek scrollen: meer pagina’s goed', 'Ruilen staat nu bij Extra’s', 'Spoilers: kies een set in het filter', 'Pakketten: inklapbaar, + rechtsonder', 'Mappen: lange namen passen op de tegel', 'Kaartpagina: knoppen op een vaste plek'] },
@@ -13330,6 +13331,8 @@ const CHANGELOG_HISTORY = [
    before installing, and again at the first start after the install (people
    tap Install without reading). */
 const APK_NOTES = {
+  '2.10': { en: ['Notices within seconds', 'Draft clock rings with the screen off'],
+            nl: ['Meldingen binnen een paar tellen', 'Draftklok gaat ook met je scherm uit'] },
   '2.9': { en: ['Your missing cards into Cardmarket Wants'],
            nl: ['Ontbrekende kaarten in Wants (Cardmarket)'] },
   '2.7': { en: ['Deck links from mtgdeckhand.com open here'],
@@ -24528,6 +24531,8 @@ function profLinkRun(tag, go){
 }
 /* 4.4: Android app 2.1 hands a notification tap to the page that is
    already open, instead of loading the whole app again */
+/* 4.132: something new while Deckhand is on the screen (Android app 2.10) */
+window.deckhandPoke = function(){ try{ profPollInbox(); if(draftGuest()) draftPoll(true); }catch(e){} };
 window.deckhandOpenLink = function(search){
   try{
     const s = String(search || '');
@@ -24547,6 +24552,7 @@ function profCheckLink(){
       const sd = q.get('sd') || '', sp = q.get('sp') || '';
       // 4.2: Android app 2.0 sends the whole notice; it opens like a tap in the news list
       if(so === 'news'){ profLinkRun(so, ()=>openProfNews()); return; }
+      if(so === 'clock'){ setTimeout(()=>{ if(state.screen !== 'draft') switchPage('draft'); draftPoll(true); }, 300); return; }   // 4.132: the clock of a draft
       if(so === 'want'){ setTimeout(()=>openWantsShare(), 900); return; }   // 4.8
       // 4.4: a like or a comment on my own deck opens that deck, then who liked it or what was written
       if(sd && (sp === 'me' || q.get('so') === profPid()) && (so === 'like' || so === 'cmt') && getDeck(sd)){
@@ -26307,6 +26313,7 @@ function profAskBattery(){
   try{
     const n = window.DeckhandNotify;
     if(!n || typeof n.batteryFree !== 'function' || n.batteryFree()) return;
+    if(typeof n.pushState === 'function' && n.pushState() === 'on') return;   // 4.132: notices come by themselves
     if(localStorage.getItem(LS_PREFIX + 'batteryAsked')) return;
     if(document.getElementById('inAppConfirm')) return;   // another question is open: next time
     localStorage.setItem(LS_PREFIX + 'batteryAsked', String(Date.now()));
@@ -48693,7 +48700,7 @@ document.addEventListener('click', (e)=>{ if(e.target.closest && e.target.closes
    4.3 the app downloads it and opens Android's installer itself; an older
    app hands the download to the browser. Android always asks the person to
    confirm, and the same signature means every deck and card stays. */
-const APK_LATEST = '2.9';
+const APK_LATEST = '2.10';
 /* The APK line restarted at 1.0 too (it was 3.0 ... 5.0). An app from the old
    line is always older than any app from the new one. */
 function apkCmp(a, b){
@@ -48862,7 +48869,7 @@ function aboutHtml(){
   const data = NL ? [
     ['Alles op je eigen telefoon', 'je decks, collectie, Gezocht, prijsalerts, potjes en instellingen staan in de opslag van de app op dit toestel. Met een account staat er een kopie op de server, voor je andere toestellen en als je telefoon stukgaat. De Android-app zet daarnaast elke dag zelf een back-up in Downloads/Deckhand op je telefoon.'],
     ['Kaartgegevens worden gedownload', 'de kaartendatabase en prijzen komen eens per dag of week via jsDelivr (een gratis dienst die bestanden van GitHub uitdeelt) of de Deckhand-site en blijven op je telefoon staan. Zoek je iets wat er niet in staat, dan vraagt de app het rechtstreeks aan Scryfall of EDHREC; die zien dat er een vraag komt, maar niet van wie.'],
-    ['Meldingen', 'de Android-app kijkt zelf op je telefoon of er spoilers of updates zijn. Er wordt niets over jou opgeslagen om je een melding te kunnen sturen.'],
+    ['Meldingen', 'de Android-app kijkt zelf of er iets nieuws is. Met een account geeft de Deckhand-site je telefoon ook een seintje via Google, zodat een melding meteen komt. In dat seintje staat alleen \u201ckijk even\u201d: Google ziet niet waar het over gaat. De site bewaart daarvoor een nummer van je telefoon en je tijdzone, tot je uitlogt.'],
     ['Feedback', 'wat je via Over Deckhand stuurt, gaat via de Deckhand-site (Cloudflare, mail via Resend) als e-mail naar de maker, met je appversie en telefoontype, en de diagnose als je dat vakje aan laat staan. Je e-mailadres alleen als je het zelf invult.'],
     ['De app delen', 'delen gaat met een gewone link. Er is plek voor een beperkt aantal accounts, zodat de gratis server het aankan. Zit Deckhand vol, dan kan er even niemand bij; wie al een account heeft, merkt daar niets van.'],
     ['Gebruikers tellen', 'één keer per dag meldt de app een willekeurig toestelnummer aan de Deckhand-site (Cloudflare), zodat de maker weet hoeveel mensen Deckhand gebruiken. Verder niets: geen naam, geen decks.'],
@@ -48877,7 +48884,7 @@ function aboutHtml(){
   ] : [
     ['Everything on your own phone', 'your decks, collection, Wants, price alerts, games and settings live in the app\u2019s storage on this device. With an account there is a copy on the server, for your other devices and for when your phone breaks. The Android app also puts a backup in Downloads/Deckhand on your phone every day by itself.'],
     ['Card data is downloaded', 'the card database and prices come once a day or week through jsDelivr (a free service that hands out files from GitHub) or the Deckhand site, and stay on your phone. Look up something that is not in it and the app asks Scryfall or EDHREC directly; they see a request arrive, not who sent it.'],
-    ['Notifications', 'the Android app checks for spoilers and updates on your phone itself. Nothing about you is stored to be able to notify you.'],
+    ['Notifications', 'the Android app looks for news itself. With an account, the Deckhand site also nudges your phone through Google, so a notice comes right away. That nudge only says \u201clook now\u201d: Google does not see what it is about. For this the site keeps a number of your phone and your time zone, until you sign out.'],
     ['Feedback', 'what you send from About Deckhand goes through the Deckhand site (Cloudflare, mail by Resend) as an email to the maker, with your app version and phone type, and the diagnostics if you leave that box ticked. Your email address only if you fill it in.'],
     ['Sharing the app', 'you share it with a plain link. There is room for a limited number of accounts, so the free server can cope. When Deckhand is full nobody new can join for a while; whoever has an account notices nothing.'],
     ['Counting users', 'once a day the app tells the Deckhand site (Cloudflare) a random device number, so the maker knows how many people use Deckhand. Nothing else: no name, no decks.'],
@@ -50492,7 +50499,7 @@ async function openMakerPanel(){
     + row(T('Gedeelde decks', 'Shared decks'), j.shared)
     + (()=>{ const dead = deadOtags(); return row(T('Functietags', 'Function tags'), `${BUDGET_OTAGS.length - dead.length} / ${BUDGET_OTAGS.length}`,
         `<div class="hint" style="margin-top:4px;">${dead.length ? T('Niet meer bij Scryfall (verborgen): ', 'Gone from Scryfall (hidden): ') + escapeHtml(dead.join(', ')) : T('Alle tags werken bij Scryfall.', 'Every tag works on Scryfall.')}</div>`); })()
-    + `<div id="mkRelRow"></div><div id="mkFedRow"></div><div id="mkBkRow"></div><div id="mkErrRow"></div>`
+    + `<div id="mkRelRow"></div><div id="mkPushRow"></div><div id="mkFedRow"></div><div id="mkBkRow"></div><div id="mkErrRow"></div>`
     + `<div style="padding:12px 0 4px;border-top:1px solid var(--line);"><div style="color:var(--ink-text);margin-bottom:8px;">${T('Verborgen functies', 'Hidden features')}</div>
         <div class="mk-feat">
           <button type="button" class="ghost-btn" id="mkDiag">${T('Diagnose kopi\u00ebren', 'Copy diagnostics')}</button>
@@ -50524,7 +50531,27 @@ async function openMakerPanel(){
   makerErrRow(body.querySelector('#mkErrRow'), row, T);   // 3.40
   makerRelRow(body.querySelector('#mkRelRow'), row, T);   // 4.0
   makerFedRow(body.querySelector('#mkFedRow'), row, T);   // 4.80
+  makerPushRow(body.querySelector('#mkPushRow'), row, T);   // 4.132
   body.querySelector('#mkDev')?.addEventListener('click', ()=>{ const d = judgeDevice(); try{ navigator.clipboard.writeText(d); }catch(e){} toast(T('Toestelnummer: ', 'Device number: ') + d); });
+}
+/* 4.132: notices within seconds: are both Firebase files at Cloudflare, and does one arrive on this phone? */
+async function makerPushRow(box, row, T, tap){
+  if(!box) return;
+  const n = window.DeckhandNotify, nat = !!(n && typeof n.pushRefresh === 'function'); let j = null;
+  if(tap && nat){ try{ n.pushRefresh(); }catch(e){} for(let i = 0; i < 12 && n.pushState() !== 'on'; i++) await new Promise(r=>setTimeout(r, 700)); }   // sign this phone up first
+  if(tap) try{ const q = await fetch(deckShareBase() + '/api/push', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op: 'test', key: profKey(false) || '' }) }); j = await q.json(); }catch(e){}
+  if(!box.isConnected) return;
+  const old = window.DeckhandNotify && !nat, bad = T('Een bestand is niet goed gekopieerd. Neem alles over, van { tot en met }.', 'A file was not copied well. Take all of it, from { up to and including }.');
+  const say = !tap ? '' : !j ? T('Kon het niet nagaan. Heb je internet?', 'Could not check. Are you online?') : !j.ok ? (j.error === 'owner' || j.error === 'signin' || j.error === 'key' ? T('Log eerst in met het account van de maker.', 'Sign in with the maker\u2019s account first.') : T('Kon het niet nagaan. Probeer het zo opnieuw.', 'Could not check. Try again in a moment.')) : {
+    missing: T(`Nog niet ingesteld bij Cloudflare: ${[(j.set || [])[0] ? '' : 'FCM_KEY', (j.set || [])[1] ? '' : 'FCM_APP'].filter(Boolean).join(' en ') || 'FCM_KEY en FCM_APP'}.`, `Not set at Cloudflare yet: ${[(j.set || [])[0] ? '' : 'FCM_KEY', (j.set || [])[1] ? '' : 'FCM_APP'].filter(Boolean).join(' and ') || 'FCM_KEY and FCM_APP'}.`),
+    bad, pkg: T('google-services.json is van een andere app. De pakketnaam moet app.deckhand.companion zijn.', 'google-services.json belongs to another app. The package name must be app.deckhand.companion.'),
+    other: T('De twee bestanden horen bij verschillende Firebase-projecten.', 'The two files belong to different Firebase projects.'),
+    refused: T('Google weigert het', 'Google refuses it') + (j.why ? ` (${j.why})` : '') + '.', down: T('Google antwoordt nu niet. Probeer het zo opnieuw.', 'Google does not answer now. Try again in a moment.'),
+    none: old ? T('De bestanden staan goed. Werk nu de Android-app bij naar 2.10.', 'The files are fine. Now update the Android app to 2.10.') : nat ? T('De bestanden staan goed, maar deze telefoon is nog niet aangemeld bij Google. Zonder Google-diensten kan dat niet; dan kijkt de app elk kwartier.', 'The files are fine, but this phone has not signed up with Google yet. Without Google services it cannot; the app then looks every quarter of an hour.') : T('De bestanden staan goed. Test het nu in de Android-app.', 'The files are fine. Now test it in the Android app.'),
+    ok: T('Verstuurd. De melding hoort er binnen een paar tellen te zijn.', 'Sent. The notice should be there within seconds.') }[j.step] || j.step;
+  box.innerHTML = row(T('Directe meldingen', 'Instant notices'), !tap ? '' : j && j.step === 'ok' ? T('werkt', 'works') : j && j.step === 'missing' ? T('uit', 'off') : '!',
+    `${say ? `<div class="hint" style="margin-top:4px;line-height:1.5;">${escapeHtml(say)}</div>` : ''}<button type="button" class="ghost-btn" id="mkPushGo" style="margin:8px 0 0;width:100%;">${T('Stuur een testmelding', 'Send a test notice')}</button>`);
+  box.querySelector('#mkPushGo').addEventListener('click', (e)=>{ const b = e.currentTarget; b.disabled = true; b.textContent = T('Bezig met testen\u2026', 'Testing\u2026'); makerPushRow(box, row, T, 1); });
 }
 /* 4.80: the link with Remo's server: are both keys there, and does it answer? */
 async function makerFedRow(box, row, T, tap){
@@ -50858,7 +50885,7 @@ function draftLoad(){
   try{ const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); if(d && d.v === 1 && Array.isArray(d.players)) return d; }catch(e){}
   return draftNew();
 }
-function draftSave(){ if(draftGuest()) return; try{ localStorage.setItem(DRAFT_KEY, JSON.stringify(state.draft)); }catch(e){} try{ draftGames(state.draft); }catch(e){ console.warn('draft games', e); } if(state.draft && state.draft.live) draftPush(); }
+function draftSave(){ draftNative(); if(draftGuest()) return; try{ localStorage.setItem(DRAFT_KEY, JSON.stringify(state.draft)); }catch(e){} try{ draftGames(state.draft); }catch(e){ console.warn('draft games', e); } if(state.draft && state.draft.live) draftPush(); }
 /* ---- 4.127: the draft, live for everyone at the table ----
    The host's phone leads and sends the draft on every change. A linked friend
    gets an invitation; anyone else opens the page behind the QR code. What a
@@ -50871,7 +50898,7 @@ function draftGuest(){
   if(state._drJoin === undefined){ let j = null; try{ j = JSON.parse(localStorage.getItem(DRAFT_JOIN_KEY) || 'null'); }catch(e){} state._drJoin = j && /^[a-z0-9]{8,24}$/.test(j.id || '') && Date.now() - (j.at || 0) < 7 * 864e5 ? j : null; }
   return state._drJoin;
 }
-function draftJoinKeep(j){ state._drJoin = j; try{ if(j) localStorage.setItem(DRAFT_JOIN_KEY, JSON.stringify({ id: j.id, at: j.at, host: j.host, land: j.land, tot: j.tot })); else localStorage.removeItem(DRAFT_JOIN_KEY); }catch(e){} }
+function draftJoinKeep(j){ state._drJoin = j; try{ if(j) localStorage.setItem(DRAFT_JOIN_KEY, JSON.stringify({ id: j.id, at: j.at, host: j.host, land: j.land, tot: j.tot })); else localStorage.removeItem(DRAFT_JOIN_KEY); }catch(e){} if(!j){ _drNat = _drNat || '-'; draftNative(); } }
 function draftCur(){ const g = draftGuest(); return g ? g.d || null : state.draft; }
 function draftPid(p){ return p.pid || profLinkOf(p.name) || ''; }
 function draftOnPage(){ return state.screen === 'draft' && !!document.querySelector('.app > main.draft-main'); }
@@ -51129,11 +51156,25 @@ function draftWatch(){   // after a restart: a clock that still runs
   else { let x = null; try{ x = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); }catch(e){} const t = x && x.v === 1 && draftActiveTimer(x); if(!t || !(t.endsAt > Date.now())) return; if(!state.draft) state.draft = draftLoad(); }
   _draftT = setInterval(draftTick, 250);
 }
+/* 4.132: Android app 2.10 rings the clock with the screen off too */
+let _drNat = null;
+function draftNative(){
+  const n = window.DeckhandNotify; if(!n || typeof n.setDraftClock !== 'function') return;
+  const g = draftGuest(), d = draftCur(); if(g ? !d : !d && _drNat === null) return;   // not read yet
+  let out = '';
+  if(d && !['setup', 'final'].includes(d.phase) && (!g || draftFollows())){
+    const t = d.phase === 'building' || d.phase === 'rounds' ? draftActiveTimer(d) : null;
+    out = JSON.stringify({ id: g ? g.id : (d.live && d.live.id) || '', key: d.phase === 'building' ? 'b' : d.phase === 'rounds' ? 'r' + d.rs.length : '', ends: t && t.endsAt && !t.over ? Math.round(t.endsAt) : 0, host: !g });
+  }
+  if(out === _drNat) return;
+  _drNat = out; try{ n.setDraftClock(out); }catch(e){}
+}
 setTimeout(()=>{ try{ draftWatch(); }catch(e){} }, 4000);
 document.addEventListener('click', ()=>{ if(_draftT) draftAudioArm(); }, true);   // sound needs a tap first
 let _draftT = null;
 function draftTick(){
   const on = state.screen === 'draft', d = draftCur();
+  draftNative();
   if(!on){
     if(_drOn){ _drOn = false; try{ if(!state.lifeOpen) releaseWakeLock(); }catch(e){} }
     if(!(d && (draftActiveTimer(d) || {}).endsAt) && !draftFollows()){ clearInterval(_draftT); _draftT = null; return; }
@@ -51652,6 +51693,7 @@ function pwActive(){
 function pwTellNative(){
   try{
     const n = window.DeckhandNotify;
+    if(n && typeof n.setRunning === 'function') n.setRunning(APP_VERSION);   // 4.132
     if(n && typeof n.setPriceWatch === 'function'){
       const w = pwAll();
       n.setPriceWatch(JSON.stringify(pwActive().map(k=>({ n: k, max: w[k].max }))));

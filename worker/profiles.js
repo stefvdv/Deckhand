@@ -99,6 +99,8 @@ import { onChatGone } from './chat.js';   // 4.107: the old chat is wiped
 import { farHandle, farQuery, fedFind, fedAct, fedList, fedProfile, fedSeen, fedDecks, fedDeck, fedInvite, CARD_ID } from './fedfriends.js';   // 4.80
 import { farSocial, farComment, fedNote, keepCm } from './fedcomments.js';   // 4.116
 import { draftOp } from './draft.js';   // 4.127
+import { wake, wakeClock, pushForget } from './push.js';   // 4.132: a nudge to the phone
+import { liveVersion } from './release.js';
 import { farPropose, farChange, farTrades, farWants } from './fedtrades.js';   // 4.129
 import { farBinders, farBinder, farConns, farOf } from './fedlists.js';   // 4.117
 
@@ -145,6 +147,7 @@ export function socTables(db){
 }
 export async function wipeSocial(db, pid){
   await socTables(db);
+  await pushForget(db, pid);   // 4.132
   const p = await kvStore(db, 'prof').get('p:' + pid, { type: 'json' });
   if(p && p.handle) await kvStore(db, 'prof').delete('ph:' + p.handle);
   await db.batch([
@@ -215,7 +218,7 @@ export async function onProfileApi(req, env, json, underLimit){
     const box = (await st.get('pn:' + to, { type: 'json' })) || { seq: 0, ev: [] };
     box.seq = (box.seq || 0) + 1;
     box.ev = (box.ev || []).concat([Object.assign({ n: box.seq, from: pid, name: (me && me.name) || '', t: Date.now() }, ev)]).slice(-MAX_EVENTS);
-    await st.setJSON('pn:' + to, box);
+    await st.setJSON('pn:' + to, box); wake(to, ev.k === 'draft');
   };
   const getG = async (gid)=>/^[A-Z0-9]{10}$/.test(gid || '') ? (await st.get('g:' + gid, { type: 'json' })) : null;
   const shareGroup = (p)=>!!(p && me && (p.groups || []).some(g=>(me.groups || []).includes(g)));
@@ -706,7 +709,7 @@ export async function onProfileApi(req, env, json, underLimit){
       const m = await seenOf(db, (me && me.friends) || [], act); on = {}; for(const f of (me && me.friends) || []) on[f] = m[f] || 0;
     }
     const box = (await st.get('pn:' + pid, { type: 'json' })) || { seq: 0, ev: [] };
-    return json({ ok: true, pid, now: Date.now(), on, act, last: box.seq || 0, events: (box.ev || []).filter(e=>e.n > since && e.k !== 'msg' && (e.k !== 'bnew' || body.bn || !('fg' in body))).map(e=>'fg' in body || e.x || !farHandle(e.owner) ? e : { ...e, x: '\u2026' }), prefs: Object.assign({ new: true, upd: true, like: true, cmt: true, trd: true, seen: true }, (me && me.prefs) || {}) });
+    return json({ ok: true, pid, now: Date.now(), ...('fg' in body ? {} : { rv: await liveVersion(req, env) }), on, act, last: box.seq || 0, events: (box.ev || []).filter(e=>e.n > since && e.k !== 'msg' && (e.k !== 'bnew' || body.bn || !('fg' in body))).map(e=>'fg' in body || e.x || !farHandle(e.owner) ? e : { ...e, x: '\u2026' }), prefs: Object.assign({ new: true, upd: true, like: true, cmt: true, trd: true, seen: true }, (me && me.prefs) || {}) });
   }
   if(a === 'prefs'){
     me = me || fresh();
@@ -1016,7 +1019,7 @@ export async function onProfileApi(req, env, json, underLimit){
       }
     }catch(e){}
   };
-  if(a === 'draft') return json(await draftOp(db, body, { pid, name: (me && me.name) || '' }, { getP, canSee, push: pushEvent, far: (other, inviteId, code)=>fedInvite(env, pid, other, inviteId, new URL(req.url).origin + '/g/draft-' + code) }, underLimit));   // 4.127
+  if(a === 'draft') return json(await draftOp(db, body, { pid, name: (me && me.name) || '' }, { getP, canSee, push: pushEvent, clock: wakeClock, far: (other, inviteId, code)=>fedInvite(env, pid, other, inviteId, new URL(req.url).origin + '/g/draft-' + code) }, underLimit));   // 4.127
   if(a === 'gpost'){
     if(/_[0-9a-f]{6}$/.test(String((body.game && body.game.id) || ''))) return json({ ok: true });   // 4.127: a game that came from a friend is already here
     if(!(await underLimit(db, 'pgm|' + pid, 400))) return json({ ok: false, error: 'limit' }, 429);

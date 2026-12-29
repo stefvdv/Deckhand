@@ -27,6 +27,7 @@ import { privacyPage } from './privacy.js';
 import { onFederation, onFederationApi } from './federation.js';   // 4.78: deck links between Deckhand servers
 import { fedKick } from './fedfriends.js';   // 4.80: friends on the other server
 import { fedAfter } from './fedcomments.js';   // 4.116
+import { onPushApi, pushAfter, versionKick } from './push.js';   // 4.132: notices on the phone within seconds
 import { onPublicApi } from './public.js';   // 4.78: decks set to Public
 import { onRelease, releaseServe, oldAppsOut } from './release.js';   // 4.0: calmer rollout   // 3.38: profiles shared between friends   // 3.38: the maker sets the bracket limits live   // 3.28: the maker edits Admiral's format live
 import { onErr, onErrs } from './errors.js';   // 3.40: errors on players' devices reach the maker
@@ -128,6 +129,7 @@ export default {
     const url = new URL(req.url), path = url.pathname;
     if(req.method === 'OPTIONS' && (path.startsWith('/.netlify/functions/') || path.startsWith('/api/'))) return new Response(null, { status: 204, headers: CORS });
     try{
+      if(path.startsWith('/api/')) versionKick(env, ctx);   // 4.132
       if(path === '/.netlify/functions/judge'){
         if(req.method !== 'POST') return json({ ok: false }, 405);
         let body; try{ body = await req.json(); }catch(e){ return json({ ok: false, error: 'json' }, 400); }
@@ -177,16 +179,17 @@ export default {
       if(path === '/api/format') return onFormat(req, env, json);
       if(path === '/api/brackets') return onBrackets(req, env, json);
       if(path === '/api/profile' || path === '/api/account' || path.startsWith('/federation/')) fedKick(env, ctx);
-      if(path === '/api/profile'){ const probe = req.clone(); const r = await onProfileApi(req, env, json, underLimit); fedAfter(env, ctx); return makerCookieFor(probe, env, r); }
+      if(path === '/api/profile'){ const probe = req.clone(); const r = await onProfileApi(req, env, json, underLimit); fedAfter(env, ctx); pushAfter(env, ctx); return makerCookieFor(probe, env, r); }
       if(path === '/api/privacy') return privacyPage(req);   // 4.77
       if(path === '/api/account' || path === '/api/account/google') return onAccountApi(req, env, path, json, underLimit);
       if(path === '/api/maker') return onMaker(req, env, json);   // 4.13: the maker panel follows the maker's profile
-      if(path === '/api/release') return onRelease(req, env, json);
-      if(path.startsWith('/federation/')){ const r = await onFederation(req, env, path, underLimit); fedAfter(env, ctx); return r; }
+      if(path === '/api/release'){ const r = await onRelease(req, env, json); versionKick(env, ctx, true); return r; }
+      if(path === '/api/push') return onPushApi(req, env, json, underLimit, await sha(req.headers.get('cf-connecting-ip') || ''));
+      if(path.startsWith('/federation/')){ const r = await onFederation(req, env, path, underLimit); fedAfter(env, ctx); pushAfter(env, ctx); return r; }
       if(path === '/api/federation') return onFederationApi(req, env, json, underLimit);
       if(path === '/api/public' || path.startsWith('/api/public/')) return onPublicApi(req, env, path, json, underLimit);
       if(path.startsWith('/api/invite/')) return onInviteApi(req, env, path, json, underLimit, await sha(req.headers.get('cf-connecting-ip') || ''));
-      if(path === '/api/wants') return onWantsApi(req, env, json, underLimit);
+      if(path === '/api/wants'){ const r = await onWantsApi(req, env, json, underLimit); pushAfter(env, ctx); return r; }
       if(path === '/api/backup') return onBackupApi(req, env, json);
       if(path === '/api/deck' || path.startsWith('/api/deck/')) return onDeckApi(req, env, path, json, underLimit);
       if(path.startsWith('/d/') && (req.method === 'GET' || req.method === 'HEAD')) return onDeckPage(req, env, path, site(env, req));

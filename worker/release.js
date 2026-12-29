@@ -47,6 +47,14 @@ export async function oldAppsOut(env){
 }
 const isCanary = (req)=>new RegExp('(?:^|;\\s*)' + COOKIE + '=1').test(req.headers.get('cookie') || '');
 
+/* 4.132: what the maker's devices run now and what everyone else runs */
+export async function liveShas(env, fresh){
+  const b = await buildInfo(env), st = await relState(env, fresh);
+  return { maker: b.sha, all: st && st.hold && st.stable && okSha(st.stable.sha) ? st.stable.sha : b.sha };
+}
+export async function liveVersion(req, env){
+  try{ const b = await buildInfo(env), st = await relState(env); return String((st && st.hold && st.stable && !isCanary(req) ? st.stable.v : b.v) || ''); }catch(e){ return ''; }
+}
 /* index.html / sw.js / version.json: the held version for everyone but the maker */
 export async function releaseServe(req, env, ctx){
   const url = new URL(req.url), file = pinnedFile(url.pathname);

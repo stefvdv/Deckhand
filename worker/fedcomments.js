@@ -12,6 +12,7 @@
    the notice that someone answered, without the text. When a friendship ends,
    that person's comments and likes on the decks of the other are erased. */
 import { kvStore } from './store.js';
+import { pushFlush } from './push.js';   // 4.132
 import { tradesAfter } from './fedtrades.js';
 import { farHandle, player, tell, byId, active, post, slow, ask3, fedKeys, fedTables, peerCaps, busy, okName, only, CARD_ID, DECK_ID, UUID4, MAX_REPLY, STOP } from './fedfriends.js';
 
@@ -156,7 +157,7 @@ export async function flushNotes(env){
 export function fedAfter(env, ctx){
   tradesAfter(env, ctx);   // 4.129
   if(!due || !ctx || !ctx.waitUntil) return; due = false;
-  ctx.waitUntil(flushNotes(env).catch(e=>console.log('federation notes', String(e && e.name || e))));
+  ctx.waitUntil(flushNotes(env).then(()=>pushFlush(env)).catch(e=>console.log('federation notes', String(e && e.name || e))));
 }
 
 /* ---------- our players at a deck there (called by profiles.js) ---------- */

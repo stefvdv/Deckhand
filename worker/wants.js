@@ -17,6 +17,7 @@
      odel   { key, rid }                       -> remove an offer (owner)
      unpub  { key }                            -> the link stops working */
 import { kvStore } from './store.js';
+import { wake } from './push.js';   // 4.132
 import { whoIs } from './accounts.js';   // 4.75: also a signed-in device's key
 
 const MAX_CARDS = 1000, MAX_OFFERS = 150, MAX_EVENTS = 60;
@@ -132,7 +133,7 @@ export async function onWantsApi(req, env, json, underLimit){
         const names = cards.map(c=>(c.q > 1 ? c.q + 'x ' : '') + c.n);
         const x = cards.length + ' \u00b7 ' + names.slice(0, 4).join(', ') + (names.length > 4 ? ' \u2026' : '');
         box.ev = (box.ev || []).concat([{ n: box.seq, from, name, t: Date.now(), k: 'want', x: x.slice(0, 200), wid: id, ed: had ? 1 : 0 }]).slice(-MAX_EVENTS);
-        await ps.setJSON('pn:' + w.o, box);
+        await ps.setJSON('pn:' + w.o, box); wake(w.o);
       }
     }
     return json({ ok: true, n: cards.length });

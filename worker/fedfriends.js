@@ -26,6 +26,7 @@
    Taking one away switches it off again; the friends stay stored.
    Bodies, searches and signatures never go into the logs. */
 import { kvStore } from './store.js';
+import { wake, pushFlush } from './push.js';   // 4.132
 import { acctTables } from './accounts.js';
 import { publicRow, PUB_RE } from './public.js';
 import { toSnapshot, cleanSnapshot } from './federation.js';
@@ -122,7 +123,7 @@ export async function tell(db, pid, p, ev, pref = 'new'){
   const st = kvStore(db, 'prof'), box = (await st.get('pn:' + pid, { type: 'json' })) || { seq: 0, ev: [] };
   box.seq = (box.seq || 0) + 1;
   box.ev = (box.ev || []).concat([{ n: box.seq, t: Date.now(), ...ev }]).slice(-60);
-  await st.setJSON('pn:' + pid, box);
+  await st.setJSON('pn:' + pid, box); wake(pid);
 }
 
 /* ---------- what the other server sends us ---------- */
@@ -333,7 +334,7 @@ let kicked = 0;
 export function fedKick(env, ctx){
   if(!env.FED_PRIVATE_KEY || !ctx || !ctx.waitUntil || Date.now() - kicked < 30000) return;
   kicked = Date.now();
-  ctx.waitUntil(fedFlush(env).then(()=>flushNotes(env)).then(()=>flushTrades(env)).catch(e=>console.log('federation flush', String(e && e.name || e))));
+  ctx.waitUntil(fedFlush(env).then(()=>flushNotes(env)).then(()=>flushTrades(env)).then(()=>pushFlush(env)).catch(e=>console.log('federation flush', String(e && e.name || e))));
 }
 
 /* ---------- for our own players (called by profiles.js) ---------- */
