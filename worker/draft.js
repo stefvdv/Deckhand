@@ -12,14 +12,14 @@
    A draft is wiped a week after the last change. */
 import { kvStore, ensureTables } from './store.js';
 import { unpack } from './pack.js';
-const KEEP = 7 * 864e5, ID = /^[a-z0-9]{8,24}$/, CODE = /^[A-HJ-NP-Z2-9]{8}$/, PL = /^[a-z0-9]{2,30}$/, PID = /^[0-9a-f]{16}$/;
+const KEEP = 7 * 864e5, ID = /^[a-z0-9]{8,24}$/, CODE = /^[A-HJ-NP-Z2-9]{8}$/, PL = /^[a-z0-9]{2,30}$/, PID = /^[0-9a-f]{16}$/, FAR = /^mage-[0-9a-f]{12}@mtgdeckhand$/;
 const str = (v, n)=>String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, ' ').slice(0, n);
 const int = (v, a, b)=>Math.max(a, Math.min(b, Math.round(+v || 0)));
 const time = (t)=>t && typeof t === 'object' ? { total: int(t.total, 0, 864e5), endsAt: +t.endsAt || null, pausedLeft: t.pausedLeft == null ? null : int(t.pausedLeft, 0, 864e5), over: !!t.over } : null;
 const score = (x)=>x && typeof x === 'object' ? { aw: int(x.aw, 0, 9), bw: int(x.bw, 0, 9), d: int(x.d, 0, 9) } : null;
 function clean(d){
   if(!d || !Array.isArray(d.players)) return null;
-  const players = d.players.slice(0, 32).filter(p=>p && PL.test(p.id || '')).map(p=>({ id: p.id, name: str(p.name, 24), pid: PID.test(p.pid || '') ? p.pid : '', dropped: !!p.dropped }));
+  const players = d.players.slice(0, 32).filter(p=>p && PL.test(p.id || '')).map(p=>({ id: p.id, name: str(p.name, 24), pid: PID.test(p.pid || '') ? p.pid : '', far: !PID.test(p.pid || '') && FAR.test(p.far || '') ? p.far : '', dropped: !!p.dropped }));
   const ok = new Set(players.map(p=>p.id)); if(players.length < 2) return null;
   const p = d.pick && typeof d.pick === 'object' ? Object.assign(time(d.pick), { pack: int(d.pick.pack, 1, 9), left: int(d.pick.left, 0, 20), mode: ['wait', 'manual', 'pick', 'review', 'done'].includes(d.pick.mode) ? d.pick.mode : 'wait' }) : null;
   return { phase: ['seating', 'drafting', 'building', 'rounds', 'final'].includes(d.phase) ? d.phase : 'seating', players, seats: (Array.isArray(d.seats) ? d.seats : []).filter(x=>ok.has(x)).slice(0, 32),
@@ -50,7 +50,7 @@ export async function draftOp(db, body, who, api, limit){
   const view = async ()=>{
     const x = await rows(), d = JSON.parse(JSON.stringify(doc.d)), me = meIn(); let v = doc.t;
     d.rs.forEach(r=>r.matches.forEach((m, i)=>{ const q = x[`r:${r.n}:${i}`]; if(q && q.a === m.a && q.t > (m.rt || 0)){ m.res = q.res; m.rt = q.t; if(q.t > v) v = q.t; } }));
-    d.players = d.players.map(p=>{ const a = x['a:' + p.id]; if(a && a.t > v) v = a.t; const o = { id: p.id, name: p.name, dropped: p.dropped, st: p.pid === doc.by ? 'host' : p.pid ? (a ? a.st : 'inv') : '' }; if(!viaCode) o.pid = p.pid; return o; });
+    d.players = d.players.map(p=>{ const a = x['a:' + p.id]; if(a && a.t > v) v = a.t; const o = { id: p.id, name: p.name, dropped: p.dropped, st: p.pid === doc.by ? 'host' : p.pid ? (a ? a.st : 'inv') : ((doc.far || {})[p.far] || {}).s === 'sent' ? 'far' : '' }; if(!viaCode) o.pid = p.pid; return o; });
     if(+body.v && +body.v === v) return { ok: true, same: 1, v, now };
     return { ok: true, id, v, now, skew: doc.skew, host: doc.name, code: doc.code, mine: !!pid && doc.by === pid, me, d, ...(viaCode ? { st: standings(d) } : {}) };
   };
@@ -71,6 +71,12 @@ export async function draftOp(db, body, who, api, limit){
       const q = await api.getP(p.pid); if(!q || !api.canSee(p.pid, q)){ p.pid = ''; continue; }
       doc.inv.push(p.pid); await api.push(p.pid, q, { k: 'draft', deck: id, x: body.nl ? 'nodigt je uit voor een draft' : 'invites you to a draft' });
     }
+    // 4.128: friends on the other Deckhand get the link there, once per draft
+    const far = doc.far = doc.far || {};
+    await Promise.all([...new Set(d.players.map(p=>p.far).filter(Boolean))].slice(0, 16).map(async (o)=>{
+      const f = far[o] || (far[o] = { i: crypto.randomUUID(), s: '' });
+      if(!f.s) f.s = await api.far(o, f.i, doc.code).catch(()=>'');
+    }));
     await st.setJSON('d:' + id, doc); await st.set('c:' + doc.code, id);
     return view();
   }
