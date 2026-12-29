@@ -57,6 +57,8 @@
      xcut { xid, side: want|give, i, n } -> { item }          (4.119: one card out of a trade)
      xdone { xids } -> { items }                              (4.119: my side of these trades is done)
      xans { xid, st }           -> { item }   (ok/no by the receiver; back/done by the lender; gone by the maker)
+     4.129: xnew, xans, xcut, xdone and xlist do the same for a trade with a
+     friend on mtgdeckhand.com (fedtrades.js); fwants { pid } -> { cards }
      xlist                      -> { items:[...] }  (mine, newest first)
    comment also takes card: a comment on one card of the deck.
    4.78: sharing works as in Remo's Deckhand (github.com/rjjong/Deckhand,
@@ -97,6 +99,7 @@ import { onChatGone } from './chat.js';   // 4.107: the old chat is wiped
 import { farHandle, farQuery, fedFind, fedAct, fedList, fedProfile, fedSeen, fedDecks, fedDeck, fedInvite, CARD_ID } from './fedfriends.js';   // 4.80
 import { farSocial, farComment, fedNote, keepCm } from './fedcomments.js';   // 4.116
 import { draftOp } from './draft.js';   // 4.127
+import { farPropose, farChange, farTrades, farWants } from './fedtrades.js';   // 4.129
 import { farBinders, farBinder, farConns, farOf } from './fedlists.js';   // 4.117
 
 const MAX_SNAP = 400_000, MAX_DECKS = 80, MAX_FRIENDS = 100, INVITE_DAYS = 14;
@@ -875,6 +878,20 @@ export async function onProfileApi(req, env, json, underLimit){
     if(x.k === 'lend') return { n: (d.cards || []).length };
     return {};
   };
+  /* 4.129: the same words for a friend on the other server; those trades have a longer number */
+  const farX = (v)=>/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(String(v || '')), farErr = (r)=>json({ ok: false, error: r.error });
+  if(a === 'xnew' && body.k === 'trade' && farHandle(body.to)){
+    if(!(await underLimit(db, 'px|' + pid, 120))) return json({ ok: false, error: 'limit' }, 429);
+    const b = body.data || {}, r = await farPropose(env, pid, String(body.to), tCards(b.want), tCards(b.give), str(String(b.note || '').trim(), 300), body.re ? String(body.re) : '');
+    return r.error ? farErr(r) : json({ ok: true, item: r.item });
+  }
+  if((a === 'xans' || a === 'xcut') && farX(body.xid)){
+    if(!(await underLimit(db, 'pxc|' + pid, 400))) return json({ ok: false, error: 'limit' }, 429);
+    const op = a === 'xcut' ? 'remove' : { ok: 'accept', no: 'decline', gone: 'off' }[body.st]; if(!op) return json({ ok: false, error: 'move' }, 403);
+    const r = await farChange(env, pid, body.xid, op, body.side === 'give' ? 'give' : 'want', Math.round(+body.i), body.n);
+    return r.error ? farErr(r) : json({ ok: true, item: r.item });
+  }
+  if(a === 'fwants') return json(await (async ()=>{ const r = farHandle(body.pid) ? await farWants(env, pid, String(body.pid)) : { error: 'id' }; return r.error ? { ok: false, error: r.error } : { ok: true, ...r }; })());
   if(a === 'xnew'){
     if(!(await underLimit(db, 'px|' + pid, 120))) return json({ ok: false, error: 'limit' }, 429);
     const k = String(body.k || ''), to = String(body.to || '');
@@ -953,6 +970,8 @@ export async function onProfileApi(req, env, json, underLimit){
   if(a === 'xdone'){
     const ids = [...new Set((Array.isArray(body.xids) ? body.xids : []).map(String))].filter(i=>/^[A-Z0-9]{12}$/.test(i)).slice(0, 60);
     const items = [], fresh1 = new Map();
+    let err = '';   // 4.129: trades with the other server, one after another
+    for(const xid of [...new Set((Array.isArray(body.xids) ? body.xids : []).map(String))].filter(farX).slice(0, 12)){ const r = await farChange(env, pid, xid, 'finish'); if(r.item) items.push(r.item); else err = r.error || err; }
     for(const xid of ids){
       const x = await st.get('px:' + xid, { type: 'json' });
       if(!x || x.k !== 'trade' || !x.data || (x.by !== pid && x.to !== pid) || !['ok', 'done'].includes(x.st)) continue;
@@ -965,13 +984,14 @@ export async function onProfileApi(req, env, json, underLimit){
       items.push(await xOut(x));
     }
     for(const [other, l] of fresh1){ const op = await getP(other); if(op) await pushEvent(other, op, { k: 'xans', xid: l[0].xid, kk: 'trade', st: 'done', x: xSummary(l[0]) }); }
-    return json({ ok: true, items });
+    return json({ ok: true, items, ...(err ? { err } : {}) });
   }
   if(a === 'xlist'){
     const ids = (await st.get('pxl:' + pid, { type: 'json' })) || [];
     const items = [];
     for(const xid of ids.slice().reverse()){ const x = await st.get('px:' + xid, { type: 'json' }); if(x) items.push(await xOut(x)); }
-    return json({ ok: true, pid, items });
+    const far = await farTrades(env, pid);   // 4.129
+    return json({ ok: true, pid, items: items.concat(far.items), ...(far.on === undefined ? {} : { far: far.on, fw: far.wants }) });
   }
   // 4.0: a game both sides of an accepted challenge played counts for it
   const chalScore = async (g, pids, profs)=>{
