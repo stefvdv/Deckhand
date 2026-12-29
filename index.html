@@ -12138,10 +12138,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.125';
+const APP_VERSION = '4.126';
 const CHANGELOG_NOTES = {
-  en: ['Maker only: Cardmarket window (trial)'],
-  nl: ['Alleen maker: Cardmarket-venster (proef)']
+  en: ['Missing cards: straight into Cardmarket', 'You sign in there yourself', 'Needs the new Android app 2.9'],
+  nl: ['Ontbrekende kaarten: zo naar Cardmarket', 'Inloggen doe je daar zelf', 'Nieuwe Android-app 2.9 nodig']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -12150,6 +12150,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-29';
 const CHANGELOG_HISTORY = [
+  { v: '4.125', d: '2026-12-29', en: ['Maker only: Cardmarket window (trial)'], nl: ['Alleen maker: Cardmarket-venster (proef)'] },
   { v: '4.124', d: '2026-12-29', en: ['Missing cards: Cardmarket sign', 'Long list: part 2 waits for you', 'Clearing a selection asks first', 'Missing cards: your choice is kept'], nl: ['Ontbrekende kaarten: Cardmarket-teken', 'Lange lijst: deel 2 staat klaar', 'Selectie wissen: vraagt eerst', 'Ontbrekende kaarten: keuze blijft staan'] },
   { v: '4.123', d: '2026-12-29', en: ['iPad: signing in works on older ones too', 'Signing in: collections are combined', 'Messages: calmer, one line each', 'Friend’s binder: fitting card buttons'], nl: ['iPad: inloggen werkt ook op oudere', 'Inloggen: collecties worden samengevoegd', 'Berichten: rustiger, één regel per stuk', 'Map van vriend: passende kaartknoppen'] },
   { v: '4.122', d: '2026-12-29', en: ['Hold a deck or binder: Rename', 'Binder menu opens above your finger'], nl: ['Houd een deck of map vast: Hernoemen', 'Mapmenu opent boven je vinger'] },
@@ -13236,8 +13237,8 @@ const CHANGELOG_HISTORY = [
    before installing, and again at the first start after the install (people
    tap Install without reading). */
 const APK_NOTES = {
-  '2.8': { en: ['Trial for the maker: Cardmarket window'],
-           nl: ['Proef voor de maker: Cardmarket-venster'] },
+  '2.9': { en: ['Your missing cards into Cardmarket Wants'],
+           nl: ['Ontbrekende kaarten in Wants (Cardmarket)'] },
   '2.7': { en: ['Deck links from mtgdeckhand.com open here'],
            nl: ['Decklinks van mtgdeckhand.com openen hier'] },
   '2.1': { en: ['Tap a notice: opens right away'],
@@ -37341,11 +37342,10 @@ function missingCards(src){
   need.forEach((e, name)=>{ const n = e.n - (have.get(name) || 0); if(n > 0) out.push({ name, n, c: e.c, decks: e.decks, eur: buyEurOf(e.c) }); });
   return out.sort((a, b)=>(b.eur || 0) - (a.eur || 0) || a.name.localeCompare(b.name));
 }
-/* 4.125, a trial for the maker: Cardmarket in a window of the Android app
-   (2.8). You sign in there yourself; the app only puts the list in the Add
-   Decklist box. Without that app, or switched off: copy and paste as before. */
-function cmWinCan(){ try{ return shareIsOwner() && !!window.DeckhandMarket && typeof DeckhandMarket.open === 'function'; }catch(e){ return false; } }
-function cmWinOn(){ return cmWinCan() && localStorage.getItem(LS_PREFIX + 'cmWin') !== '0'; }
+/* 4.126 (4.125: a trial for the maker): Cardmarket in a window of the
+   Android app (2.8 and up). You sign in there yourself; the app only puts the list in the Add
+   Decklist box. Without that app: copy and paste as before. */
+function cmWinCan(){ try{ return !!window.DeckhandMarket && typeof DeckhandMarket.open === 'function'; }catch(e){ return false; } }
 function cmWinOpen(lines){
   const parts = []; for(let i = 0; i < lines.length; i += 150) parts.push(lines.slice(i, i + 150).join('\n'));
   // the bar in that window wears this app's own colours
@@ -37357,14 +37357,6 @@ function cmWinOpen(lines){
   if(document.documentElement.getAttribute('data-main') === 'W') [o.bar, o.ink] = [o.ink, o.bar];   // gold reads on the dark one
   box.remove();
   try{ DeckhandMarket.open(JSON.stringify(o)); return true; }catch(e){ return false; }
-}
-function makerCmRow(box, row, T){
-  if(!box) return;
-  const can = cmWinCan(), on = cmWinOn(), v = apkInstalled();
-  box.innerHTML = row(T('Cardmarket-venster (proef)', 'Cardmarket window (trial)'), can ? (on ? T('aan', 'on') : T('uit', 'off')) : '\u2014',
-    `<div class="hint" style="margin-top:4px;line-height:1.5;">${can ? T('Decks \u2192 Ontbrekende kaarten \u2192 het Cardmarket-teken.', 'Decks \u2192 Missing cards \u2192 the Cardmarket sign.') : v ? T(`Hiervoor is Android-app 2.8 nodig. Je hebt ${escapeHtml(v)}.`, `This needs Android app 2.8. You have ${escapeHtml(v)}.`) : T('Werkt alleen in de Android-app.', 'Works in the Android app only.')}</div>${can ? `<button type="button" class="ghost-btn" id="mkCmGo" style="margin:8px 0 0;width:100%;">${on ? T('Zet uit', 'Switch off') : T('Zet aan', 'Switch on')}</button>` : v ? `<button type="button" class="ghost-btn" id="mkCmApk" style="margin:8px 0 0;width:100%;">${T('Android-app bijwerken', 'Update the Android app')}</button>` : ''}`);
-  box.querySelector('#mkCmGo')?.addEventListener('click', ()=>{ try{ localStorage.setItem(LS_PREFIX + 'cmWin', on ? '0' : '1'); }catch(e){} makerCmRow(box, row, T); });
-  box.querySelector('#mkCmApk')?.addEventListener('click', ()=>apkUpdateNow());
 }
 /* 4.111: which printing a tile shows -- the link and the price follow it */
 function shownPrintId(c){ const m = /\/([0-9a-f]{8}-[0-9a-f-]{27})\./.exec(cardImageMed(c) || ''); return (m && m[1]) || c.id || ''; }
@@ -37497,7 +37489,7 @@ function openBuyCards(src){
   const tile = (x, i)=>`<div class="by-card" data-i="${i}"><div class="vg-card" role="button" tabindex="0" aria-label="${escapeHtml(x.name)}"><img class="${wbClass(x.c)}" src="${cardImageMed(x.c) || x.c.img || ''}" alt="${escapeHtml(x.name)}" loading="lazy">${x.n > 1 ? `<span class="vg-qty">×${x.n}</span>` : ''}${cardBadgesHtml(x.c)}</div><div class="by-foot"><span class="by-p"></span><button type="button" class="by-x" title="Cardmarket" aria-label="${escapeHtml(x.name)} · Cardmarket"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg></button></div></div>`;
   el.innerHTML = `<div class="overlay-inner">
     ${overlayCapHtml(T('Ontbrekende kaarten', 'Missing cards'))}
-    <main><div class="edh-sec"><div class="section-label by-lab"><span id="bySum"></span>${infoBtnHtml(T('Gouden rand = gaat mee in de lijst. De knop onder een kaart opent hem op Cardmarket, met jouw filter. Alles in één keer: het Cardmarket-teken onderin kopieert de lijst voor je Wants daar; land, taal en kwaliteit kies je dan daar. Basislanden staan er niet bij.', 'Gold frame = goes along in the list. The button under a card opens it on Cardmarket, with your filter. All at once: the Cardmarket sign below copies the list for your Wants there; you then pick country, language and condition there. Basic lands are left out.'))}</div>
+    <main><div class="edh-sec"><div class="section-label by-lab"><span id="bySum"></span>${infoBtnHtml(T('Gouden rand = gaat mee in de lijst. De knop onder een kaart opent hem op Cardmarket, met jouw filter. Alles in één keer: met het Cardmarket-teken onderin zet je de lijst in je Wants daar; land, taal en kwaliteit kies je dan daar. Basislanden staan er niet bij.', 'Gold frame = goes along in the list. The button under a card opens it on Cardmarket, with your filter. All at once: the Cardmarket sign below puts the list in your Wants there; you then pick country, language and condition there. Basic lands are left out.'))}</div>
       <div class="visual-grid by-grid">${list.map(tile).join('')}</div></div></main>
     <div class="ff-bar by-bar" data-ff="buy"><span class="ff-val"></span><button type="button" class="ff-x" aria-label="${T('Filter wissen', 'Clear the filter')}" hidden>✕</button><i class="ff-sp"></i><button type="button" class="ff-open" aria-label="Filter">${funnelSvg()}</button><button type="button" class="by-t" id="byAll" title="${T('Alles kiezen', 'Select all')}" aria-label="${T('Alles kiezen', 'Select all')}">${ICONS.checkSq}</button><button type="button" class="by-t" id="byCopy" title="${T('Lijst naar Cardmarket', 'List to Cardmarket')}" aria-label="${T('Lijst naar Cardmarket', 'List to Cardmarket')}">${ICONS.cardmarket}</button></div>
     ${overlayNavHtml()}
@@ -37547,7 +37539,7 @@ function openBuyCards(src){
     if(b.id === 'byCopy'){
       // Cardmarket has no way in for an app: copy, open, paste -- and the next part waits here
       const p = picked();
-      if(cmWinOn() && cmWinOpen(p.map(y=>y.n + ' ' + y.name))) return;   // 4.125
+      if(cmWinCan() && cmWinOpen(p.map(y=>y.n + ' ' + y.name))) return;   // 4.125
       const parts = Math.max(1, Math.ceil(p.length / 150)), step = async()=>{
         const me = part % parts, l = p.slice(me * 150, me * 150 + 150);
         try{ await navigator.clipboard.writeText(l.map(y=>y.n + ' ' + y.name).join('\n')); }catch(err){ toast(T('Kopiëren lukte niet.', 'Copying did not work.')); return; }
@@ -48500,8 +48492,7 @@ document.addEventListener('click', (e)=>{ if(e.target.closest && e.target.closes
    4.3 the app downloads it and opens Android's installer itself; an older
    app hands the download to the browser. Android always asks the person to
    confirm, and the same signature means every deck and card stays. */
-const APK_LATEST = '2.8';
-const APK_ALL = '2.7';   // 4.125: 2.8 only adds the maker's trial -- nobody else is asked to update for it
+const APK_LATEST = '2.9';
 /* The APK line restarted at 1.0 too (it was 3.0 ... 5.0). An app from the old
    line is always older than any app from the new one. */
 function apkCmp(a, b){
@@ -48528,7 +48519,7 @@ function apkInstalled(){
     return '3.0';
   }catch(e){ return null; }
 }
-function apkOutdated(){ const v = apkInstalled(); return !!(v && apkCmp(v, shareIsOwner() ? APK_LATEST : APK_ALL) < 0); }
+function apkOutdated(){ const v = apkInstalled(); return !!(v && apkCmp(v, APK_LATEST) < 0); }
 function apkUpdateNow(){
   const nl = appLang() === 'nl', url = (siteSelf() ? location.origin + '/' : DECKHAND_SITE) + 'Deckhand.apk?v=' + APK_LATEST;
   const n = window.DeckhandNotify;
@@ -50298,7 +50289,7 @@ async function openMakerPanel(){
     + row(T('Gedeelde decks', 'Shared decks'), j.shared)
     + (()=>{ const dead = deadOtags(); return row(T('Functietags', 'Function tags'), `${BUDGET_OTAGS.length - dead.length} / ${BUDGET_OTAGS.length}`,
         `<div class="hint" style="margin-top:4px;">${dead.length ? T('Niet meer bij Scryfall (verborgen): ', 'Gone from Scryfall (hidden): ') + escapeHtml(dead.join(', ')) : T('Alle tags werken bij Scryfall.', 'Every tag works on Scryfall.')}</div>`); })()
-    + `<div id="mkRelRow"></div><div id="mkFedRow"></div><div id="mkCmRow"></div><div id="mkBkRow"></div><div id="mkErrRow"></div>`
+    + `<div id="mkRelRow"></div><div id="mkFedRow"></div><div id="mkBkRow"></div><div id="mkErrRow"></div>`
     + `<div style="padding:12px 0 4px;border-top:1px solid var(--line);"><div style="color:var(--ink-text);margin-bottom:8px;">${T('Verborgen functies', 'Hidden features')}</div>
         <div class="mk-feat">
           <button type="button" class="ghost-btn" id="mkDiag">${T('Diagnose kopi\u00ebren', 'Copy diagnostics')}</button>
@@ -50330,7 +50321,6 @@ async function openMakerPanel(){
   makerErrRow(body.querySelector('#mkErrRow'), row, T);   // 3.40
   makerRelRow(body.querySelector('#mkRelRow'), row, T);   // 4.0
   makerFedRow(body.querySelector('#mkFedRow'), row, T);   // 4.80
-  makerCmRow(body.querySelector('#mkCmRow'), row, T);   // 4.125
   body.querySelector('#mkDev')?.addEventListener('click', ()=>{ const d = judgeDevice(); try{ navigator.clipboard.writeText(d); }catch(e){} toast(T('Toestelnummer: ', 'Device number: ') + d); });
 }
 /* 4.80: the link with Remo's server: are both keys there, and does it answer? */
