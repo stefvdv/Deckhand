@@ -37,7 +37,10 @@
    "friends" also lists the people you only know through a group (via:'g').
    3.41: games played together. The phone that ran the life counter posts
    the game once; every player linked to a profile sees it.
-     gpost { game:{ id, t, fmt, dur, rounds, players:[{ pid, name, cmdr, art, place, win, first }] }, quiet? }
+     gpost { game:{ id, t, fmt, dur, rounds, players:[{ pid, name, cmdr, art, place, win, first }], kind?, gw?, name?, f? }, quiet? }
+     4.127: f is the whole game (turns, damage, times) as text; everyone in it
+     fetches it with gfull { since } -> { items:[...], to, more }, so all of
+     them have the same standings. The one who posts need not have played.
                                 -> { key }           (you must be one of the players)
      gdel { id }                -> {}                (the one who posted it)
      games { pid? | gid? }      -> { games:[...] }   (yours, yours with one friend, or a group's)
@@ -93,6 +96,7 @@ import { BIND_OPS, bindGone } from './binders.js';   // 4.115: sharing for a whi
 import { onChatGone } from './chat.js';   // 4.107: the old chat is wiped
 import { farHandle, farQuery, fedFind, fedAct, fedList, fedProfile, fedSeen, fedDecks, fedDeck, CARD_ID } from './fedfriends.js';   // 4.80
 import { farSocial, farComment, fedNote, keepCm } from './fedcomments.js';   // 4.116
+import { draftOp } from './draft.js';   // 4.127
 import { farBinders, farBinder, farConns, farOf } from './fedlists.js';   // 4.117
 
 const MAX_SNAP = 400_000, MAX_DECKS = 80, MAX_FRIENDS = 100, INVITE_DAYS = 14;
@@ -808,11 +812,15 @@ export async function onProfileApi(req, env, json, underLimit){
       art: /^https:\/\/cards\.scryfall\.io\//.test((p && p.art) || '') ? str(p.art, 300) : '',
       place: Math.max(0, Math.min(10, Math.round(+(p && p.place) || 0))), win: !!(p && p.win), first: !!(p && p.first) }));
     if(players.length < 2) return null;
-    return { id: str(g.id, 40), t: +g.t || Date.now(), fmt: str(g.fmt, 20), dur: Math.max(0, Math.min(864e5, +g.dur || 0)), rounds: Math.max(0, Math.min(99, Math.round(+g.rounds || 0))), players };
+    const more = {}; if(['basic', 'draft'].includes(g.kind)) more.kind = g.kind; if(Array.isArray(g.gw)) more.gw = g.gw.slice(0, 2).map(x=>Math.max(0, Math.min(9, Math.round(+x || 0)))); if(g.name) more.name = str(g.name, 60);
+    if(typeof g.f === 'string' && g.f.length <= 120000 && g.f[0] === '{') more.f = g.f;
+    return { ...more, id: str(g.id, 40), t: +g.t || Date.now(), fmt: str(g.fmt, 20), dur: Math.max(0, Math.min(864e5, +g.dur || 0)), rounds: Math.max(0, Math.min(99, Math.round(+g.rounds || 0))), players };
   };
   const linkedOf = (g)=>[...new Set(((g && g.players) || []).map(p=>p.pid).filter(Boolean))];
   const listAdd = async (k, v, max)=>{ const a = (await st.get(k, { type: 'json' })) || []; if(!a.includes(v)){ a.push(v); await st.setJSON(k, a.slice(-max)); } };
   const listDel = async (k, v)=>{ const a = (await st.get(k, { type: 'json' })) || []; if(a.includes(v)){ const b = a.filter(x=>x !== v); if(b.length) await st.setJSON(k, b); else await st.delete(k); } };
+  // 4.127: what is new for a player who did not post it: [key, time, gone?], the newest last
+  const newsFor = async (l, key, gone)=>{ for(const lp of l){ if(lp === pid) continue; const a = ((await st.get('pgn:' + lp, { type: 'json' })) || []).filter(x=>x[0] !== key); a.push(gone ? [key, Date.now(), 1] : [key, Date.now()]); await st.setJSON('pgn:' + lp, a.slice(-MAX_GAMES)); } };
   // the groups in which at least two of these players sit
   const sharedGroups = async (pids, profs)=>{
     const out = [], seen = new Set();
@@ -988,12 +996,13 @@ export async function onProfileApi(req, env, json, underLimit){
       }
     }catch(e){}
   };
+  if(a === 'draft') return json(await draftOp(db, body, { pid, name: (me && me.name) || '' }, { getP, canSee, push: pushEvent }, underLimit));   // 4.127
   if(a === 'gpost'){
-    if(!(await underLimit(db, 'pgm|' + pid, 200))) return json({ ok: false, error: 'limit' }, 429);
+    if(/_[0-9a-f]{6}$/.test(String((body.game && body.game.id) || ''))) return json({ ok: true });   // 4.127: a game that came from a friend is already here
+    if(!(await underLimit(db, 'pgm|' + pid, 400))) return json({ ok: false, error: 'limit' }, 429);
     const g = cleanGame(body.game);
     if(!g) return json({ ok: false, error: 'game' }, 400);
     const pids = linkedOf(g);
-    if(!pids.includes(pid)) return json({ ok: false, error: 'me' }, 400);
     if(pids.length < 2) return json({ ok: false, error: 'alone' }, 400);
     const profs = { [pid]: me || fresh() };
     for(const lp of pids){
@@ -1004,12 +1013,16 @@ export async function onProfileApi(req, env, json, underLimit){
     }
     const key = pid + ':' + g.id;
     const old = await st.get('pgm:' + key, { type: 'json' });
-    if(old) await unlist(key, old);
-    const gids = await sharedGroups(pids, profs);
+    const gids = await sharedGroups(pids, profs), same = old && [old.pids, old.gids].join('|') === [pids, gids].join('|');
+    if(old && !same) await unlist(key, old);
     await st.setJSON('pgm:' + key, Object.assign({}, g, { by: pid, pids, gids, pt: Date.now() }));
-    for(const lp of pids) await listAdd('pgl:' + lp, key, MAX_GAMES);
-    for(const gid of gids) await listAdd('pgg:' + gid, key, MAX_GROUP_GAMES);
-    if(!old) await chalScore(g, pids, profs);   // 4.0
+    if(!same){
+      for(const lp of pids) await listAdd('pgl:' + lp, key, MAX_GAMES);
+      for(const gid of gids) await listAdd('pgg:' + gid, key, MAX_GROUP_GAMES);
+    }
+    if(old) await newsFor((old.pids || []).filter(x=>!pids.includes(x)), key, 1);
+    await newsFor(pids, key);
+    if(!old && g.kind !== 'draft') await chalScore(g, pids, profs);   // 4.0
     if(!old && !body.quiet){
       const w = g.players.find(p=>p.win);
       for(const lp of pids){ if(lp !== pid) await pushEvent(lp, profs[lp], { k: 'game', gm: key, x: (w && (profs[w.pid] ? profs[w.pid].name : w.name)) || '' }); }
@@ -1019,8 +1032,17 @@ export async function onProfileApi(req, env, json, underLimit){
   if(a === 'gdel'){
     const key = pid + ':' + str(body.id, 40);
     const old = await st.get('pgm:' + key, { type: 'json' });
-    if(old){ await unlist(key, old); await st.delete('pgm:' + key); }
+    if(old){ await unlist(key, old); await st.delete('pgm:' + key); await newsFor(old.pids || [], key, 1); }
     return json({ ok: true });
+  }
+  if(a === 'gfull'){   // 4.127
+    const since = +body.since || 0, l = ((await st.get('pgn:' + pid, { type: 'json' })) || []).filter(x=>x[1] > since).sort((x, y)=>x[1] - y[1]), cut = l.slice(0, 8), items = [];
+    for(const [k, , gone] of cut){
+      const g = gone ? null : await st.get('pgm:' + k, { type: 'json' }), by = k.slice(0, 16);
+      if(!g){ items.push({ id: k.slice(17), by, del: 1 }); continue; }
+      const { pids, gids, pt, ...x } = g; items.push(x);
+    }
+    return json({ ok: true, items, to: cut.length ? cut[cut.length - 1][1] : since, more: l.length > cut.length });
   }
   if(a === 'games'){
     const fp = String(body.pid || ''), gid = String(body.gid || '');
@@ -1039,7 +1061,7 @@ export async function onProfileApi(req, env, json, underLimit){
       if(fp && !(g.pids || []).includes(fp)) continue;
       const players = [];
       for(const p of g.players || []) players.push(Object.assign({}, p, { name: (p.pid && await nameOf(p.pid)) || p.name, me: p.pid === pid }));
-      games.push({ key: k, id: g.id, t: g.t, fmt: g.fmt, dur: g.dur, rounds: g.rounds, players, mine: g.by === pid });
+      games.push({ key: k, id: g.id, t: g.t, fmt: g.fmt, dur: g.dur, rounds: g.rounds, players, kind: g.kind, gw: g.gw, name: g.name, mine: g.by === pid });
     }
     return json({ ok: true, pid, games });
   }

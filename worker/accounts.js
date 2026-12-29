@@ -261,8 +261,8 @@ async function wipeProfile(db, pid){
   if(wid){ await ws.delete('w:' + wid); await ws.delete('wo:' + pid); }
   await kvStore(db, 'maker').delete('p:' + pid);
   // pid is 16 hex characters: nothing in it can act as a LIKE wildcard
-  await db.batch(['pd', 'ps', 'pb'].map(x=>db.prepare("DELETE FROM kv WHERE ns = 'prof' AND k LIKE ?").bind(x + ':' + pid + ':%'))
-    .concat([db.prepare("DELETE FROM kv WHERE ns = 'prof' AND k IN (?, ?)").bind('p:' + pid, 'pn:' + pid)]));
+  await db.batch(['pd', 'ps', 'pb', 'pgm'].map(x=>db.prepare("DELETE FROM kv WHERE ns = 'prof' AND k LIKE ?").bind(x + ':' + pid + ':%'))
+    .concat([db.prepare("DELETE FROM kv WHERE ns = 'prof' AND k IN (?, ?, ?, ?)").bind('p:' + pid, 'pn:' + pid, 'pgn:' + pid, 'pgl:' + pid)]));   // 4.127: and the games
 }
 
 async function login(req, env, body, json, underLimit){

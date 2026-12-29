@@ -14,6 +14,7 @@ import { syncHandle } from './sync.js';
 import { kvStore } from './store.js';
 import { sendMail } from './mail.js';
 import { onDeckApi, onDeckPage } from './decks.js';
+import { onDraftApi, draftPage } from './draft.js';   // 4.127: a draft, live for the whole table
 import { onGameApi, onGamePage, onDeckImport } from './games.js';   // 2.89: shared games, deck import
 import { onFormat } from './format.js';
 import { onBrackets } from './brackets.js';
@@ -189,6 +190,8 @@ export default {
       if(path === '/api/backup') return onBackupApi(req, env, json);
       if(path === '/api/deck' || path.startsWith('/api/deck/')) return onDeckApi(req, env, path, json, underLimit);
       if(path.startsWith('/d/') && (req.method === 'GET' || req.method === 'HEAD')) return onDeckPage(req, env, path, site(env, req));
+      if(path === '/api/draft') return onDraftApi(req, env, json, underLimit, await sha(req.headers.get('cf-connecting-ip') || ''));
+      if(path.startsWith('/g/draft-') && (req.method === 'GET' || req.method === 'HEAD')) return draftPage(req, path.slice(9));
       if(path === '/api/game') return onGameApi(req, env, json, underLimit);
       if(path.startsWith('/g/') && (req.method === 'GET' || req.method === 'HEAD')) return onGamePage(req, env, path, site(env, req));
       if(path === '/api/deckimport') return onDeckImport(req, env, json, underLimit);
