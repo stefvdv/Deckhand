@@ -111,7 +111,7 @@ const PREF_KEYS = ['new', 'upd', 'like', 'cmt', 'trd', 'seen'];   // 4.78: seen 
 const MAX_GAMES = 400, MAX_GROUP_GAMES = 600, GAMES_OUT = 150;
 const X_KINDS = ['lend', 'trade', 'sug', 'chal'], MAX_X = 120;
 const MAX_SG = 150;   // 4.1: suggested cuts and adds per deck
-const wants = (p, k, kk)=>!(p && p.prefs && p.prefs[k === 're' || k === 'sgn' ? 'cmt' : k === 'clk' ? 'like' : (k === 'trade' || k === 'want' || (k === 'xans' && kk === 'trade')) ? 'trd' : (k === 'friend' || k === 'freq' || k === 'gjoin' || k === 'game' || X_KINDS.includes(k) || k === 'xans') ? 'new' : k] === false);
+const wants = (p, k, kk)=>!(p && p.prefs && p.prefs[k === 're' || k === 'sgn' ? 'cmt' : k === 'clk' ? 'like' : (k === 'trade' || k === 'want' || (k === 'xans' && kk === 'trade')) ? 'trd' : (k === 'friend' || k === 'freq' || k === 'gjoin' || k === 'ginv' || k === 'game' || X_KINDS.includes(k) || k === 'xans') ? 'new' : k] === false);
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 const sha = async (s)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))).map(b=>b.toString(16).padStart(2, '0')).join('');
 export const pidOf = async (key)=>(await sha('prof|' + key)).slice(0, 16);
@@ -709,7 +709,7 @@ export async function onProfileApi(req, env, json, underLimit){
       const m = await seenOf(db, (me && me.friends) || [], act); on = {}; for(const f of (me && me.friends) || []) on[f] = m[f] || 0;
     }
     const box = (await st.get('pn:' + pid, { type: 'json' })) || { seq: 0, ev: [] };
-    return json({ ok: true, pid, now: Date.now(), ...('fg' in body ? {} : { rv: await liveVersion(req, env) }), on, act, last: box.seq || 0, events: (box.ev || []).filter(e=>e.n > since && e.k !== 'msg' && (e.k !== 'bnew' || body.bn || !('fg' in body))).map(e=>'fg' in body || e.x || !farHandle(e.owner) ? e : { ...e, x: '\u2026' }), prefs: Object.assign({ new: true, upd: true, like: true, cmt: true, trd: true, seen: true }, (me && me.prefs) || {}) });
+    return json({ ok: true, pid, now: Date.now(), ...('fg' in body ? {} : { rv: await liveVersion(req, env) }), on, act, last: box.seq || 0, events: (box.ev || []).filter(e=>e.n > since && e.k !== 'msg' && (e.k !== 'bnew' || body.bn || !('fg' in body)) && (e.k !== 'ginv' || body.gv || !('fg' in body))).map(e=>'fg' in body || e.x || !farHandle(e.owner) ? e : { ...e, x: '\u2026' }), prefs: Object.assign({ new: true, upd: true, like: true, cmt: true, trd: true, seen: true }, (me && me.prefs) || {}) });
   }
   if(a === 'prefs'){
     me = me || fresh();
@@ -720,10 +720,12 @@ export async function onProfileApi(req, env, json, underLimit){
     return json({ ok: true, prefs: me.prefs });
   }
   /* ---------- 3.40: playgroups ---------- */
+  const askedOk = (g, who)=>Date.now() - (((g && g.asked) || {})[who] || 0) < GROUP_INVITE_DAYS * 86400000;   // asked by name, inside the app
   const groupOut = async (gid, g)=>{
     const members = [];
     for(const m of g.members || []){ const p = m === pid ? me : await getP(m); if(p) members.push({ pid: m, name: p.name || '', n: (p.decks || []).length, t: p.t || 0, me: m === pid }); }
-    return { gid, name: g.name || '', mine: g.by === pid, members };
+    const asked = Object.keys(g.asked || {}).filter(x=>askedOk(g, x) && !(g.members || []).includes(x));   // 4.133
+    return { gid, name: g.name || '', mine: g.by === pid, members, ...(asked.length ? { asked } : {}) };
   };
   const newInvite = async (gid, g)=>{
     let code = '';
@@ -735,6 +737,7 @@ export async function onProfileApi(req, env, json, underLimit){
     return code;
   };
   const inviteOf = async (body)=>{
+    if(body.gid){ const gid = String(body.gid), g = await getG(gid); return g && ((g.members || []).includes(pid) || askedOk(g, pid)) ? { gid, g } : null; }   // 4.133
     const code = String(body.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^G(?=[A-Z0-9]{8}$)/, '');
     const inv = code.length === 8 ? await st.get('gi:' + code, { type: 'json' }) : null;
     if(!inv || Date.now() - (inv.t || 0) > GROUP_INVITE_DAYS * 86400000) return null;
@@ -764,6 +767,22 @@ export async function onProfileApi(req, env, json, underLimit){
     const code = old && !body.renew ? g.code : await newInvite(gid, g);
     return json({ ok: true, code });
   }
+  if(a === 'gask'){   // 4.133: ask a friend into the group, without a link
+    const gid = String(body.gid || ''), to = String(body.pid || ''), g = await getG(gid);
+    if(!g || !(g.members || []).includes(pid)) return json({ ok: false, error: 'group' }, 403);
+    if(!((me && me.friends) || []).includes(to)) return json({ ok: false, error: 'friend' }, 403);
+    if(g.members.includes(to)) return json({ ok: true, member: true });
+    if(g.members.length >= MAX_MEMBERS) return json({ ok: false, error: 'full' }, 400);
+    if(!(await underLimit(db, 'pgi|' + pid, 40))) return json({ ok: false, error: 'limit' }, 429);
+    const p = await getP(to); if(!p) return json({ ok: false, error: 'friend' }, 403);
+    const again = Date.now() - ((g.asked || {})[to] || 0) < 86400000;   // one message a day for the same group
+    if(!again){
+      g.asked = Object.fromEntries(Object.entries(g.asked || {}).filter(([k])=>askedOk(g, k)).slice(-60)); g.asked[to] = Date.now();
+      await st.setJSON('g:' + gid, g);
+      await pushEvent(to, p, { k: 'ginv', gid, gn: g.name || '', x: g.name || '' });
+    }
+    return json({ ok: true });
+  }
   if(a === 'gpeek'){
     if(!(await underLimit(db, 'pgp|' + await sha(ip), 120))) return json({ ok: false, error: 'limit' }, 429);
     const iv = await inviteOf(body);
@@ -783,7 +802,7 @@ export async function onProfileApi(req, env, json, underLimit){
     if(!g.members.includes(pid)){
       if(g.members.length >= MAX_MEMBERS) return json({ ok: false, error: 'full' }, 400);
       if(me.groups.length >= MAX_GROUPS) return json({ ok: false, error: 'many' }, 400);
-      g.members.push(pid);
+      g.members.push(pid); if(g.asked) delete g.asked[pid];
       await st.setJSON('g:' + gid, g);
       for(const m of g.members){ if(m === pid) continue; const p = await getP(m); if(p) await pushEvent(m, p, { k: 'gjoin', gid, gn: g.name || '' }); }
     }
