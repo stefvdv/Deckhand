@@ -12220,10 +12220,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.128';
+const APP_VERSION = '4.129';
 const CHANGELOG_NOTES = {
-  en: ['Classic scrolling: fixed on more pages', 'Trade: now in Extras', 'Spoilers: pick a set in the filter', 'Packages: fold them, + at bottom right', 'Binders: long names fit on the tile', 'Card page: buttons stay in place'],
-  nl: ['Klassiek scrollen: meer pagina’s goed', 'Ruilen staat nu bij Extra’s', 'Spoilers: kies een set in het filter', 'Pakketten: inklapbaar, + rechtsonder', 'Mappen: lange namen passen op de tegel', 'Kaartpagina: knoppen op een vaste plek']
+  en: ['Trade requests with mtgdeckhand.com', 'See Wants from friends over there', 'They need the update there first'],
+  nl: ['Ruilverzoeken met mtgdeckhand.com', 'Zie ook de Wants van vrienden daar', 'Daar is eerst nog een update nodig']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -12232,6 +12232,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-29';
 const CHANGELOG_HISTORY = [
+  { v: '4.128', d: '2026-12-29', en: ['Classic scrolling: fixed on more pages', 'Trade: now in Extras', 'Spoilers: pick a set in the filter', 'Packages: fold them, + at bottom right', 'Binders: long names fit on the tile', 'Card page: buttons stay in place'], nl: ['Klassiek scrollen: meer pagina’s goed', 'Ruilen staat nu bij Extra’s', 'Spoilers: kies een set in het filter', 'Pakketten: inklapbaar, + rechtsonder', 'Mappen: lange namen passen op de tegel', 'Kaartpagina: knoppen op een vaste plek'] },
   { v: '4.127', d: '2026-12-29', en: ['Draft tools: friends in the name list', 'Draft: friends get an invitation', 'Draft: everyone fills in own results', 'Draft: QR code for players without app', 'Life counter: find friends as you type', 'Life counter: pick a friend’s deck', 'Games and stats shared with who played', 'Drafts and Basic count head to head'], nl: ['Draft tools: vrienden in de namenlijst', 'Draft: vrienden krijgen een uitnodiging', 'Draft: ieder vult zijn uitslag zelf in', 'Draft: QR-code voor wie geen app heeft', 'Levensteller: vind vrienden al typend', 'Levensteller: kies deck van een vriend', 'Potjes en analyse ook bij je vrienden', 'Drafts en Basis tellen in jullie stand'] },
   { v: '4.126', d: '2026-12-29', en: ['Missing cards: straight into Cardmarket', 'You sign in there yourself', 'Needs the new Android app 2.9'], nl: ['Ontbrekende kaarten: zo naar Cardmarket', 'Inloggen doe je daar zelf', 'Nieuwe Android-app 2.9 nodig'] },
   { v: '4.125', d: '2026-12-29', en: ['Maker only: Cardmarket window (trial)'], nl: ['Alleen maker: Cardmarket-venster (proef)'] },
@@ -25031,7 +25032,7 @@ function colLoanSync(){
 }
 let _trSig = '';
 function trSync(){   // 4.119: a request came in or was answered: what shows it follows
-  const sig = JSON.stringify(profX().filter(x=>x.k === 'trade').map(x=>x.xid + x.st + (x.upd || 0)));
+  const sig = JSON.stringify(profX().filter(x=>x.k === 'trade').map(x=>x.xid + x.st + (x.upd || 0) + (x.wait || ''))) + (xFar().on ? 1 : 0);
   if(sig === _trSig) return;
   const first = !_trSig; _trSig = sig; if(first) return;
   if(state.screen === 'trade' || (state.screen === 'collection' && state.colFilter && (state.colFilter.binder === COL_SHARED || !state.colFilter.binder))) keepFoot(render);
@@ -25191,7 +25192,7 @@ function trStateText(t){
   const nl = appLang() === 'nl', T = (a, b)=>nl ? a : b, sum = (l)=>l.reduce((a, x)=>{ const c = trCards(x); return a + tpQty(c.get) + tpQty(c.give); }, 0), out = [];
   if(t.inc.length){ const n = trWantN(t.pid); out.push(T('wacht op jou', 'waits for you') + (n ? ' \u00b7 ' + n + ' ' + T('van je Wants', 'of your Wants') : '')); }
   if(t.ok.length) out.push(T('afgesproken', 'agreed') + ' \u00b7 ' + sum(t.ok) + ' ' + (sum(t.ok) === 1 ? T('kaart', 'card') : T('kaarten', 'cards')));
-  if(t.out.length) out.push(T('verstuurd', 'sent'));
+  if(t.out.length) out.push(t.out.every(x=>x.wait) ? T('wordt verstuurd', 'being sent') : T('verstuurd', 'sent'));
   if(!out.length) out.push(T('nog niet verstuurd', 'not sent yet'));
   return out.join(' \u00b7 ');
 }
@@ -25238,7 +25239,7 @@ async function trMatchLoad(pid){
       const l = (j.cards || []).filter(c=>mine.has(c.n)); if(far && l.length) await farCardPrices(l);
       l.forEach(c=>{ const h = by.get(c.n); if(!h || (c.eur ?? 1e9) < (h.eur ?? 1e9)) by.set(c.n, { n: c.n, q: 1, s: c.s, cn: c.cn, f: c.f ? 1 : 0, id: trId(c), img: c.img || '', eur: c.eur, max: Math.max(1, c.q || 1), b: b.id, bn: b.n || '' }); });
     }));
-    const j = wb ? await wantsCall({ action: 'get', id: wb.wid }) : null, theirs = new Set(((j && j.ok && j.list && j.list.cards) || []).map(c=>c.n)), give = new Map();
+    const j = wb ? await wantsCall({ action: 'get', id: wb.wid }) : null, fw = far && xFar().w ? await profCall({ action: 'fwants', pid }, false) : null, theirs = new Set(((j && j.ok && j.list && j.list.cards) || (fw && fw.ok && fw.cards) || []).map(c=>c.n)), give = new Map();   // 4.129: also from the other server
     (state.collection.items || []).forEach(x=>{ if(!theirs.has(x.name)) return; const h = give.get(x.name), c = Object.assign(trOwn(x), { q: 1, max: x.qty || 1 }); if(!h || (h.f && !c.f)) give.set(x.name, c); });
     const val = (a, b)=>(b.eur || 0) - (a.eur || 0);
     _trM.set(pid, { t: fail ? Date.now() - 100000 : Date.now(), n: bs.length, fail, mine, theirs, get: [...by.values()].sort(val), give: [...give.values()].sort(val) });
@@ -25252,23 +25253,29 @@ function trWantN(pid, xid){   // how much of my Wants someone has who asks me so
   const m = trMatch(pid), x = xid ? profX().find(i=>i.xid === xid && i.st === 'open' && !i.mine) : trWith(pid).inc[0]; if(!m || !x) return 0;
   const has = new Set(trCards(x).get.map(c=>c.n)); return m.get.filter(c=>!has.has(c.n)).length;
 }
+function trErr(e){
+  const T = (a, b)=>appLang() === 'nl' ? a : b;
+  return ({ limit: T('Even rustig aan — probeer het later.', 'Slow down — try again later.'), friend: T('Jullie zijn geen vrienden meer.', 'You are no longer friends.'), gone: T('Dit verzoek is net veranderd.', 'This request has just changed.'), changed: T('De ruil is net veranderd.', 'The trade has just changed.'),
+    wait: T('Je vorige wijziging wordt nog verstuurd.', 'Your last change is still being sent.'), many: T('Hooguit 60 kaarten per kant.', 'At most 60 cards on each side.'), off: T('mtgdeckhand.com kan dit nu niet.', 'mtgdeckhand.com cannot do this now.'), refused: T('mtgdeckhand.com nam het verzoek niet aan.', 'mtgdeckhand.com did not take the request.') })[e] || '';
+}
 let _trPaint = null;   // the open sheet, to draw it again when something came in
 function openTradePlan(pid){
   const nl = appLang() === 'nl', T = (a, b)=>nl ? a : b;
   if(!pid) return;
   let add = '', addQ = '', names = [], busy = false; const back = new Map();   // back: per request, what I ask in return (4.120)
   const paint = ()=>{
-    const st = trWith(pid), p = st.draft || { want: [], give: [], note: '' }, per = colPerson(pid), far = String(pid).includes('@'), fr = !far && profFriends().find(f=>f.pid === pid);
+    const st = trWith(pid), p = st.draft || { want: [], give: [], note: '' }, per = colPerson(pid); let far = String(pid).includes('@'), fr = !far && profFriends().find(f=>f.pid === pid);
     const nm = escapeHtml(st.name || T('je vriend', 'your friend')), wb = fr && (fr.binders || []).find(b=>b.id === '__wants__');
+    const farId = far; far = trOffline(pid); if(farId && !far) fr = per;   // 4.129: a friend there, by request too
     const M = trMatch(pid), has = (l)=>new Set(l.map(c=>c.n));
     const row = (c, o)=>{ const q = c.q || 1, e = trEur(c), im = trImg(c), max = c.max || 99;
       return `<div class="tp-r">${im ? `<img loading="lazy" src="${escapeHtml(im)}" alt="">` : '<i class="wo-noimg"></i>'}<span class="wo-t"><b>${q > 1 && !o.k ? q + '\u00d7 ' : ''}${escapeHtml(c.n)}</b><span>${e != null ? '\u20ac' + (e * q).toFixed(2) : '\u2014'}<em>${[c.f ? 'Foil' : '', c.s ? String(c.s).toUpperCase() : '', o.side && M && (o.side === 'get' ? M.mine : M.theirs).has(c.n) ? (o.side === 'get' ? T('op je Wants', 'on your Wants') : T('op hun Wants', 'on their Wants')) : ''].filter(Boolean).join(' \u00b7 ')}</em></span></span>${
         o.k ? `<span class="tp-q"><button type="button" data-tpq="${o.k}:${o.i}:-1"${q <= 1 ? ' disabled' : ''} aria-label="${T('Minder', 'Fewer')}">\u2212</button><b>${q}</b><button type="button" data-tpq="${o.k}:${o.i}:1"${q >= max ? ' disabled' : ''} aria-label="${T('Meer', 'More')}">+</button></span><button type="button" class="tp-x" data-tpdel="${o.k}:${o.i}" aria-label="${T('Weghalen', 'Remove')}">\u00d7</button>`
         : o.cut ? `<button type="button" class="tp-x" data-trcut="${o.cut}" aria-label="${T('Weghalen', 'Remove')}">\u00d7</button>` : ''}</div>`; };
     const head = (t, l, more)=>`<div class="wo-h">${t}${more || ''}${l.length ? `<b>\u20ac${trSum(l).toFixed(2)}</b>` : ''}</div>`;
-    const diff = (get, give)=>{ const d = trSum(get) - trSum(give), v = `<b>\u20ac${Math.abs(d).toFixed(2)}</b>`; return `<div class="tr-d">${Math.abs(d) < 0.005 ? T('Even duur', 'Even trade') : d > 0 ? T(`Jij legt ${v} bij`, `You add ${v}`) : T(`${nm} legt ${v} bij`, `${nm} adds ${v}`)}</div>`; };
+    const diff = (get, give)=>{ const d = trSum(get) - trSum(give), v = `<b>\u20ac${Math.abs(d).toFixed(2)}</b>`; return `<div class="tr-d">${Math.abs(d) < 0.005 ? (get.concat(give).some(c=>trEur(c) == null) ? T('Prijs niet bekend', 'Price not known') : T('Even duur', 'Even trade')) : d > 0 ? T(`Jij legt ${v} bij`, `You add ${v}`) : T(`${nm} legt ${v} bij`, `${nm} adds ${v}`)}</div>`; };
     // which list of the request a card sits in, for taking it out
-    const cutOf = (x, side, i)=>x.data && x.data.v === 2 && !x.dn ? `${x.xid}:${(side === 'get') === !!x.mine ? 'want' : 'give'}:${i}` : '';
+    const cutOf = (x, side, i)=>x.data && x.data.v === 2 && !x.dn && !(x.far && (x.st !== 'ok' || x.wait)) ? `${x.xid}:${(side === 'get') === !!x.mine ? 'want' : 'give'}:${i}` : '';
     const lists = (xs, plus)=>{ const g = { get: [], give: [] }; xs.forEach(x=>{ const c = trCards(x); ['get', 'give'].forEach(k=>c[k].forEach((y, i)=>g[k].push({ y, cut: cutOf(x, k, i) }))); });
       const part = (k, t)=>g[k].length ? head(t, g[k].map(z=>z.y)) + `<div class="tp-list">${g[k].map(z=>row(z.y, { cut: z.cut, side: k })).join('')}</div>` : '';
       return part('get', T('Jij krijgt', 'You get')) + part('give', T('Jij geeft', 'You give')) + (plus || '') + diff(g.get.map(z=>z.y).concat(xs.length === 1 ? [...(back.get(xs[0].xid) || new Map()).values()] : []), g.give.map(z=>z.y)); };
@@ -25279,8 +25286,8 @@ function openTradePlan(pid){
     const backHtml = (x)=>{ const l = wantOf(x), b = back.get(x.xid) || new Map(); return l.length ? strip(T(`${nm} heeft van je Wants`, `${nm} has from your Wants`), l, `data-trback="${x.xid}" data-i`, c=>b.has(c.n)) : M && M.n && !M.fail ? `<p class="hint" style="margin:0;">${T(`Niets van je Wants in de mappen van ${nm}.`, `Nothing from your Wants in ${nm}’s binders.`)}</p>` : ''; };
     const incBtns = (x)=>(back.get(x.xid) || new Map()).size ? `<button type="button" class="primary-btn" data-trcounter="${x.xid}">${T('Stuur tegenvoorstel', 'Send counter-offer')}</button>` : `<button type="button" class="primary-btn" data-trans="${x.xid}:ok">${T('Accepteer', 'Accept')}</button>`;
     const inc = st.inc.map(x=>`<section class="tr-sec now" data-xrow="${escapeHtml(x.xid)}"><div class="tr-h">${x.data && x.data.re ? T(`${nm} doet een tegenvoorstel`, `${nm} makes a counter-offer`) : T(`${nm} wil ruilen`, `${nm} wants to trade`)}<small>${profAgo(x.upd || x.t)}</small></div>${note(x)}${lists([x], backHtml(x))}<div class="xn-acts"><button type="button" class="ghost-btn" data-trans="${x.xid}:no">${T('Weiger', 'Decline')}</button>${incBtns(x)}</div></section>`).join('');
-    const out = st.out.map(x=>`<section class="tr-sec" data-xrow="${escapeHtml(x.xid)}"><div class="tr-h">${T('Wacht op antwoord', 'Waiting for an answer')}<small>${profAgo(x.upd || x.t)}</small></div>${note(x)}${lists([x])}<div class="xn-acts"><button type="button" class="ghost-btn" data-trans="${x.xid}:gone">${T('Trek in', 'Withdraw')}</button></div></section>`).join('');
-    const okS = st.ok.length ? `<section class="tr-sec now" id="trOk" data-xrow="${escapeHtml(st.ok[0].xid)}"><div class="tr-h">${T('Afgesproken', 'Agreed')}${st.they ? `<small>${T(`${nm} heeft afgerond`, `${nm} has finished`)}</small>` : ''}<button type="button" class="tp-wipe" id="trOff">${T('Zeg af', 'Call off')}</button></div>${lists(st.ok)}</section>` : '';
+    const out = st.out.map(x=>`<section class="tr-sec" data-xrow="${escapeHtml(x.xid)}"><div class="tr-h">${x.wait ? T('Wordt verstuurd', 'Being sent') : T('Wacht op antwoord', 'Waiting for an answer')}<small>${x.wait ? T('hun site antwoordt niet', 'their site is away') : profAgo(x.upd || x.t)}</small></div>${note(x)}${lists([x])}<div class="xn-acts"><button type="button" class="ghost-btn" data-trans="${x.xid}:gone">${T('Trek in', 'Withdraw')}</button></div></section>`).join('');
+    const okS = st.ok.length ? `<section class="tr-sec now" id="trOk" data-xrow="${escapeHtml(st.ok[0].xid)}"><div class="tr-h">${T('Afgesproken', 'Agreed')}${st.ok.every(x=>x.wait === 'finish') ? `<small>${T('wordt afgerond', 'finishing')}</small>` : st.they ? `<small>${T(`${nm} heeft afgerond`, `${nm} has finished`)}</small>` : ''}${st.ok.every(x=>x.wait === 'finish') ? '' : `<button type="button" class="tp-wipe" id="trOff">${T('Zeg af', 'Call off')}</button>`}</div>${lists(st.ok)}</section>` : '';
     // the draft: what I would like to ask
     const n = p.want.length + p.give.length;
     const live = st.inc.concat(st.out, st.ok).map(trCards), hw = has(p.want.concat(...live.map(c=>c.get))), hg = has(p.give.concat(...live.map(c=>c.give)));
@@ -25298,7 +25305,7 @@ function openTradePlan(pid){
     const strips = Array.from(document.querySelectorAll('#tradePlanSheet .tr-strip')).map(b=>b.scrollLeft);
     const was = document.querySelector('#tradePlanSheet .bc-sheet'), y = was ? was.scrollHeight - was.scrollTop : 0, nt = document.activeElement && document.activeElement.id === 'trNote';
     // column-reverse: what comes first sits lowest
-    const el = xSheet('tradePlanSheet', `<div class="xn-acts"><button type="button" class="ghost-btn" data-xclose>${T('Sluiten', 'Close')}</button>${st.ok.length ? `<button type="button" class="primary-btn" id="trFinOk">${T('Rond ruil af', 'Finish trade')}</button>` : ''}</div>
+    const el = xSheet('tradePlanSheet', `<div class="xn-acts"><button type="button" class="ghost-btn" data-xclose>${T('Sluiten', 'Close')}</button>${st.ok.some(x=>x.wait !== 'finish') ? `<button type="button" class="primary-btn" id="trFinOk">${T('Rond ruil af', 'Finish trade')}</button>` : ''}</div>
       ${n ? draft : ''}${okS}${inc}${out}${n ? '' : draft}
       <div class="bc-head"><div><b>${T('Ruil met', 'Trade with')} ${nm} ${infoBtnHtml(T('Verstuur wat je wilt en wat je geeft. Bij een verzoek zie je wat de ander van je Wants heeft: tik erop voor een tegenvoorstel. Alles wat jullie allebei goedvinden, komt samen onder Afgesproken. Zien jullie elkaar, dan rondt ieder de ruil in de eigen app af. Pas dan verhuizen de kaarten in je collectie.', 'Send what you want and what you give. With a request you see what the other has from your Wants: tap it for a counter-offer. All that you both agree on comes together under Agreed. When you see each other, each of you finishes the trade in your own app. Only then the cards move in your collection.'))}</b></div></div>`, 9300);
     if(was){ const sh = el.querySelector('.bc-sheet'); requestAnimationFrame(()=>{ sh.scrollTop = sh.scrollHeight - y; }); }
@@ -25338,9 +25345,9 @@ function openTradePlan(pid){
       const out = sendable;
       const r = await profCall({ action: 'xnew', k: 'trade', to: pid, data: { v: 2, want: out(pl.want), give: out(pl.give), note: pl.note || '' } }, false);
       busy = false;
-      if(!r || !r.ok){ const e = r && r.error; tradePlanSet(pid, pl); if(el.isConnected) paint(); toast(e === 'limit' ? T('Even rustig aan — probeer het later.', 'Slow down — try again later.') : e === 'friend' ? T('Jullie zijn geen vrienden meer.', 'You are no longer friends.') : T('Versturen lukte niet — ben je online?', 'Sending failed — are you online?')); return; }
+      if(!r || !r.ok){ const e = r && r.error; tradePlanSet(pid, pl); if(el.isConnected) paint(); toast(trErr(e) || T('Versturen lukte niet — ben je online?', 'Sending failed — are you online?')); return; }
       tradePlanSet(pid, null); await profXRefresh(); if(document.getElementById('tradePlanSheet')) paint();
-      toast(T(`Verstuurd — ${st.name || 'je vriend'} krijgt een melding.`, `Sent — ${st.name || 'your friend'} will be told.`));
+      toast(r.item && r.item.wait ? T('Bewaard. Het verzoek gaat vanzelf weg zodra mtgdeckhand.com antwoordt.', 'Kept. The request goes out by itself once mtgdeckhand.com answers.') : T(`Verstuurd — ${st.name || 'je vriend'} krijgt een melding.`, `Sent — ${st.name || 'your friend'} will be told.`));
     });
     on('[data-trsug]', b=>{ const k = b.dataset.trsug, c = (k === 'w' ? W.sugW : W.sugG)[+b.dataset.i]; if(!c) return; const pl = plan(); lst(pl, k).push(Object.assign({}, c, { eur: trEur(c) })); tradePlanSet(pid, pl); paint(); });
     on('[data-trback]', b=>{ const id = b.dataset.trback, x = st.inc.find(z=>z.xid === id), c = x && W.wantOf(x)[+b.dataset.i]; if(!c) return; const m = back.get(id) || new Map(); if(m.has(c.n)) m.delete(c.n); else m.set(c.n, c); back.set(id, m); paint(); });
@@ -25350,21 +25357,21 @@ function openTradePlan(pid){
       const c = trCards(x); await trPrices(c.get.concat(c.give));
       const r = await profCall({ action: 'xnew', k: 'trade', to: pid, re: id, data: { v: 2, want: sendable(c.get.concat([...m.values()])), give: sendable(c.give), note: '' } }, false);
       if(r && r.ok){ back.delete(id); toast(T(`Tegenvoorstel verstuurd naar ${st.name || 'je vriend'}.`, `Counter-offer sent to ${st.name || 'your friend'}.`)); }
-      else toast(r && r.error === 'gone' ? T('Dit verzoek is net veranderd.', 'This request has just changed.') : r && r.error === 'limit' ? T('Even rustig aan — probeer het later.', 'Slow down — try again later.') : friendErr(null));
+      else toast(trErr(r && r.error) || friendErr(null));
       await profXRefresh(); if(document.getElementById('tradePlanSheet')) paint();
     });
     on('[data-trans]', async b=>{ const [xid, act] = b.dataset.trans.split(':'); b.disabled = true; await xAct(xid, act); if(document.getElementById('tradePlanSheet')) paint(); });
     on('[data-trcut]', b=>{ const [xid, sd, i] = b.dataset.trcut.split(':'), x = profX().find(z=>z.xid === xid), c = x && ((x.data || {})[sd === 'want' ? 'wc' : 'gc'] || [])[+i]; if(!c) return;
       openInAppConfirm(T(`${c.n} uit de ruil halen? ${st.name || 'Je vriend'} ziet dat ook.`, `Take ${c.n} out of the trade? ${st.name || 'Your friend'} sees that too.`), async ok=>{ if(!ok) return;
         const r = await profCall({ action: 'xcut', xid, side: sd, i: +i, n: c.n }, false);
-        if(!r || !r.ok) toast(r ? T('De ruil is net veranderd.', 'The trade has just changed.') : friendErr(null));
+        if(!r || !r.ok) toast(r ? trErr(r.error) || T('De ruil is net veranderd.', 'The trade has just changed.') : friendErr(null));
         await profXRefresh(); if(document.getElementById('tradePlanSheet')) paint();
       }, { ok: T('Haal eruit', 'Take out') }); });
     on('#trOff', ()=>openInAppConfirm(T(`De afgesproken ruil met ${st.name || 'je vriend'} afzeggen?`, `Call off the agreed trade with ${st.name || 'your friend'}?`), async ok=>{ if(!ok) return;
-      for(const x of st.ok){ const r = await profCall({ action: 'xans', xid: x.xid, st: 'gone' }, false); if(!r){ toast(friendErr(null)); break; } }
+      for(const x of st.ok){ const r = await profCall({ action: 'xans', xid: x.xid, st: 'gone' }, false); if(!r || (x.far && !r.ok)){ toast((r && trErr(r.error)) || friendErr(null)); break; } }
       await profXRefresh(); if(document.getElementById('tradePlanSheet')) paint();
     }, { danger: true, ok: T('Zeg af', 'Call off') }));
-    on('#trFin', ()=>trFinish(pid)); on('#trFinOk', ()=>trFinish(pid));
+    on('#trFin', ()=>trFinish(pid, true)); on('#trFinOk', ()=>trFinish(pid));
   };
   _trPaint = ()=>{ if(!document.getElementById('tradePlanSheet')){ _trPaint = null; return; } if(!/^(tpAddQ|trNote)$/.test((document.activeElement || {}).id || '')) paint(); };
   paint();
@@ -25372,11 +25379,13 @@ function openTradePlan(pid){
   trMatchLoad(pid).then(ch=>{ if(ch && _trPaint) _trPaint(); });   // 4.120
 }
 /* You see each other. For a friend here the server notes that my side is
-   done and tells the friend; the cards move in my own collection. For a
-   friend on the other site it is only my own note. */
-async function trFinish(pid){
-  const nl = appLang() === 'nl', T = (a, b)=>nl ? a : b, far = String(pid).includes('@'), st = trWith(pid);
-  if(acctStop('col', ()=>trFinish(pid))) return;
+   done and tells the friend; the cards move in my own collection. As long as
+   the other site takes no requests, a trade with a friend there is only my
+   own note (4.129: note). */
+async function trFinish(pid, note){
+  const nl = appLang() === 'nl', T = (a, b)=>nl ? a : b, far = !!note, st = trWith(pid);
+  if(acctStop('col', ()=>trFinish(pid, note))) return;
+  st.ok = st.ok.filter(x=>x.wait !== 'finish');
   const sets = far ? (st.draft ? [{ get: st.draft.want, give: st.draft.give }] : []) : st.ok.map(trCards); if(!sets.length) return;
   const nq = (k)=>sets.reduce((a, c)=>a + tpQty(c[k]), 0), a = nq('get'), b = nq('give'), kn = (n)=>n + ' ' + (n === 1 ? T('kaart', 'card') : T('kaarten', 'cards'));
   const ok = await new Promise(res=>openInAppConfirm(T(`Ruil met ${st.name || 'je vriend'} afronden? ${a ? kn(a) + ' erbij' : ''}${a && b ? ', ' : ''}${b ? kn(b) + ' eruit' : ''} in je collectie.`, `Finish the trade with ${st.name || 'your friend'}? ${a ? kn(a) + ' in' : ''}${a && b ? ', ' : ''}${b ? kn(b) + ' out' : ''} in your collection.`), res, { ok: T('Rond af', 'Finish') }));
@@ -25388,17 +25397,28 @@ async function trFinish(pid){
   try{
     const r = await profCall({ action: 'xdone', xids: ids }, false);
     if(!r){ toast(T('Geen verbinding. De ruil staat er nog; probeer het zo opnieuw.', 'No connection. The trade is still there; try again in a moment.'), 4500); return; }
-    if(!r.ok || !(r.items || []).length){ try{ localStorage.removeItem(LS_PREFIX + TR_DOING_LS); }catch(e){} toast(T('Deze ruil is net veranderd.', 'This trade has just changed.')); return; }
+    if(!r.ok || !(r.items || []).length){ try{ localStorage.removeItem(LS_PREFIX + TR_DOING_LS); }catch(e){} toast(trErr(r.err) || T('Deze ruil is net veranderd.', 'This trade has just changed.')); return; }
     try{ localStorage.removeItem(LS_PREFIX + TR_DOING_LS); }catch(e){}
-    await trMove(r.items.map(trCards), st.name);
+    const me = profPid(), late = r.items.filter(x=>x.wait === 'finish'), now = r.items.filter(x=>x.dn && x.dn[me]);   // 4.129: the other server is away: its cards move once it knows
+    if(late.length) trLate(late.map(x=>x.xid), st.name);
+    if(now.length) await trMove(now.map(trCards), st.name);
+    if(late.length) toast(T('mtgdeckhand.com antwoordt nu niet. De kaarten verhuizen vanzelf zodra dat weer lukt.', 'mtgdeckhand.com does not answer now. The cards move by themselves once it does.'), 6000);
+    else if(r.err) toast(trErr(r.err) || T('Deze ruil is net veranderd.', 'This trade has just changed.'), 4500);
   } finally { _trBusy = false; profXRefresh(); }
 }
 let _trBusy = false;
 /* finished on the server, but this phone never heard back: the cards still move, once */
+function trLateGet(){ try{ return JSON.parse(localStorage.getItem(LS_PREFIX + 'tradeLate') || '{}') || {}; }catch(e){ return {}; } }
+function trLate(ids, name){ const o = trLateGet(); ids.forEach(i=>{ o[i] = name || ''; }); try{ localStorage.setItem(LS_PREFIX + 'tradeLate', JSON.stringify(o)); }catch(e){} }
 function trResume(items){
-  if(_trBusy) return; let d = null; try{ d = JSON.parse(localStorage.getItem(LS_PREFIX + TR_DOING_LS) || 'null'); }catch(e){} if(!d || !Array.isArray(d.xids)) return;
+  if(_trBusy) return;
+  const late = trLateGet(), mine = profPid(), done = {}; let ch = false;   // 4.129: finished here while the other server was away
+  Object.keys(late).forEach(id=>{ const x = items.find(i=>i.xid === id); if(x && x.wait) return; ch = true; if(x && x.dn && x.dn[mine]) (done[late[id]] = done[late[id]] || []).push(x); else toast(appLang() === 'nl' ? `De ruil met ${late[id] || 'je vriend'} is veranderd. Kijk hem nog even na.` : `The trade with ${late[id] || 'your friend'} has changed. Please check it.`, 6000); delete late[id]; });
+  if(ch){ try{ localStorage.setItem(LS_PREFIX + 'tradeLate', JSON.stringify(late)); }catch(e){} (async ()=>{ for(const n of Object.keys(done)) await trMove(done[n].map(trCards), n); })(); }
+  let d = null; try{ d = JSON.parse(localStorage.getItem(LS_PREFIX + TR_DOING_LS) || 'null'); }catch(e){} if(!d || !Array.isArray(d.xids)) return;
   try{ localStorage.removeItem(LS_PREFIX + TR_DOING_LS); }catch(e){}
-  const me = profPid(), l = items.filter(x=>d.xids.includes(x.xid) && x.dn && x.dn[me]);
+  const me = profPid(), l = items.filter(x=>d.xids.includes(x.xid) && x.dn && x.dn[me]), w = items.filter(x=>d.xids.includes(x.xid) && x.wait === 'finish');
+  if(w.length) trLate(w.map(x=>x.xid), d.name);
   if(l.length) trMove(l.map(trCards), d.name);
 }
 async function trMove(sets, name){
@@ -26536,6 +26556,9 @@ async function openDeckSocial(o){
    device only. The list shows on the person's page ("Ongoing") and, all
    together, on the Shared with me page. */
 const PROF_X_LS = 'profX', X_LOCAL_LS = 'loans';
+/* 4.129: trade requests to a friend on mtgdeckhand.com: on once that server takes them */
+function xFar(){ try{ return JSON.parse(localStorage.getItem(LS_PREFIX + 'profXFar') || '{}') || {}; }catch(e){ return {}; } }
+function trOffline(pid){ return String(pid).includes('@') && !xFar().on; }
 function profX(){ try{ const a = JSON.parse(localStorage.getItem(LS_PREFIX + PROF_X_LS) || '[]'); return Array.isArray(a) ? a : []; }catch(e){ return []; } }
 function xLocal(){ try{ const a = JSON.parse(localStorage.getItem(LS_PREFIX + X_LOCAL_LS) || '[]'); return Array.isArray(a) ? a : []; }catch(e){ return []; } }
 function xLocalSave(a){ try{ localStorage.setItem(LS_PREFIX + X_LOCAL_LS, JSON.stringify(a.slice(0, 200))); }catch(e){} }
@@ -26546,7 +26569,7 @@ async function profXRefresh(){
   try{
     const j = await profCall({ action: 'xlist' }, false);
     if(!j || !j.ok || !Array.isArray(j.items)) return null;
-    try{ localStorage.setItem(LS_PREFIX + PROF_X_LS, JSON.stringify(j.items)); }catch(e){}
+    try{ localStorage.setItem(LS_PREFIX + PROF_X_LS, JSON.stringify(j.items)); if(j.far !== undefined) localStorage.setItem(LS_PREFIX + 'profXFar', JSON.stringify({ on: j.far, w: j.fw })); }catch(e){}
     trResume(j.items);
     xPaintBoxes();
     try{ const d = getDeck(state.activeDeckId); if(state.screen === 'decklist' && d && !d._view && state.builderTab === 'list') dlSocPaint(d); }catch(e){}
@@ -26559,6 +26582,7 @@ function xAnsText(e, w, nl){
   const kn = xKindName(e.kk, nl), x = e.x ? ` (${e.x})` : '';
   if(e.kk === 'trade' && e.st === 'cut') return nl ? `${w} haalde ${e.x || 'een kaart'} uit de ruil` : `${w} took ${e.x || 'a card'} out of the trade`;   // 4.119
   if(e.kk === 'trade' && e.st === 'done') return nl ? `${w} rondde jullie ruil af. Rond hem ook bij jou af.` : `${w} finished your trade. Finish it on your side too.`;
+  if(e.kk === 'trade' && e.st === 'gone' && e.wd) return nl ? `${w} trok het ruilverzoek in${x}` : `${w} withdrew the trade request${x}`;   // 4.129
   if(e.kk === 'trade' && e.st === 'gone') return nl ? `${w} zegde de ruil af${x}` : `${w} called off the trade${x}`;
   if(e.kk === 'chal' && e.st === 'done') return nl ? `Uitdaging beslist: ${e.x || ''} wint` : `Challenge decided: ${e.x || ''} wins`;
   if(e.st === 'ok') return e.kk === 'lend' ? (nl ? `${w} heeft je geleende kaarten ontvangen${x}` : `${w} received the cards you lent${x}`) : (nl ? `${w} accepteerde je ${kn}${x}` : `${w} accepted your ${kn}${x}`);
@@ -26643,7 +26667,7 @@ async function xAct(xid, act, btn){
   }
   if(act === 'apply'){ if(btn) btn.disabled = true; const ok = await xApplySug(x); if(!ok){ if(btn) btn.disabled = false; return; } act = 'done'; }
   const r = await profCall({ action: 'xans', xid, st: act }, false);
-  if(!r || !r.ok){ toast(T('Dat lukte niet — ben je online?', 'That did not work — are you online?')); return; }
+  if(!r || !r.ok){ toast((x.far && r && trErr(r.error)) || T('Dat lukte niet — ben je online?', 'That did not work — are you online?')); if(x.far) await profXRefresh(); return; }
   if(act !== 'done' || x.k !== 'sug') toast(({ ok: T('Geaccepteerd — de ander krijgt een melding.', 'Accepted — the other person is told.'), no: T('Afgewezen.', 'Declined.'), back: T('Gemarkeerd als terug.', 'Marked as returned.'), done: T('Afgerond.', 'Done.'), gone: x.k === 'lend' ? T('Lening ongedaan gemaakt — de ander krijgt een melding.', 'Loan undone — the other person is told.') : T('Weggehaald.', 'Removed.') })[act] || '');
   await profXRefresh();
 }
@@ -48838,7 +48862,7 @@ function aboutHtml(){
     ['Wis je de app, dan is alles weg', 'app-gegevens wissen, de app verwijderen of je telefoon resetten haalt alles mee. Daarom zet de Android-app elke dag vanzelf een back-up in Downloads/Deckhand: die blijft staan als je de app wist of opnieuw installeert. Gaat je telefoon zelf verloren, dan helpt alleen een bestand in je eigen cloud (Extra\u2019s → Back-up).'],
     ['Je account', 'de Deckhand-site (Cloudflare) bewaart je e-mailadres, je naam en een nummer dat Google voor jou gebruikt, met een kopie van je decks, collectie, mappen, tags en instellingen. Kies je een wachtwoord, dan verlaat dat je toestel nooit: de site krijgt en bewaart alleen een versleutelde vingerafdruk. Met wachtwoord controleren we niet of het e-mailadres van jou is, en herstellen per mail kan nog niet. Je vrienden zien je naam, nooit je e-mailadres. In Extra\u2019s \u2192 Account verwijder je alles; reacties die je bij anderen schreef blijven staan.'],
     ['Gedeelde decks', 'deel je een deck met een link, dan staat dat deck (met primer, potjes en wijzigingen) op de Deckhand-site (Cloudflare) en kan iedereen met de link het zien, tot je op Stop met delen tikt.'],
-    ['Vrienden, likes en reacties', 'wat je met vrienden deelt (decks, mappen, Wants) staat op de Deckhand-site (Cloudflare), samen met likes en reacties. Alleen je vrienden en speelgroepen zien het. Wie jouw hele naam of adres kent, kan je een verzoek sturen; jij beslist. Een map uit je collectie is privé tot jij hem op Vrienden zet. Zet je een deck op Openbaar, dan kan iedereen het vinden, met jouw naam en ID en zonder je potjes, en kan elke ingelogde speler er reageren. Vrienden zien wanneer je er voor het laatst was en ongeveer wat je doet, zoals \u201cBewerkt een deck\u201d; dat zet je uit bij Meldingen instellen, onder je berichten. Word je vrienden met iemand op mtgdeckhand.com, de Deckhand van Remo, dan krijgt die site je naam, je ID, sinds wanneer je meedoet en de kaart op je profiel. Die vriend ziet daar ook de decks die op Vrienden of Openbaar staan, zonder je potjes. Die site bewaart ze niet. Ook de mappen die je op Vrienden zet en de namen van je vrienden kan die vriend daar bekijken. Reageer je op een deck van een vriend daar, dan bewaart die site je reactie, met je naam en profielplaatje; reacties op jouw decks staan bij ons.'],
+    ['Vrienden, likes en reacties', 'wat je met vrienden deelt (decks, mappen, Wants) staat op de Deckhand-site (Cloudflare), samen met likes en reacties. Alleen je vrienden en speelgroepen zien het. Wie jouw hele naam of adres kent, kan je een verzoek sturen; jij beslist. Een map uit je collectie is privé tot jij hem op Vrienden zet. Zet je een deck op Openbaar, dan kan iedereen het vinden, met jouw naam en ID en zonder je potjes, en kan elke ingelogde speler er reageren. Vrienden zien wanneer je er voor het laatst was en ongeveer wat je doet, zoals \u201cBewerkt een deck\u201d; dat zet je uit bij Meldingen instellen, onder je berichten. Word je vrienden met iemand op mtgdeckhand.com, de Deckhand van Remo, dan krijgt die site je naam, je ID, sinds wanneer je meedoet en de kaart op je profiel. Die vriend ziet daar ook de decks die op Vrienden of Openbaar staan, zonder je potjes. Die site bewaart ze niet. Ook de mappen en Wants die je op Vrienden zet en de namen van je vrienden kan die vriend daar bekijken. Ruil je met iemand daar, dan bewaren beide sites dat verzoek, zonder prijzen. Reageer je op een deck van een vriend daar, dan bewaart die site je reactie, met je naam en profielplaatje; reacties op jouw decks staan bij ons.'],
     ['Links van en naar mtgdeckhand.com', 'wie jouw uitnodiging of decklink opent en die app gebruikt, kan daar verder: vrienden worden of het deck overnemen. Plak je een link van mtgdeckhand.com, dan haalt onze site dat deck daar op. Van jou gaat niets mee en het deck wordt niet bewaard. Andersom kan die site een deck ophalen dat jij met een link deelde, zonder je naam.'],
     ['De verhuizing', 'toen Deckhand naar een nieuw adres ging, gingen je gegevens één keer via de Deckhand-site (Cloudflare) van het oude naar het nieuwe adres, met een eenmalige code. Zodra de app ze ophaalt, zijn ze daar weer weg.'],
     ['Beschermde opslag', 'de app vraagt Android of zijn opslag beschermd mag blijven, zodat het systeem hem niet opruimt als je telefoon vol raakt. In Extra\u2019s → Back-up zie je of dat gelukt is.']
@@ -48853,7 +48877,7 @@ function aboutHtml(){
     ['Clear the app and it is all gone', 'clearing app data, uninstalling or resetting your phone takes everything with it. That is why the Android app puts a backup in Downloads/Deckhand by itself every day: it stays when you clear or reinstall the app. If the phone itself is lost, only a file in your own cloud helps (Extras → Backup).'],
     ['Your account', 'the Deckhand site (Cloudflare) keeps your email address, your name and a number Google uses for you, with a copy of your decks, collection, binders, tags and settings. Choose a password and it never leaves your device: the site gets and keeps only a scrambled fingerprint. With a password we do not check that the email address is yours, and a reset by mail is not possible yet. Friends see your name, never your email address. Extras \u2192 Account deletes it all; comments you wrote on other people\u2019s decks stay.'],
     ['Shared decks', 'share a deck by link and that deck (with primer, games and changes) is kept on the Deckhand site (Cloudflare), where anyone with the link can see it, until you tap Stop sharing.'],
-    ['Friends, likes and comments', 'what you share with friends (decks, binders, Wants) is kept on the Deckhand site (Cloudflare), together with likes and comments. Only your friends and playgroups see it. Whoever knows your whole name or address can send you a request; you decide. A binder from your collection is private until you set it to Friends. Set a deck to Public and everyone can find it, with your name and ID and without your games, and every signed-in player can comment on it. Friends see when you were last here and roughly what you do, such as \u201cEditing a deck\u201d; switch that off under Notification settings, below your messages. Befriend someone on mtgdeckhand.com, Remo\u2019s Deckhand, and that site gets your name, your ID, since when you play here and the card on your profile. That friend also sees the decks you set to Friends or Public, without your games. That site does not keep them. That friend can also view the binders you set to Friends and the names of your friends. When you comment on a deck of a friend there, that site keeps your comment, with your name and profile picture; comments on your decks are kept here.'],
+    ['Friends, likes and comments', 'what you share with friends (decks, binders, Wants) is kept on the Deckhand site (Cloudflare), together with likes and comments. Only your friends and playgroups see it. Whoever knows your whole name or address can send you a request; you decide. A binder from your collection is private until you set it to Friends. Set a deck to Public and everyone can find it, with your name and ID and without your games, and every signed-in player can comment on it. Friends see when you were last here and roughly what you do, such as \u201cEditing a deck\u201d; switch that off under Notification settings, below your messages. Befriend someone on mtgdeckhand.com, Remo\u2019s Deckhand, and that site gets your name, your ID, since when you play here and the card on your profile. That friend also sees the decks you set to Friends or Public, without your games. That site does not keep them. That friend can also view the binders and Wants you set to Friends and the names of your friends. When you trade with someone there, both sites keep that request, without prices. When you comment on a deck of a friend there, that site keeps your comment, with your name and profile picture; comments on your decks are kept here.'],
     ['Links to and from mtgdeckhand.com', 'whoever opens your invite or deck link and uses that app can go on there: become friends or take the deck. Paste a link from mtgdeckhand.com and our site fetches that deck there. Nothing about you goes along and the deck is not kept. The other way round, that site can fetch a deck you shared by link, without your name.'],
     ['The move', 'when Deckhand went to a new address, your data went once through the Deckhand site (Cloudflare) from the old address to the new one, with a one-time code. As soon as the app picks it up, it is gone from there.'],
     ['Protected storage', 'the app asks Android to keep its storage protected, so the system does not clean it up when your phone runs full. Extras → Backup shows whether that worked.']
@@ -49567,7 +49591,7 @@ const ACCT_PEND_MS = 30 * 60000;
 function acctPend(){ const p = acctRead(ACCT_PEND_LS); return p && /^[0-9a-f]{64}$/.test(p.v || '') && Date.now() - p.t < ACCT_PEND_MS ? p : null; }
 /* what this device remembered about the profile it had */
 function acctForgetProfile(){
-  [PROF_SENT_LS, 'profSentB', 'colPicSent', PROF_FRIENDS_LS, PROF_CNT_LS, PROF_PID_LS, PROF_EV_LS, PROF_SINCE_LS, PROF_SEEN_LS, PROF_GROUPS_LS, PROF_GSENT_LS, PROF_X_LS, LINK_G_LS, 'profReqs', 'makerClaim', 'makerLinked']
+  [PROF_SENT_LS, 'profSentB', 'colPicSent', PROF_FRIENDS_LS, PROF_CNT_LS, PROF_PID_LS, PROF_EV_LS, PROF_SINCE_LS, PROF_SEEN_LS, PROF_GROUPS_LS, PROF_GSENT_LS, PROF_X_LS, 'profXFar', 'tradeLate', LINK_G_LS, 'profReqs', 'makerClaim', 'makerLinked']
     .forEach(k=>{ try{ localStorage.removeItem(LS_PREFIX + k); }catch(e){} });
   try{ _profGamesMem.clear(); farForget(); }catch(e){}
 }
