@@ -136,6 +136,14 @@ Lukt dat ook niet, zeg het de maker dan eerlijk en vraag of hij toch wil pushen.
 - **Scryfall zo weinig mogelijk:** eerst de kaartendatabase op het toestel. Wat niet verandert (tegelplaatjes, legaliteit van oude sets) één keer ophalen of hooguit één keer per week, en onthouden.
 - **Admiral:** een kaart is legaal als er ooit een printing in Standard of de voorganger (Type 2) zat, ook als de gebruikte printing een latere herdruk is. In Admiral bestaan geen Game Changers: toon daar nergens dat teken.
 - **Meldingen** (in de app en push): zeggen per soort waar ze over gaan, en een tik opent de juiste plek in de app.
+- **Definities** (door de maker bevestigd; houd je eraan bij alles wat je bouwt):
+  - **In gebruik:** een exemplaar dat in een main deck zit, de commander meegerekend. Maybeboard en sideboard tellen niet.
+  - **Want:** een kaart die vaker in de main decks zit dan in de collectie, welke printing ook. In Instellingen kiest de speler of alle decks meetellen of alleen decks met een ster.
+  - **Over:** wat je hebt, min wat in gebruik, beloofd of uitgeleend is. Alleen dat komt op de verkooplijst.
+  - **Beloofd:** een exemplaar in een verstuurd of geaccepteerd ruilverzoek.
+  - **Bewaard deck van een ander:** telt niet mee voor Wants en niet als in gebruik.
+  - **Prijs:** de laagste prijs van de kaart, tenzij een printing gekozen is (dan die) of de kaart in de collectie zit (dan de printing die je hebt). In de code: `defEur()`.
+  - **Nieuw scherm:** twee kolommen op de telefoon, iconen in plaats van tekst, uitleg achter een i-knopje.
 - **Testscripts** die je tijdens het werk maakt, staan alleen in een tijdelijke map en verdwijnen met de sessie. De vaste tests staan in `tests/core/` en in `deckhand-check.js`.
 
 ---

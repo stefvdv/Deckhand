@@ -40,6 +40,8 @@ const newCode = ()=>{ const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', b = new Uint
    the key). api: { getP, canSee, push } for the invitations. */
 /* 4.132: the clock that runs now, as a word: another word = the phones look again */
 const clockWord = (d)=>{ const t = d.phase === 'building' ? d.build : d.phase === 'rounds' ? (d.rs[d.rs.length - 1] || {}).t : null; return !t ? '' : t.over ? 'over' : t.endsAt ? d.phase + d.rs.length + ':' + t.endsAt : ''; };
+const clockNow = (d)=>d.phase === 'building' ? d.build : d.phase === 'rounds' ? (d.rs[d.rs.length - 1] || {}).t : null, clockKey = (d)=>d.phase === 'building' ? 'b' : 'r' + d.rs.length;
+const clockEnds = (doc)=>{ const t = clockNow(doc.d); return t && t.endsAt && !t.over ? t.endsAt + (doc.skew || 0) : 0; };   // in this server's time
 export async function draftOp(db, body, who, api, limit){
   const st = kvStore(db, 'draft'), op = String(body.op || ''), now = Date.now(), pid = (who && who.pid) || '';
   const no = (error)=>({ ok: false, error });
@@ -82,6 +84,7 @@ export async function draftOp(db, body, who, api, limit){
     }));
     await st.setJSON('d:' + id, doc); await st.set('c:' + doc.code, id);
     if(is !== was && is !== 'over' && api.clock){ const x = await rows(); api.clock(d.players.filter(p=>p.pid && p.pid !== pid && !p.dropped && (x['a:' + p.id] || {}).st === 'yes').map(p=>p.pid)); }   // 4.132
+    if(is !== was && api.wclock){ const x = await rows(); await api.wclock(id, clockKey(d), clockEnds(doc), d.players.filter(p=>p.pid && !p.dropped && (p.pid === pid || (x['a:' + p.id] || {}).st === 'yes')).map(p=>p.pid)); }   // 4.138: Apple devices do not ring by themselves
     return view();
   }
   if(!doc) return no('gone');
@@ -89,7 +92,9 @@ export async function draftOp(db, body, who, api, limit){
   if(op === 'get') return view();
   if(op === 'ans'){
     const me = meIn(); if(!me || doc.by === pid) return no('id');
-    await st.setJSON(`x:${id}:a:${me}`, { st: body.ok ? 'yes' : 'no', t: now }); return view();
+    await st.setJSON(`x:${id}:a:${me}`, { st: body.ok ? 'yes' : 'no', t: now });
+    if(api.wclock) await api.wclock(id, clockKey(doc.d), body.ok ? clockEnds(doc) : 0, [pid], pid);   // 4.138
+    return view();
   }
   if(op === 'res'){
     const me = pid ? meIn() : PL.test(body.as || '') && doc.d.players.some(p=>p.id === body.as) ? body.as : null;
@@ -102,6 +107,7 @@ export async function draftOp(db, body, who, api, limit){
   }
   if(op === 'stop'){
     if(doc.by !== pid) return no('id');
+    if(api.wclock) await api.wclock(id, '', 0, []);
     await st.delete('d:' + id); await st.delete('c:' + doc.code);
     await db.prepare("DELETE FROM kv WHERE ns = 'draft' AND k >= ? AND k < ?").bind('x:' + id + ':', 'x:' + id + ';').run();
     return { ok: true };

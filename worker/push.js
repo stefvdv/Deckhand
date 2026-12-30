@@ -15,6 +15,7 @@
 import { kvStore, ensureTables } from './store.js';
 import { whoIs } from './accounts.js';
 import { liveShas } from './release.js';
+import { webFlush, webForget, webTest, onWebPush } from './webpush.js';   // 4.138: Apple and browsers
 
 const APP = 'app.deckhand.companion', DAY = 864e5, KEEP = 60 * DAY, MAX_DEV = 6, MAX_SEND = 30;   // a request may make 50 calls
 const FID = /^[A-Za-z0-9_-]{16,64}$/, TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -78,7 +79,7 @@ function tables(db){
   ])).catch(e=>{ ready = null; throw e; });
   return ready;
 }
-export async function pushForget(db, pid){ await tables(db); await db.prepare('DELETE FROM push_dev WHERE pid = ?').bind(pid).run(); }
+export async function pushForget(db, pid){ await webForget(db, pid); await tables(db); await db.prepare('DELETE FROM push_dev WHERE pid = ?').bind(pid).run(); }
 const isMaker = async (db, pid)=>!!(await kvStore(db, 'maker').get('p:' + pid, { type: 'json' }));
 /* The app shows nothing at night (22:00-8:00), so nobody is woken for that */
 export function asleep(tz, t = Date.now()){
@@ -102,6 +103,7 @@ export function wakeClock(pids){ for(const pid of pids || []) due.set(pid + '|cl
 export async function pushFlush(env){
   if(!due.size) return;
   const jobs = [...due.values()].slice(0, 80); due = new Map();
+  if(env.DB) await webFlush(env, jobs).catch(e=>console.log('web push', String(e && (e.message || e.name) || e)));   // 4.138
   const cfg = pushCfg(env); if(cfg.step !== 'ok' || !env.DB) return;
   try{
     await tables(env.DB);
@@ -140,12 +142,16 @@ export function versionKick(env, ctx, fresh){
 /* ---------- the app's own calls ---------- */
 export async function onPushApi(req, env, json, underLimit, ipKey){
   if(req.method !== 'POST' || !env.DB) return json({ ok: false }, 405);
-  const t = await req.text(); if(t.length > 1000) return json({ ok: false, error: 'size' }, 413);
+  const t = await req.text(); if(t.length > 24000) return json({ ok: false, error: 'size' }, 413);
   let b; try{ b = JSON.parse(t); }catch(e){} if(!b || typeof b !== 'object') return json({ ok: false, error: 'json' }, 400);
   if(!(await underLimit(env.DB, 'push|' + ipKey, 300))) return json({ ok: false, error: 'limit' }, 429);
   const cfg = pushCfg(env), db = env.DB, fid = String(b.fid || '');
   if(b.op === 'conf') return json({ ok: true, conf: cfg.step === 'ok' ? cfg.app : null });
   if(b.op === 'unreg'){ if(!FID.test(fid)) return json({ ok: false, error: 'fid' }, 400); await tables(db); await db.prepare('DELETE FROM push_dev WHERE fid = ?').bind(fid).run(); return json({ ok: true }); }
+  if(b.op === 'wkey' || b.op === 'web' || b.op === 'webdel' || b.op === 'webseen'){   // 4.138: an account is not needed for spoilers and updates
+    const who = b.op === 'web' && /^[0-9a-f]{32}$/.test(String(b.key || '')) ? await whoIs(db, b.key) : null;
+    return onWebPush(b, env, json, who);
+  }
   if(b.op !== 'reg' && b.op !== 'test') return json({ ok: false, error: 'op' }, 400);
   if(!/^[0-9a-f]{32}$/.test(String(b.key || ''))) return json({ ok: false, error: 'key' }, 400);
   const { pid } = await whoIs(db, b.key); if(!pid) return json({ ok: false, error: 'signin' }, 401);
@@ -162,9 +168,10 @@ export async function onPushApi(req, env, json, underLimit, ipKey){
     return json({ ok: true, maker });
   }
   if(!maker) return json({ ok: false, error: 'owner' }, 403);
-  if(cfg.step !== 'ok') return json({ ok: true, step: cfg.step, set: [!!env.FCM_KEY, !!env.FCM_APP], devices: 0, sent: 0 });
+  const web = await webTest(env, pid);   // 4.138
+  if(cfg.step !== 'ok') return json({ ok: true, web, step: cfg.step, set: [!!env.FCM_KEY, !!env.FCM_APP], devices: 0, sent: 0 });
   const l = (await db.prepare('SELECT fid FROM push_dev WHERE pid = ?').bind(pid).all()).results || [];
-  try{ await pass(cfg, true); }catch(e){ return json({ ok: true, step: e.why ? 'refused' : /fetch|timeout|abort/i.test(String(e && e.name)) ? 'down' : 'bad', why: e.why || '', devices: l.length, sent: 0 }); }
+  try{ await pass(cfg, true); }catch(e){ return json({ ok: true, web, step: e.why ? 'refused' : /fetch|timeout|abort/i.test(String(e && e.name)) ? 'down' : 'bad', why: e.why || '', devices: l.length, sent: 0 }); }
   const r = await toPhones(env, cfg, l, ()=>({ k: 'test' }));
-  return json({ ok: true, step: !l.length || (!r.sent && r.why === 'gone') ? 'none' : r.sent ? 'ok' : 'refused', why: r.why, devices: l.length, sent: r.sent });
+  return json({ ok: true, web, step: !l.length || (!r.sent && r.why === 'gone') ? 'none' : r.sent ? 'ok' : 'refused', why: r.why, devices: l.length, sent: r.sent });
 }

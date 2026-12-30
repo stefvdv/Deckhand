@@ -52,6 +52,20 @@ export async function liveShas(env, fresh){
   const b = await buildInfo(env), st = await relState(env, fresh);
   return { maker: b.sha, all: st && st.hold && st.stable && okSha(st.stable.sha) ? st.stable.sha : b.sha };
 }
+/* 4.138: both, with their number, and what is new in them */
+export async function liveVersions(env){
+  const b = await buildInfo(env), st = await relState(env), held = st && st.hold && st.stable && okSha(st.stable.sha) ? st.stable : null;
+  return { maker: { v: b.v, sha: b.sha }, all: held ? { v: String(held.v || ''), sha: held.sha } : { v: b.v, sha: b.sha } };
+}
+const _notes = new Map();
+export async function versionNotes(env, x){
+  if(_notes.has(x.sha)) return _notes.get(x.sha);
+  try{
+    const b = await buildInfo(env), r = b.sha === x.sha ? await env.ASSETS.fetch(new Request('https://assets.local/version.json')) : await fetch(REPO_RAW + x.sha + '/version.json', { cf: { cacheTtl: 86400 } });
+    const j = r.ok ? await r.json() : null; if(j && j.notes){ _notes.set(x.sha, j.notes); return j.notes; }
+  }catch(e){}
+  return null;
+}
 export async function liveVersion(req, env){
   try{ const b = await buildInfo(env), st = await relState(env); return String((st && st.hold && st.stable && !isCanary(req) ? st.stable.v : b.v) || ''); }catch(e){ return ''; }
 }

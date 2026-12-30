@@ -28,6 +28,7 @@ import { onFederation, onFederationApi } from './federation.js';   // 4.78: deck
 import { fedKick } from './fedfriends.js';   // 4.80: friends on the other server
 import { fedAfter } from './fedcomments.js';   // 4.116
 import { onPushApi, pushAfter, versionKick } from './push.js';   // 4.132: notices on the phone within seconds
+import { webKick, webTick } from './webpush.js';   // 4.138: notices on Apple devices and in browsers
 import { onPublicApi } from './public.js';   // 4.78: decks set to Public
 import { onRelease, releaseServe, oldAppsOut } from './release.js';   // 4.0: calmer rollout   // 3.38: profiles shared between friends   // 3.38: the maker sets the bracket limits live   // 3.28: the maker edits Admiral's format live
 import { onErr, onErrs } from './errors.js';   // 3.40: errors on players' devices reach the maker
@@ -125,11 +126,12 @@ async function onData(name, req){
 }
 
 export default {
+  async scheduled(ev, env, ctx){ ctx.waitUntil(webTick(env)); },   // 4.138: when a cron trigger is set
   async fetch(req, env, ctx){
     const url = new URL(req.url), path = url.pathname;
     if(req.method === 'OPTIONS' && (path.startsWith('/.netlify/functions/') || path.startsWith('/api/'))) return new Response(null, { status: 204, headers: CORS });
     try{
-      if(path.startsWith('/api/')) versionKick(env, ctx);   // 4.132
+      if(path.startsWith('/api/')){ versionKick(env, ctx); webKick(env, ctx); }   // 4.132, 4.138
       if(path === '/.netlify/functions/judge'){
         if(req.method !== 'POST') return json({ ok: false }, 405);
         let body; try{ body = await req.json(); }catch(e){ return json({ ok: false, error: 'json' }, 400); }

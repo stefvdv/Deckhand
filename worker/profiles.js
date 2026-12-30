@@ -100,6 +100,7 @@ import { farHandle, farQuery, fedFind, fedAct, fedList, fedProfile, fedSeen, fed
 import { farSocial, farComment, fedNote, keepCm } from './fedcomments.js';   // 4.116
 import { draftOp } from './draft.js';   // 4.127
 import { wake, wakeClock, pushForget } from './push.js';   // 4.132: a nudge to the phone
+import { webClock } from './webpush.js';   // 4.138
 import { liveVersion } from './release.js';
 import { farPropose, farChange, farTrades, farWants } from './fedtrades.js';   // 4.129
 import { farBinders, farBinder, farConns, farOf } from './fedlists.js';   // 4.117
@@ -1040,7 +1041,7 @@ export async function onProfileApi(req, env, json, underLimit){
       }
     }catch(e){}
   };
-  if(a === 'draft') return json(await draftOp(db, body, { pid, name: (me && me.name) || '' }, { getP, canSee, push: pushEvent, clock: wakeClock, far: (other, inviteId, code)=>fedInvite(env, pid, other, inviteId, new URL(req.url).origin + '/g/draft-' + code) }, underLimit));   // 4.127
+  if(a === 'draft') return json(await draftOp(db, body, { pid, name: (me && me.name) || '' }, { getP, canSee, push: pushEvent, clock: wakeClock, wclock: (...a)=>webClock(db, ...a).catch(()=>{}), far: (other, inviteId, code)=>fedInvite(env, pid, other, inviteId, new URL(req.url).origin + '/g/draft-' + code) }, underLimit));   // 4.127
   if(a === 'gpost'){
     if(/_[0-9a-f]{6}$/.test(String((body.game && body.game.id) || ''))) return json({ ok: true });   // 4.127: a game that came from a friend is already here
     if(!(await underLimit(db, 'pgm|' + pid, 400))) return json({ ok: false, error: 'limit' }, 429);

@@ -8,7 +8,7 @@
    - Fonts + Scryfall card images: cache-first (they never change for a given
      URL), keeping repeat browsing fast and cheap.
    - Scryfall API responses are NOT cached — searches and prices stay live. */
-const VERSION = 'admiral-v4.137';
+const VERSION = 'admiral-v4.138';
 // Card images and fonts survive app updates: this cache is deliberately
 // NOT version-named, so activating a new version never wipes it.
 const ASSETS = 'admiral-assets-v1';
@@ -51,14 +51,18 @@ self.addEventListener('push', (e) => {
     // A spoiler push carries the newest card's art: shown as the wide
     // picture when the notification is opened (Chrome-family browsers).
     ...(d.image ? { image: d.image } : {}),
+    ...(d.tag ? { tag: d.tag, renotify: true } : {}),   // 4.138: one clock, one spoiler line at a time
     data: { url: d.url || './?go=spoilers' }
-  })));
+  })).then(async () => {   // the number on the icon, where the device has one
+    try{ if(self.navigator.setAppBadge) await self.navigator.setAppBadge((await self.registration.getNotifications()).length || 1); }catch(err){}
+  }));
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const url = (e.notification.data && e.notification.data.url) || './';
   e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
-    for(const c of list){ if('focus' in c){ c.navigate(url); return c.focus(); } }
+    // 4.138: an open Deckhand goes there itself, without a fresh start
+    for(const c of list){ if('focus' in c){ c.postMessage({ type: 'OPEN', url }); return c.focus(); } }
     return clients.openWindow(url);
   }));
 });
