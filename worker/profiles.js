@@ -117,6 +117,8 @@ const sha = async (s)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA
 export const pidOf = async (key)=>(await sha('prof|' + key)).slice(0, 16);
 const newCode = ()=>{ const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', b = new Uint8Array(8); crypto.getRandomValues(b); return Array.from(b).map(x=>A[x % A.length]).join(''); };
 const str = (v, n)=>String(v == null ? '' : v).slice(0, n);
+/* 4.135: a name that is an e-mail address goes out without the address */
+const noMail = (n)=>{ const m = /^\s*([^\s@]+)@[^\s@]+\.[^\s@]+\s*$/.exec(n || ''); return m ? m[1] : n; };
 const FOLDER_RE = /^[A-Za-z0-9_:-]{1,60}$/;
 const cleanIcon = (v)=>{ v = String(v || ''); return v.length <= 40000 && /^(img:(data:image\/(png|jpeg|webp);base64,|https:\/\/)|g:|[a-z0-9_-]{0,30}$)/i.test(v) ? v : ''; };
 const cleanFolders = (a)=>(Array.isArray(a) ? a : []).slice(0, 80).filter(x=>x && FOLDER_RE.test(String(x.id || ''))).map(x=>({ id: str(x.id, 60), n: str(x.n, 60), icon: cleanIcon(x.icon), p: FOLDER_RE.test(String(x.p || '')) ? str(x.p, 60) : '' }));
@@ -206,7 +208,7 @@ export async function onProfileApi(req, env, json, underLimit){
   const who = await whoIs(db, key);   // 4.75
   if(who.dead) return json({ ok: false, error: 'signin' }, 401);
   const pid = who.pid;
-  const getP = async (id)=>(await st.get('p:' + id, { type: 'json' })) || null;
+  const getP = async (id)=>{ const p = (await st.get('p:' + id, { type: 'json' })) || null; if(p && p.name) p.name = noMail(p.name); return p; };
   const putP = (id, p)=>st.setJSON('p:' + id, p);
   let me = await getP(pid);
   const fresh = ()=>({ name: '', t: Date.now(), decks: [], friends: [] });
@@ -280,7 +282,7 @@ export async function onProfileApi(req, env, json, underLimit){
   if(a === 'publish'){
     if(!(await underLimit(db, 'pf|' + pid, 400))) return json({ ok: false, error: 'limit' }, 429);
     me = me || fresh();
-    if(typeof body.name === 'string') me.name = str(body.name.trim(), 40);
+    if(typeof body.name === 'string') me.name = noMail(str(body.name.trim(), 40));
     // 4.19: a picture of your own for your tile at your friends' (a small JPEG, or '' to remove it)
     if(typeof body.cpic === 'string') me.cpic = body.cpic.length <= 60000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(body.cpic) ? body.cpic : '';
     for(const k of ['av', 'ban']) if(typeof body[k] === 'string') me[k] = CARD_ID.test(body[k]) ? body[k] : '';   // 4.80: the cards on your profile
@@ -372,7 +374,7 @@ export async function onProfileApi(req, env, json, underLimit){
     const other = await getP(inv.pid);
     if(!other) return json({ ok: false, error: 'code' }, 404);
     me = me || fresh();
-    if(typeof body.name === 'string' && !me.name) me.name = str(body.name.trim(), 40);
+    if(typeof body.name === 'string' && !me.name) me.name = noMail(str(body.name.trim(), 40));
     me.friends = me.friends || []; other.friends = other.friends || [];
     if(me.friends.length >= MAX_FRIENDS || other.friends.length >= MAX_FRIENDS) return json({ ok: false, error: 'full' }, 400);
     const already = me.friends.includes(inv.pid) && other.friends.includes(pid);
@@ -796,7 +798,7 @@ export async function onProfileApi(req, env, json, underLimit){
     if(!iv) return json({ ok: false, error: 'code' }, 404);
     const { gid, g } = iv;
     me = me || fresh();
-    if(typeof body.name === 'string' && !me.name) me.name = str(body.name.trim(), 40);
+    if(typeof body.name === 'string' && !me.name) me.name = noMail(str(body.name.trim(), 40));
     me.groups = me.groups || [];
     g.members = g.members || [];
     if(!g.members.includes(pid)){
