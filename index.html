@@ -1008,6 +1008,7 @@ html.desk .dv-dock .dv-by{flex:0 1 auto;margin-right:6px;}
 html.scan-on, html.scan-on body{background:transparent !important;background-image:none !important;}
 html.scan-on body::before, html.scan-on body::after{display:none !important;}
 html.scan-on body > *:not(#scanScreen):not(#toast):not(.deckpick-scrim):not(#tileMenuPop):not(.overlay){visibility:hidden !important;}
+html.scan-on .overlay.sc-under{visibility:hidden !important;}
 #scanScreen{position:fixed;inset:0;z-index:90;display:flex;flex-direction:column;background:transparent;}
 #scanScreen .sc-cam{position:relative;flex:1 1 auto;min-height:0;background:transparent;overflow:hidden;}
 #scanScreen.sc-web .sc-cam{background:var(--ink-2);}
@@ -4285,6 +4286,10 @@ html.desk .dk-desk .dk-add #dkAddSort svg{width:18px;height:18px;display:block;}
 html.desk .dk-desk .dk-add #dkAddSort::before, html.desk .dk-desk .dk-add #dkAddSort::after{content:none !important;}
 .dk-add #dkAddSort.active{color:var(--mark) !important;}
 .searchbar > #dkAddSort::before{content:none !important;}
+.searchbar > .in-chev.sb-scan::before{content:none !important;}   /* 4.161: the camera is its own drawing */
+html.desk .sb-scan{display:none !important;}                      /* a PC has no scanner */
+.pkg-find > .pkg-scan{flex:none;width:36px;height:40px;margin-right:-6px;padding:0;background:none;border:none;color:var(--sub-text);display:flex;align-items:center;justify-content:center;cursor:pointer;}
+.pkg-find > .pkg-scan svg{width:20px;height:20px;}
 .searchbar > #dkAddFilt + #dkAddSort{margin-left:0 !important;}   /* side by side, as the Search page's filter and sort */   /* its own sort icon, not the bar's funnel mask */
 /* 1.137 PC: the add bar's filter sheet opens under the deck bars */
 html.desk .app > main > #advSlot.dk-adv-slot > .adv-panel{top:calc(var(--top-h) + 58px) !important;}
@@ -12968,10 +12973,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.160';
+const APP_VERSION = '4.161';
 const CHANGELOG_NOTES = {
-  en: ['Cmdr damage on a tile: tap +1, hold −1', 'Cmdr damage: bigger on tablet', 'Cmdr damage: clear of the middle button'],
-  nl: ['Cmdr dmg op tegel: tik +1, houd vast −1', 'Cmdr dmg: groter op tablet', 'Cmdr dmg: niet meer achter middenknop']
+  en: ['Add a card: camera opens the scanner', 'Scan into a deck, binder or trade', 'Packages: scan cards into a package'],
+  nl: ['Kaart toevoegen: camera opent scanner', 'Scan naar deck, map of ruiltafel', 'Packages: scan kaarten in een pakket']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -12980,6 +12985,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-30';
 const CHANGELOG_HISTORY = [
+  { v: '4.160', d: '2026-12-30', en: ['Cmdr damage on a tile: tap +1, hold −1', 'Cmdr damage: bigger on tablet', 'Cmdr damage: clear of the middle button'], nl: ['Cmdr dmg op tegel: tik +1, houd vast −1', 'Cmdr dmg: groter op tablet', 'Cmdr dmg: niet meer achter middenknop'] },
   { v: '4.159', d: '2026-12-30', en: ['Basic: life keypad turns to the player'], nl: ['Basis: levens-toetsen draaien naar jou'] },
   { v: '4.158', d: '2026-12-30', en: ['Life counter: bigger history on tablet'], nl: ['Life counter: grotere historie op tablet'] },
   { v: '4.157', d: '2026-12-30', en: ['Life counter: tax for two commanders', 'Your menu: crowns turn the pair on', 'Advanced: a pair gets two taxes itself'], nl: ['Life counter: tax voor twee commanders', 'Jouw menu: kroontjes zetten duo aan', 'Uitgebreid: duo krijgt zelf twee taxen'] },
@@ -19293,6 +19299,9 @@ function menuLabel(h){
   return t;
 }
 function mIco(name){ return `<span class="ib">${ICONS[name] || ''}</span>`; }
+/* 4.161: wherever cards are added by name, a camera opens the full scan page
+   for that same place (the phone and the tablet; a PC has no scanner) */
+function scanBtnHtml(id, cls){ if(isDesk()) return ''; const t = appLang() === 'nl' ? 'Kaarten scannen' : 'Scan cards'; return `<button type="button" class="${cls || 'in-chev sb-scan'}" id="${id}" title="${t}" aria-label="${t}">${ICONS.camera}</button>`; }
 /* 4.34: when a hold (mouse or finger) opened the tile menu, the click that
    ends that same press belongs to the hold, not to "tap outside closes". */
 function lpHoldClick(){ return (window._tmAt || 0) > (window._pdAt || 0); }
@@ -21538,10 +21547,11 @@ function openColAddCardSheet(){
     <main id="casMain" style="padding:12px 14px;display:flex;flex-direction:column;">
       <div id="casResults" style="margin-top:auto;"><p class="hint" style="text-align:center;margin:0 0 6px;">${trS('Search Scryfall and file it into a binder')}</p></div>
     </main>
-    <div class="searchbar cas-bar"><input id="casQ" enterkeyhint="search" placeholder="${trS('Card name…')}" autocomplete="off"></div>
+    <div class="searchbar cas-bar"><input id="casQ" enterkeyhint="search" placeholder="${trS('Card name…')}" autocomplete="off">${scanBtnHtml('casScan')}</div>
     ${overlayNavHtml()}
   </div>`;
   wireOverlayNav(el);
+  el.querySelector('#casScan')?.addEventListener('click', (e)=>{ e.preventDefault(); closeTopOverlay(); setTimeout(()=>openScanner({ from: 'col' }), 60); });   // 4.161
   const doS = async ()=>{
     const q = (document.getElementById('casQ')?.value || '').trim();
     const box = document.getElementById('casResults');
@@ -21676,7 +21686,7 @@ function scanPlacedAdd(kind, name){
 }
 function scanPlacedText(pl){
   const nl = appLang() === 'nl';
-  return (pl || []).map(x=>x.t === 'deck' ? (x.n || 'Deck') : x.t === 'col' ? (nl ? 'Collectie' : 'Collection') : (nl ? 'Ruiltafel' : 'Trade table')).join(' \u00B7 ');
+  return (pl || []).map(x=>x.t === 'deck' ? (x.n || 'Deck') : x.t === 'col' ? (nl ? 'Collectie' : 'Collection') : x.t === 'pkg' ? (x.n || (nl ? 'Pakket' : 'Package')) : (nl ? 'Ruiltafel' : 'Trade table')).join(' \u00B7 ');
 }
 function scanArchive(){
   const l = scanListGet(); if(!l.length) return false;
@@ -22693,15 +22703,17 @@ async function openScanner(opts){
       <div class="sc-list" id="scList"></div>
       <div class="sc-head"><b>${T('Scanlijst', 'Scan list')}</b>${infoBtnHtml(T('Elke herkende kaart komt hier. Tik een kaart voor een andere versie; een ? betekent dat de versie gegokt is. \u2728 maakt één exemplaar foil. Bij een ster tussen set en taal op de kaart gaat dat vanzelf. Met Klaar kies je waar ze heen gaan. De lijst blijft staan, dus hij kan daarna nog ergens anders heen. Eerdere lijsten staan onder het klokje. Zolang de hele lijst open is, scant hij niet.', 'Every card recognised lands here. Tap a card for another printing; a ? means the printing is a guess. \u2728 makes one copy foil. A star between set and language on the card does that by itself. Done lets you choose where they go. The list stays, so it can go somewhere else after that. Earlier lists are under the clock. While the whole list is open, scanning stops.'))}<span class="sc-note" id="scPlaced"></span><span class="sc-tot"><span id="scCount"></span><span id="scTot"></span></span><button type="button" class="sc-hb" id="scHist" title="${T('Eerdere lijsten', 'Earlier lists')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></button><button type="button" class="sc-fold" id="scFold" title="${T('Hele lijst', 'Whole list')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button></div>
     </div>`;
+  document.querySelectorAll('.overlay').forEach(o=>o.classList.add('sc-under'));   // 4.161: a window that was open (a package being edited) steps aside for the camera
   document.body.appendChild(el);
   document.documentElement.classList.add('scan-on');
-  _sc = { deckId: opts.deckId || null, native, box: null, cells: null, grid: false, torch: false, lit: false, gen: 0 };
+  _sc = { deckId: opts.deckId || null, from: opts.from || '', dest: opts.dest || null, native, box: null, cells: null, grid: false, torch: false, lit: false, gen: 0 };
   scanLayout();
   const close = ()=>{
     try{ if(native) window.DeckhandScan.stop(); }catch(e){}
     window.removeEventListener('resize', onResize);
     try{ ro && ro.disconnect(); }catch(e){}
     document.documentElement.classList.remove('scan-on');
+    document.querySelectorAll('.overlay.sc-under').forEach(o=>o.classList.remove('sc-under'));
     document.getElementById('scanScreen')?.remove();
     _sc = null;
     sendBackdrop();
@@ -22763,12 +22775,16 @@ function scanDestMenu(anchor, closeScanner){
     saveTrade(); scanPlacedAdd('trade'); closeTopOverlay(); setTimeout(()=>switchPage('trade'), 250);
   };
   const d = _sc && _sc.deckId ? getDeck(_sc.deckId) : null;
-  openTileMenu(anchor, [].concat(
+  // 4.161: opened from an add field, the place it was opened for comes first
+  const X = _sc && _sc.dest, from = (_sc && _sc.from) || '';
+  const own = X ? [{ label: mIco(X.ico || 'spark') + escapeHtml(X.label) + tick(X.kind, X.name), fn: ()=>{ let okk = false; try{ okk = X.fn(cards()); }catch(e){} if(okk){ scanPlacedAdd(X.kind, X.name); closeTopOverlay(); } } }] : [];
+  const tr = [{ label: mIco('people') + T('Ruiltafel: ik geef', 'Trade table: I give') + tick('trade'), fn: ()=>toTrade('b') },
+     { label: mIco('people') + T('Ruiltafel: ik krijg', 'Trade table: I get') + tick('trade'), fn: ()=>toTrade('a') }];
+  openTileMenu(anchor, [].concat(own, from === 'trade' ? tr : [],
     d ? [{ label: mIco('decks') + T('Naar ', 'To ') + escapeHtml(d.name) + tick('deck', d.name), fn: ()=>{ if(addCardsToDeckQuiet(d, cards())){ scanPlacedAdd('deck', d.name); closeTopOverlay(); try{ render(); }catch(e){} } } }] : [],
     [{ label: mIco('collection') + T('Naar collectie of map\u2026', 'To collection or binder\u2026') + tick('col'), fn: ()=>openAddManyToCollection(cards(), ()=>scanPlacedAdd('col'), true) },
-     { label: mIco('decks') + T('Naar een deck\u2026', 'To a deck\u2026') + (d ? '' : tick('deck')), fn: ()=>openMultiDeckChooser(cards(), (dk)=>scanPlacedAdd('deck', dk && dk.name)) },
-     { label: mIco('people') + T('Ruiltafel: ik geef', 'Trade table: I give') + tick('trade'), fn: ()=>toTrade('b') },
-     { label: mIco('people') + T('Ruiltafel: ik krijg', 'Trade table: I get') + tick('trade'), fn: ()=>toTrade('a') }]
+     { label: mIco('decks') + T('Naar een deck\u2026', 'To a deck\u2026') + (d ? '' : tick('deck')), fn: ()=>openMultiDeckChooser(cards(), (dk)=>scanPlacedAdd('deck', dk && dk.name)) }],
+    from === 'trade' ? [] : tr
   ));
 }
 /* Several cards into one deck, the same checks as a single add, one summary. */
@@ -23149,7 +23165,7 @@ function deckMeterHtml(d){
     } else     mid = (!isDesk() && state.dlAddOpen)
       // 1.100 phone: the + turns the tools into an add field (as on the PC).
       // 1.132: its funnel opens the Search page's own filter sheet, right here
-      ? `<div class="dock-search-wrap searchbar dk-add dk-add-m"><input id="dkAddQ" class="dock-search" enterkeyhint="search" placeholder="${appLang() === 'nl' ? 'Kaart toevoegen\u2026' : 'Add a card\u2026'}" value="${escapeHtml(state._dkAddQ || '')}" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="in-chev bs-filt-btn${(state.advOpen || dkAdvActive()) ? ' on' : ''}" id="dkAddFilt" title="Filters" aria-label="Filters"></button><button type="button" class="in-chev dk-sort${state._dkAdvOwn && state.searchSort !== 'name' ? ' active' : ''}" id="dkAddSort" title="${trS('Sort')}" aria-label="${trS('Sort')}">${SORT_ICON}</button><div class="dk-add-list" id="dkAddList" hidden></div></div>
+      ? `<div class="dock-search-wrap searchbar dk-add dk-add-m"><input id="dkAddQ" class="dock-search" enterkeyhint="search" placeholder="${appLang() === 'nl' ? 'Kaart toevoegen\u2026' : 'Add a card\u2026'}" value="${escapeHtml(state._dkAddQ || '')}" autocomplete="off" autocapitalize="off" spellcheck="false">${scanBtnHtml('dkAddScan')}<button type="button" class="in-chev bs-filt-btn${(state.advOpen || dkAdvActive()) ? ' on' : ''}" id="dkAddFilt" title="Filters" aria-label="Filters"></button><button type="button" class="in-chev dk-sort${state._dkAdvOwn && state.searchSort !== 'name' ? ' active' : ''}" id="dkAddSort" title="${trS('Sort')}" aria-label="${trS('Sort')}">${SORT_ICON}</button><div class="dk-add-list" id="dkAddList" hidden></div></div>
         <button class="dk-tool active" id="dockAddCards" title="${appLang() === 'nl' ? 'Sluiten' : 'Close'}">${ICONS.plus}</button>`
       : state.dlSearchOpen
       // The tools left of the loupe step aside for a search bar; its ▾
@@ -34093,6 +34109,7 @@ function wireMeterRow(d){
     dkAddOwn(d);
     openSearchSortMenu(e.currentTarget);
   });
+  document.getElementById('dkAddScan')?.addEventListener('click', (e)=>{ e.preventDefault(); e.stopPropagation(); try{ document.activeElement && document.activeElement.blur(); }catch(_){} updateDeckMeter(d); openScanner({ deckId: d.id }); });   // 4.161
   document.getElementById('dkAddFilt')?.addEventListener('click', (e)=>{
     e.preventDefault(); e.stopPropagation();
     // 2.46: opening, the cursor goes straight on to Oracle text (the keyboard
@@ -40195,7 +40212,7 @@ function tradePageHtml(){
       <button type="button" class="ghost-btn" id="tradePlans" style="width:100%;margin:10px 0 0;">${mIco('swap')}${nl ? 'Bewaarde ruilen' : 'Saved trades'} <span class="wo-cnt">${trList().length}</span>${trList().some(t=>t.inc.length) ? `<span class="new-pill">${nl ? 'nieuw' : 'new'}</span>` : ''}</button>
       <button type="button" class="ghost-btn" id="tradeWants" style="width:100%;margin:10px 0 0;">${mIco('share')}${wantsShareGet() ? (nl ? 'Reacties op je Wants' : 'Answers on your Wants') + ` <span class="wo-cnt">${wantsShareGet().n || 0}</span>` : (nl ? 'Deel je Wants' : 'Share your Wants')}</button>
     </div>
-    <div class="searchbar" style="position:relative;"><div id="twPop" class="otag-pop" hidden style="max-height:260px;"></div><input id="twQ" enterkeyhint="search" placeholder="${trS('Card name…')}" value="${escapeHtml(state._twQ||'')}" autocomplete="off"><button id="tradeHistBtn" title="${nl ? 'Ruilgeschiedenis' : 'Trade history'}" aria-label="${nl ? 'Ruilgeschiedenis' : 'Trade history'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v4h4"/><path d="M12 7.5V12l3 2"/></svg></button></div>
+    <div class="searchbar" style="position:relative;"><div id="twPop" class="otag-pop" hidden style="max-height:260px;"></div><input id="twQ" enterkeyhint="search" placeholder="${trS('Card name…')}" value="${escapeHtml(state._twQ||'')}" autocomplete="off">${scanBtnHtml('twScan')}<button id="tradeHistBtn" title="${nl ? 'Ruilgeschiedenis' : 'Trade history'}" aria-label="${nl ? 'Ruilgeschiedenis' : 'Trade history'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v4h4"/><path d="M12 7.5V12l3 2"/></svg></button></div>
   </main>`;
 }
 function wireTradePage(){
@@ -40242,6 +40259,7 @@ function wireTradePage(){
     twQ.addEventListener('blur', ()=>setTimeout(()=>{ if(twPop) twPop.hidden = true; if(state._localCsClose) state._localCsClose = null; }, 250));
     twQ.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); renderWants(); } });
     document.getElementById('tradeHistBtn')?.addEventListener('click', (e)=>{ e.preventDefault(); openTradeHistory(); });
+    document.getElementById('twScan')?.addEventListener('click', (e)=>{ e.preventDefault(); try{ document.activeElement && document.activeElement.blur(); }catch(_){} openScanner({ from: 'trade' }); });   // 4.161
     if(state._twQ) renderWants();
   }
   document.querySelectorAll('[data-tradeadd]').forEach(b=>b.addEventListener('click', ()=>openTradeAdd(b.dataset.tradeadd)));
@@ -43255,7 +43273,7 @@ function openPackagesEditor(){
         <button type="button" class="ghost-btn" id="pkCancel">${T('Annuleren', 'Cancel')}</button>
         <button type="button" class="primary-btn" id="pkSave">${T('Opslaan', 'Save')}</button>
       </div>
-      <div class="pkg-find"><span class="tds-ico">${ICONS.search}</span><input id="pkFind" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${T('Kaart toevoegen…', 'Add a card…')}"></div>
+      <div class="pkg-find"><span class="tds-ico">${ICONS.search}</span><input id="pkFind" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${T('Kaart toevoegen…', 'Add a card…')}">${scanBtnHtml('pkScan', 'pkg-scan sb-scan')}</div>
       <div class="panel-card"><div class="pkg-grid visual-grid" id="pkGrid"></div><div class="pkg-count" id="pkCount"></div></div>
       <div class="panel-card pkg-form">
         <div class="adv-row"><label>${T('Naam', 'Name')}</label><input id="pkName" type="text" maxlength="40" value="${escapeHtml(p.name)}" placeholder="${T('bijv. Ramp-basis', 'e.g. Ramp staples')}"></div>
@@ -43282,6 +43300,15 @@ function openPackagesEditor(){
     const find = el.querySelector('#pkFind');
     wireNameSuggest(find, allCardNamesFor, (name)=>{ addName(name); find.value = ''; });
     find.addEventListener('keydown', (e)=>{ if(e.key === 'Enter'){ e.preventDefault(); addName(find.value); find.value = ''; } });
+    // 4.161: scanned cards go straight into this package (saved with Save, like typed ones)
+    el.querySelector('#pkScan')?.addEventListener('click', (e)=>{ e.preventDefault(); const nm = (el.querySelector('#pkName').value || p.name || '').trim() || T('dit pakket', 'this package');
+      openScanner({ from: 'pkg', dest: { kind: 'pkg', name: nm, ico: 'spark', label: T('Naar pakket ', 'To package ') + nm, fn: (cards)=>{
+        let add = 0, was = 0; const seen = new Set(p.cards.map(x=>x.toLowerCase())), now = new Set();
+        (cards || []).forEach(c=>{ const n = String((c && c.name) || '').trim(), k = n.toLowerCase(); if(!n || now.has(k)) return; now.add(k); if(seen.has(k)){ was++; return; } seen.add(k); p.cards.push(n); try{ _pkgCardCache.set(k, c); }catch(_){} add++; });
+        if(document.getElementById('pkGrid')) paintGrid();
+        toast(add ? T(`${add} toegevoegd aan ${nm}` + (was ? ` \u00B7 ${was} zat er al in` : '') + '. Tik Opslaan.', `${add} added to ${nm}` + (was ? ` \u00B7 ${was} already in it` : '') + '. Tap Save.') : T('Die zitten er al in.', 'Those are already in it.'), 2600);
+        return add > 0 || was > 0;
+      } } }); });
     el.querySelector('#pkCancel').addEventListener('click', list);
     el.querySelector('#pkDel')?.addEventListener('click', ()=>{
       openInAppConfirm(T(`Pakket “${p.name}” verwijderen?`, `Delete the package “${p.name}”?`), (ok)=>{ if(!ok) return; pkgSave(pkgAll().filter(x=>x.id !== id)); list(); });
