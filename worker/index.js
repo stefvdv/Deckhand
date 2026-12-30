@@ -19,7 +19,7 @@ import { onDraftApi, draftPage } from './draft.js';   // 4.127: a draft, live fo
 import { onGameApi, onGamePage, onDeckImport } from './games.js';   // 2.89: shared games, deck import
 import { onFormat } from './format.js';
 import { onBrackets } from './brackets.js';
-import { onProfileApi } from './profiles.js';
+import { onProfileApi, agendaDaily } from './profiles.js';
 import { onBackupApi } from './backup.js';   // 4.67: only wipes what 4.66 sent (backups stay on the phone now)
 import { onAccountApi } from './accounts.js';   // 4.75: sign in with Google
 import { onWantsApi } from './wants.js';   // 4.8: a shared Wants list
@@ -127,7 +127,7 @@ async function onData(name, req){
 }
 
 export default {
-  async scheduled(ev, env, ctx){ ctx.waitUntil(webCron(env)); },   // 4.141: every minute (wrangler.jsonc); timed notices no longer wait for someone to use Deckhand
+  async scheduled(ev, env, ctx){ ctx.waitUntil(webCron(env)); ctx.waitUntil(agendaDaily(env).catch(()=>{})); },   // 4.141: every minute (wrangler.jsonc); timed notices no longer wait for someone to use Deckhand
   async fetch(req, env, ctx){
     const url = new URL(req.url), path = url.pathname;
     if(req.method === 'OPTIONS' && (path.startsWith('/.netlify/functions/') || path.startsWith('/api/'))) return new Response(null, { status: 204, headers: CORS });

@@ -99,9 +99,9 @@ import { onChatGone } from './chat.js';   // 4.107: the old chat is wiped
 import { farHandle, farQuery, fedFind, fedAct, fedList, fedProfile, fedSeen, fedDecks, fedDeck, fedInvite, active, CARD_ID } from './fedfriends.js';   // 4.80
 import { farSocial, farComment, fedNote, keepCm } from './fedcomments.js';   // 4.116
 import { draftOp } from './draft.js';   // 4.127
-import { agendaOp } from './agenda.js';   // 4.141: the play calendar
+import { agendaOp, agendaSweep } from './agenda.js';   // 4.141: the play calendar
 import { farIn, farDrop, farDropAll, newKey } from './fedgroups.js';   // 4.139
-import { wake, wakeClock, pushForget } from './push.js';   // 4.132: a nudge to the phone
+import { wake, wakeClock, pushForget, pushFlush } from './push.js';   // 4.132: a nudge to the phone
 import { webClock } from './webpush.js';   // 4.138
 import { liveVersion } from './release.js';
 import { farPropose, farChange, farTrades, farWants } from './fedtrades.js';   // 4.129
@@ -130,6 +130,19 @@ const cleanEntry = (d)=>({ f: FOLDER_RE.test(String(d.f || '')) ? str(d.f, 60) :
 
 /* 4.78: requests, decks everyone may find, and when someone was last here */
 let socReady = null;
+/* 4.143: once a day (03:07 UTC, from the server's clock): the play calendar tidies up,
+   and a chat that closes tells its members -- a notice in their box, as from a friend */
+export async function agendaDaily(env, force){
+  if(!env.DB) return; const d = new Date(); if(!force && !(d.getUTCHours() === 3 && d.getUTCMinutes() === 7)) return;
+  const st = kvStore(env.DB, 'prof');
+  await agendaSweep(env.DB, async (to, ev)=>{
+    const p = await st.get('p:' + to, { type: 'json' }); if(!p || !wants(p, ev.k)) return;
+    const box = (await st.get('pn:' + to, { type: 'json' })) || { seq: 0, ev: [] };
+    box.seq = (box.seq || 0) + 1; box.ev = (box.ev || []).concat([Object.assign({ n: box.seq, t: Date.now() }, ev)]).slice(-MAX_EVENTS);
+    await st.setJSON('pn:' + to, box); wake(to, false);
+  });
+  await pushFlush(env).catch(()=>{});   // the phones hear it now, not at someone's next visit
+}
 export function socTables(db){
   if(!socReady) socReady = ensureTables(db).then(()=>db.batch([
     db.prepare("CREATE TABLE IF NOT EXISTS friend_req (id TEXT PRIMARY KEY, sender TEXT NOT NULL, recipient TEXT NOT NULL, st TEXT NOT NULL DEFAULT 'open', t INTEGER NOT NULL, UNIQUE (sender, recipient))"),
@@ -1067,7 +1080,18 @@ export async function onProfileApi(req, env, json, underLimit){
       }
     }catch(e){}
   };
-  if(a === 'cal') return json(await agendaOp(db, body, { pid, me }, { getP, getG, isFriend, push: pushEvent, limit: (k, n)=>underLimit(db, k, n) }));   // 4.141: the play calendar
+  if(a === 'cal') return json(await agendaOp(db, body, { pid, me }, { getP, getG, isFriend, push: pushEvent, limit: (k, n)=>underLimit(db, k, n),   // 4.141: the play calendar
+    mkGroup: async (name, others)=>{   // 4.143: a game night's chat becomes a playgroup; the other players are asked in, as with "ask a friend"
+      me = me || fresh(); me.groups = me.groups || [];
+      if(me.groups.length >= MAX_GROUPS) return { error: 'full' };
+      if(!(await underLimit(db, 'pg|' + pid, 20))) return { error: 'limit' };
+      let gid = ''; for(let i = 0; i < 5; i++){ gid = newCode() + newCode().slice(0, 2); if(!(await st.get('g:' + gid))) break; }
+      const g = { name: str(String(name || '').trim(), 40) || 'Magic', by: pid, t: Date.now(), members: [pid], asked: {} }, ask = others.filter(x=>/^[0-9a-f]{16}$/.test(x)).slice(0, MAX_MEMBERS - 1);
+      for(const x of ask) g.asked[x] = Date.now();
+      me.groups.push(gid); await putP(pid, me); await newInvite(gid, g);
+      for(const x of ask){ const p = await getP(x); if(p) await pushEvent(x, p, { k: 'ginv', gid, gn: g.name, x: g.name }); }
+      return { gid };
+    } }));
   if(a === 'draft') return json(await draftOp(db, body, { pid, name: (me && me.name) || '' }, { getP, canSee, push: pushEvent, clock: wakeClock, wclock: (...a)=>webClock(db, ...a).catch(()=>{}), far: (other, inviteId, code)=>fedInvite(env, pid, other, inviteId, new URL(req.url).origin + '/g/draft-' + code) }, underLimit));   // 4.127
   if(a === 'gpost'){
     if(/_[0-9a-f]{6}$/.test(String((body.game && body.game.id) || ''))) return json({ ok: true });   // 4.127: a game that came from a friend is already here

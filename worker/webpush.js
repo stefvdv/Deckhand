@@ -11,7 +11,7 @@
      POST /api/push { op: 'wkey' }                                   -> { key }
                     { op: 'web', sub, key?, tz, nl, upd, spe, v, w, hi } -> {}
                     { op: 'webseen', ep, sp } / { op: 'webdel', ep } -> {} */
-import { playDay, agendaSweep } from './agenda.js';   // 4.141
+import { playDay } from './agenda.js';   // 4.141
 import { kvStore, ensureTables } from './store.js';
 import { liveVersions, versionNotes } from './release.js';
 
@@ -102,7 +102,8 @@ const daytime = (d)=>{ const h = hourOf(d.tz); return h >= 9 && h < 21; };      
 const CATS = { new: ['\ud83c\udd95 Nieuw deck', '\ud83c\udd95 New deck'], upd: ['\u270f\ufe0f Deck aangepast', '\u270f\ufe0f Deck changed'], like: ['\ud83d\udc4d Like', '\ud83d\udc4d Like'], clk: ['\ud83d\udc4d Like', '\ud83d\udc4d Like'], cmt: ['\ud83d\udcac Reactie', '\ud83d\udcac Comment'], re: ['\ud83d\udcac Antwoord', '\ud83d\udcac Reply'],
   friend: ['\ud83d\udd17 Nieuwe vriend', '\ud83d\udd17 New friend'], freq: ['\ud83d\udd17 Vriendschapsverzoek', '\ud83d\udd17 Friend request'], gjoin: ['\ud83d\udc65 Speelgroep', '\ud83d\udc65 Playgroup'], ginv: ['\ud83d\udc65 Speelgroep', '\ud83d\udc65 Playgroup'], lend: ['\ud83d\udce6 Lening', '\ud83d\udce6 Loan'], trade: ['\ud83d\udd01 Ruilvoorstel', '\ud83d\udd01 Trade'],
   sug: ['\ud83d\udcdd Voorstel', '\ud83d\udcdd Suggestion'], sgn: ['\ud83d\udcdd Voorstel', '\ud83d\udcdd Suggestion'], chal: ['\u2694\ufe0f Uitdaging', '\u2694\ufe0f Challenge'], want: ['\u2b50 Wants', '\u2b50 Wants'], game: ['\ud83c\udfb2 Potje', '\ud83c\udfb2 Game'], draft: ['\ud83c\udccf Draft', '\ud83c\udccf Draft'], bnew: ['\ud83d\udcc1 Map', '\ud83d\udcc1 Binder'],
-  play: ['\ud83d\udcc5 Speelafspraak', '\ud83d\udcc5 Game night'], playans: ['\ud83d\udcc5 Speelafspraak', '\ud83d\udcc5 Game night'], playoff: ['\ud83d\udcc5 Speelafspraak', '\ud83d\udcc5 Game night'] };   // 4.141
+  play: ['\ud83d\udcc5 Speelafspraak', '\ud83d\udcc5 Game night'], playans: ['\ud83d\udcc5 Speelafspraak', '\ud83d\udcc5 Game night'], playoff: ['\ud83d\udcc5 Speelafspraak', '\ud83d\udcc5 Game night'],   // 4.141
+  playmsg: ['\ud83d\udcac Speelavond', '\ud83d\udcac Game night'], playend: ['\ud83d\udcac Speelavond', '\ud83d\udcac Game night'] };   // 4.143: the chat of a game night
 export function socialText(e, nl){
   const T = (a, b)=>nl ? a : b, k = e.k || '', who = String(e.name || '').trim() || T('Een vriend', 'A friend'), dn = String(e.dn || '').trim(), x = String(e.x || '').trim(), g = String(e.g || '').trim(), w = String(e.w || '').trim();
   const c = CATS[k === 'xans' ? e.kk : k], head = (c ? c[nl ? 0 : 1] : 'Deckhand') + ' \u00b7 ', q = '\u201c' + x + '\u201d', deck = dn || T('een deck', 'a deck');
@@ -120,6 +121,8 @@ export function socialText(e, nl){
     case 'draft': return [head + who, T(`${who} nodigt je uit voor een draft`, `${who} invites you to a draft`)];
     case 'play': return [head + who, T(`${who} nodigt je uit om te spelen op ${playDay(e.d, 1)}, ${e.f || ''}`, `${who} invites you to play on ${playDay(e.d, 0)}, ${e.f || ''}`) + (e.host ? T(` \u00b7 bij ${who}`, ` \u00b7 at ${who}\u2019s`) : '')];   // 4.141
     case 'playans': { const m = String(e.m || '').trim(); return [head + who, (e.st === 'ok' ? T(`${who} doet mee op ${playDay(e.d, 1)}`, `${who} joins on ${playDay(e.d, 0)}`) : T(`${who} kan niet op ${playDay(e.d, 1)}`, `${who} cannot make it on ${playDay(e.d, 0)}`)) + (e.host ? T(' en kan hosten', ' and can host') : '') + (m ? ': ' + m : '')]; }
+    case 'playmsg': return [head + (e.cn || playDay(e.d, nl)), `${who}: ${x}`];   // 4.143
+    case 'playend': return [head + (e.cn || playDay(e.d, nl)), T('De chat sluit en wordt over een paar dagen gewist. Tik om hem te bewaren.', 'The chat is closing and is erased in a few days. Tap to keep a copy.')];
     case 'playoff': return [head + who, T(`${who} zegt de afspraak van ${playDay(e.d, 1)} af`, `${who} called off the game of ${playDay(e.d, 0)}`)];
     case 'bnew': return [head + who, T(`${who} deelt een map met je: ${dn || 'Map'}`, `${who} shares a binder with you: ${dn || 'Binder'}`)];
     case 'lend': return [head + who, T(`${who} leent je: ${x}`, `${who} lends you: ${x}`)];
@@ -312,7 +315,6 @@ async function prices(env){
 export async function webCron(env){
   if(!env.DB) return; const t0 = Date.now(), nap = (ms)=>new Promise(r=>setTimeout(r, ms));
   await webTick(env).catch(e=>console.log('web tick', String(e && (e.message || e.name) || e)));
-  { const d = new Date(t0); if(d.getUTCHours() === 3 && d.getUTCMinutes() === 7) await agendaSweep(env.DB).catch(()=>{}); }   // the play calendar: what has passed goes
   for(let i = 0; i < 8; i++){
     const nx = await env.DB.prepare('SELECT MIN(at) AS a FROM web_clk WHERE at <= ?').bind(t0 + 57000).first();
     if(!nx || !nx.a) break;

@@ -8,11 +8,18 @@
                         asked and what they answered (doc = JSON)
      ag_in   (pid, id)  which invitations a player is in, by day
 
+   4.143, step 2: a game night that someone accepted has a chat for a while.
+     ag_msg  (id, n)    the messages of a game night's chat: who, when, and a
+                        text (k 'm') or the result of a game (k 'g', JSON)
+   The chat is open until a week after the play date. Then it closes, every
+   member is told once (they may keep a copy on their own device, or turn the
+   group into a playgroup), and a few days later all of it is erased.
+
    Days are the player's own calendar days (YYYY-MM-DD) and times their own
    clock (HH:MM): players who meet at a table share a clock.
    Read through /api/profile { action: 'cal', op }. */
 const DAY = /^\d{4}-\d\d-\d\d$/, TIME = /^([01]\d|2[0-3]):[0-5]\d$/, FMT = /^[a-z0-9]{1,20}$/, GID = /^[A-Z0-9]{10}$/, PID = /^[0-9a-f]{16}$/, SID = /^[0-9a-f]{20}$/;
-const MAX_SLOTS = 200, MAX_TO = 24, KEEP = 8;
+const MAX_SLOTS = 200, MAX_TO = 24, OPEN = 7, KEEP = 11, MAX_MSG = 2000;   // days the chat is open after the play date; days until all of it is erased
 const dayAt = (n)=>new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
 const real = (d)=>typeof d === 'string' && DAY.test(d) && !isNaN(Date.parse(d + 'T00:00:00Z')) && new Date(d + 'T00:00:00Z').toISOString().slice(0, 10) === d;
 const okDay = (d)=>real(d) && d >= dayAt(-2) && d <= dayAt(400);
@@ -29,12 +36,26 @@ export function agendaTables(db){
     db.prepare("CREATE TABLE IF NOT EXISTS ag_slot (pid TEXT NOT NULL, d TEXT NOT NULL, f TEXT NOT NULL, t TEXT NOT NULL, fmt TEXT NOT NULL DEFAULT '', vis TEXT NOT NULL DEFAULT 'f', u INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (pid, d))"),
     db.prepare('CREATE INDEX IF NOT EXISTS ag_slot_d ON ag_slot (d)'),
     db.prepare("CREATE TABLE IF NOT EXISTS ag_ses (id TEXT PRIMARY KEY, own TEXT NOT NULL, d TEXT NOT NULL, doc TEXT NOT NULL, u INTEGER NOT NULL DEFAULT 0)"),
-    db.prepare('CREATE TABLE IF NOT EXISTS ag_in (pid TEXT NOT NULL, id TEXT NOT NULL, d TEXT NOT NULL, PRIMARY KEY (pid, id))')
+    db.prepare('CREATE TABLE IF NOT EXISTS ag_in (pid TEXT NOT NULL, id TEXT NOT NULL, d TEXT NOT NULL, PRIMARY KEY (pid, id))'),
+    db.prepare("CREATE TABLE IF NOT EXISTS ag_msg (id TEXT NOT NULL, n INTEGER NOT NULL, pid TEXT NOT NULL, t INTEGER NOT NULL, k TEXT NOT NULL DEFAULT 'm', x TEXT NOT NULL, PRIMARY KEY (id, n))")
   ]).catch(e=>{ made = null; throw e; }));
 }
 const slotOut = (r)=>({ d: r.d, f: r.f, t: r.t, fmt: r.fmt ? r.fmt.split(',') : [], vis: r.vis === 'f' ? 'f' : r.vis.split(',') });
-const sesOut = (s, pid)=>({ id: s.id, by: s.by, bn: s.bn || '', d: s.d, f: s.f, t: s.t, fmt: s.fmt || [], host: s.host || '', hn: !s.host ? '' : s.host === s.by ? s.bn || '' : (s.inv[s.host] || {}).n || '', note: s.note || '', off: s.off ? 1 : 0, mine: s.by === pid,
-  inv: Object.entries(s.inv || {}).map(([p, e])=>({ pid: p, n: e.n || '', st: e.st || '', msg: e.msg || '' })) });
+/* who is in the chat: the one who asked and everyone who accepted */
+const members = (s)=>[s.by].concat(Object.keys(s.inv || {}).filter(p=>s.inv[p].st === 'ok'));
+const closed = (s)=>!!s.off || s.d < dayAt(-OPEN);
+const nameIn = (s, p)=>p === s.by ? s.bn || '' : ((s.inv || {})[p] || {}).n || '';
+const sesOut = (s, pid)=>{ const m = members(s), inC = m.length > 1 && m.includes(pid);
+  return { id: s.id, by: s.by, bn: s.bn || '', d: s.d, f: s.f, t: s.t, fmt: s.fmt || [], host: s.host || '', hn: !s.host ? '' : s.host === s.by ? s.bn || '' : (s.inv[s.host] || {}).n || '', note: s.note || '', off: s.off ? 1 : 0, mine: s.by === pid,
+    inv: Object.entries(s.inv || {}).map(([p, e])=>({ pid: p, n: e.n || '', st: e.st || '', msg: e.msg || '' })),
+    ...(inC ? { chat: 1, cn: s.cn || '', mn: s.mn || 0, un: Math.max(0, (s.mn || 0) - ((s.seen || {})[pid] || 0)), shut: closed(s) ? 1 : 0, ...(s.end ? { end: s.end, gone: Date.parse(s.d + 'T12:00:00Z') + (KEEP + 1) * 864e5 } : {}), ...(s.gid ? { gid: s.gid } : {}) } : {}) }; };
+/* the result of a game, as its player's device sends it: names and numbers only */
+function gameOf(g){
+  if(!g || typeof g !== 'object') return null;
+  const pl = (Array.isArray(g.pl) ? g.pl : []).slice(0, 8).map(x=>({ n: str(x && x.n, 40), d: str(x && x.d, 60), ...(x && x.w ? { w: 1 } : {}), ...(Number.isFinite(+(x && x.l)) ? { l: Math.max(-999, Math.min(9999, Math.round(+x.l))) } : {}) })).filter(x=>x.n);
+  if(pl.length < 2) return null;
+  return { pl, f: FMT.test(String(g.f || '')) ? String(g.f) : '', min: Math.max(0, Math.min(1440, Math.round(+g.min || 0))), tn: Math.max(0, Math.min(999, Math.round(+g.tn || 0))), id: str(g.id, 40) };
+}
 async function sesGet(db, id){ if(!SID.test(String(id || ''))) return null; const r = await db.prepare('SELECT doc FROM ag_ses WHERE id = ?').bind(id).first(); try{ return r ? JSON.parse(r.doc) : null; }catch(e){ return null; } }
 const sesPut = (db, s)=>db.prepare('UPDATE ag_ses SET doc = ?, u = ? WHERE id = ?').bind(JSON.stringify(s), Date.now(), s.id);
 async function sesOf(db, pid){
@@ -93,8 +114,8 @@ export async function agendaOp(db, b, who, api){
     const c = await circle(), inv = {}, ps = {};
     for(const x of to){ const p = await api.getP(x); if(p && ((c.friends.has(x) && api.isFriend(x, p)) || c.mates.has(x))){ inv[x] = { n: p.name || '', st: '', msg: '', t: 0 }; ps[x] = p; } }
     if(!Object.keys(inv).length) return no('to');
-    const now = Date.now(), s = { id: hex(10), by: pid, bn: me.name || '', d: b.d, f: b.f, t: b.t, fmt: fmts(b.fmt), host: b.host ? pid : '', note: str(b.note, 300), inv, c: now }, old = dayAt(-KEEP);
-    await db.batch([db.prepare('DELETE FROM ag_ses WHERE d < ?').bind(old), db.prepare('DELETE FROM ag_in WHERE d < ?').bind(old),
+    const now = Date.now(), s = { id: hex(10), by: pid, bn: me.name || '', d: b.d, f: b.f, t: b.t, fmt: fmts(b.fmt), host: b.host ? pid : '', note: str(b.note, 300), inv, c: now, nl: b.nl ? 1 : 0 }, old = dayAt(-KEEP - 1);
+    await db.batch([db.prepare('DELETE FROM ag_msg WHERE id IN (SELECT id FROM ag_ses WHERE d < ?)').bind(old), db.prepare('DELETE FROM ag_ses WHERE d < ?').bind(old), db.prepare('DELETE FROM ag_in WHERE d < ?').bind(old),
       db.prepare('INSERT INTO ag_ses (id, own, d, doc, u) VALUES (?, ?, ?, ?, ?)').bind(s.id, pid, s.d, JSON.stringify(s), now)]
       .concat([pid].concat(Object.keys(inv)).map(x=>db.prepare('INSERT OR IGNORE INTO ag_in (pid, id, d) VALUES (?, ?, ?)').bind(x, s.id, s.d))));
     for(const x of Object.keys(inv)) await api.push(x, ps[x], { k: 'play', xid: s.id, d: s.d, f: s.f, host: s.host ? 1 : 0, x: (b.nl ? 'nodigt je uit om te spelen op ' : 'invites you to play on ') + playDay(s.d, b.nl) + ', ' + s.f });
@@ -125,23 +146,74 @@ export async function agendaOp(db, b, who, api){
     }
     return { ok: true, ses: sesOut(s, pid) };
   }
+  /* ---- 4.143: the chat of a game night ---- */
+  const mem = members(s), inChat = mem.length > 1 && mem.includes(pid);
+  if(op === 'chat' || op === 'say' || op === 'cname' || op === 'togroup'){ if(!inChat) return no('chat'); }
+  if(op === 'chat'){   // the messages after `since`; what I have now read
+    const since = Math.max(0, Math.floor(+b.since || 0));
+    const r = await db.prepare('SELECT n, pid, t, k, x FROM ag_msg WHERE id = ? AND n > ? ORDER BY n DESC LIMIT ?').bind(s.id, since, MAX_MSG).all();
+    const msgs = (r.results || []).reverse().map(m=>{ let g = null; if(m.k === 'g'){ try{ g = JSON.parse(m.x); }catch(e){} } return { n: m.n, pid: m.pid, name: nameIn(s, m.pid), t: m.t, k: m.k, ...(g ? { g } : { x: m.x }) }; });
+    s.seen = s.seen || {};
+    if((s.seen[pid] || 0) < (s.mn || 0)){ s.seen[pid] = s.mn || 0; await sesPut(db, s).run(); }
+    return { ok: true, msgs, ses: sesOut(s, pid) };
+  }
+  if(op === 'say'){
+    if(closed(s)) return no('shut');
+    const g = b.g ? gameOf(b.g) : null, x = g ? JSON.stringify(g) : String(b.x == null ? '' : b.x).replace(/[\u0000-\u0008\u000b-\u001f]/g, '').trim().slice(0, 600);
+    if(!x || (b.g && !g)) return no('text');
+    if((s.mn || 0) >= MAX_MSG) return no('full');
+    if(!(await api.limit('agsay|' + pid, 400))) return no('limit');
+    const now = Date.now();
+    await db.prepare('INSERT INTO ag_msg (id, n, pid, t, k, x) SELECT ?, COALESCE(MAX(n), 0) + 1, ?, ?, ?, ? FROM ag_msg WHERE id = ?').bind(s.id, pid, now, g ? 'g' : 'm', x, s.id).run();
+    const top = await db.prepare('SELECT MAX(n) AS n FROM ag_msg WHERE id = ?').bind(s.id).first(), n = (top && top.n) || 1;
+    const cur = (await sesGet(db, s.id)) || s; cur.seen = cur.seen || {};
+    const quiet = mem.filter(p=>p !== pid && (cur.seen[p] || 0) >= (cur.mn || 0));   // had read everything: they hear of the first new one, not of each
+    cur.mn = n; cur.seen[pid] = n; if(me.name){ if(cur.by === pid) cur.bn = me.name; else if(cur.inv[pid]) cur.inv[pid].n = me.name; }
+    await sesPut(db, cur).run();
+    const text = g ? (b.nl ? 'Uitslag: ' : 'Result: ') + ((g.pl.find(p=>p.w) || g.pl[0]).n) + (b.nl ? ' wint' : ' wins') : x.slice(0, 120);
+    for(const p of quiet){ const pr = await api.getP(p); if(pr) await api.push(p, pr, { k: 'playmsg', xid: s.id, d: s.d, cn: cur.cn || '', x: text }); }
+    return { ok: true, n, ses: sesOut(cur, pid) };
+  }
+  if(op === 'cname'){   // every member may name the chat
+    const cn = str(b.name, 40); if(s.cn !== cn){ s.cn = cn; await sesPut(db, s).run(); }
+    return { ok: true, ses: sesOut(s, pid) };
+  }
+  if(op === 'togroup'){   // the chat's players become a playgroup; the others are asked to join
+    if(s.gid && await api.getG(s.gid)) return { ok: true, gid: s.gid, was: 1, ses: sesOut(s, pid) };
+    if(!api.mkGroup) return no('op');
+    const r = await api.mkGroup(str(b.name, 40) || s.cn || playDay(s.d, b.nl), mem.filter(p=>p !== pid));
+    if(!r || !r.gid) return no((r && r.error) || 'group');
+    s.gid = r.gid; await sesPut(db, s).run();
+    return { ok: true, gid: r.gid, ses: sesOut(s, pid) };
+  }
   return no('op');
 }
-/* once a day, from the server's clock: days that have passed and old invitations go */
-export async function agendaSweep(db){
+/* once a day, from the server's clock: days that have passed go; a chat that
+   is a week past its play date closes and its members are told once; a few
+   days later the game night, its answers and its chat are erased for good.
+   tell(to, from, event) puts the notice in a player's box. */
+export async function agendaSweep(db, tell){
   await agendaTables(db); const old = dayAt(-KEEP);
-  await db.batch([db.prepare('DELETE FROM ag_slot WHERE d < ?').bind(dayAt(-2)), db.prepare('DELETE FROM ag_ses WHERE d < ?').bind(old), db.prepare('DELETE FROM ag_in WHERE d < ?').bind(old)]);
+  const due = (await db.prepare('SELECT doc FROM ag_ses WHERE d < ? AND d >= ? LIMIT 200').bind(dayAt(-OPEN), old).all()).results || [];
+  for(const r of due){
+    let s; try{ s = JSON.parse(r.doc); }catch(e){ continue; }
+    if(s.end) continue;
+    s.end = Date.now(); await sesPut(db, s).run();
+    const m = members(s); if(m.length < 2 || !s.mn || !tell) continue;
+    for(const p of m){ const from = s.by === p ? m.find(x=>x !== p) : s.by; await tell(p, { from, name: nameIn(s, from), k: 'playend', xid: s.id, d: s.d, cn: s.cn || '', x: (s.nl ? 'De chat van ' : 'The chat of ') + (s.cn || playDay(s.d, s.nl)) + (s.nl ? ' sluit. Wil je hem bewaren?' : ' is closing. Keep a copy?') }).catch(()=>{}); }
+  }
+  await db.batch([db.prepare('DELETE FROM ag_slot WHERE d < ?').bind(dayAt(-2)), db.prepare('DELETE FROM ag_msg WHERE id IN (SELECT id FROM ag_ses WHERE d < ?)').bind(old), db.prepare('DELETE FROM ag_ses WHERE d < ?').bind(old), db.prepare('DELETE FROM ag_in WHERE d < ?').bind(old)]);
 }
 /* an account goes: its days, its own invitations, and its name in those of others */
 export async function agendaForget(db, pid){
   await agendaTables(db);
   const mine = (await db.prepare('SELECT id FROM ag_ses WHERE own = ?').bind(pid).all()).results || [], l = [db.prepare('DELETE FROM ag_slot WHERE pid = ?').bind(pid)];
-  for(const x of mine) l.push(db.prepare('DELETE FROM ag_in WHERE id = ?').bind(x.id), db.prepare('DELETE FROM ag_ses WHERE id = ?').bind(x.id));
+  for(const x of mine) l.push(db.prepare('DELETE FROM ag_in WHERE id = ?').bind(x.id), db.prepare('DELETE FROM ag_msg WHERE id = ?').bind(x.id), db.prepare('DELETE FROM ag_ses WHERE id = ?').bind(x.id));
   for(const x of (await db.prepare('SELECT id FROM ag_in WHERE pid = ?').bind(pid).all()).results || []){
     const s = await sesGet(db, x.id); if(!s || s.by === pid || !s.inv[pid]) continue;
-    delete s.inv[pid]; if(s.host === pid) s.host = ''; l.push(sesPut(db, s));
+    delete s.inv[pid]; if(s.host === pid) s.host = ''; if(s.seen) delete s.seen[pid]; l.push(sesPut(db, s));
   }
-  l.push(db.prepare('DELETE FROM ag_in WHERE pid = ?').bind(pid));
+  l.push(db.prepare('DELETE FROM ag_in WHERE pid = ?').bind(pid), db.prepare('DELETE FROM ag_msg WHERE pid = ?').bind(pid));   // what they wrote in a chat goes too
   await db.batch(l);
 }
 /* a profile from before the account moves into it */
@@ -152,8 +224,9 @@ export async function agendaMove(db, from, to){
     const s = await sesGet(db, x.id); if(!s) continue;
     if(s.by === from) s.by = to; if(s.host === from) s.host = to;
     if(s.inv[from]){ if(!s.inv[to] && s.by !== to) s.inv[to] = s.inv[from]; delete s.inv[from]; }
+    if(s.seen && s.seen[from] != null){ s.seen[to] = Math.max(s.seen[to] || 0, s.seen[from]); delete s.seen[from]; }
     l.push(sesPut(db, s), db.prepare('UPDATE ag_ses SET own = ? WHERE id = ? AND own = ?').bind(to, s.id, from));
   }
-  l.push(db.prepare('UPDATE OR IGNORE ag_in SET pid = ? WHERE pid = ?').bind(to, from));
+  l.push(db.prepare('UPDATE OR IGNORE ag_in SET pid = ? WHERE pid = ?').bind(to, from), db.prepare('UPDATE ag_msg SET pid = ? WHERE pid = ?').bind(to, from));
   await db.batch(l);
 }
