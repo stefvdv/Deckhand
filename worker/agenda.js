@@ -161,6 +161,11 @@ export async function agendaOp(db, b, who, api){
     if(closed(s)) return no('shut');
     const g = b.g ? gameOf(b.g) : null, x = g ? JSON.stringify(g) : String(b.x == null ? '' : b.x).replace(/[\u0000-\u0008\u000b-\u001f]/g, '').trim().slice(0, 600);
     if(!x || (b.g && !g)) return no('text');
+    if(g && g.id){   // 4.144: the same game again (sent twice, or ended again after playing on) takes its old place
+      const old = await db.prepare("SELECT n, x FROM ag_msg WHERE id = ? AND k = 'g' AND pid = ?").bind(s.id, pid).all();
+      const hit = (old.results || []).find(r=>{ try{ return JSON.parse(r.x).id === g.id; }catch(e){ return false; } });
+      if(hit){ if(hit.x !== x) await db.prepare('UPDATE ag_msg SET x = ? WHERE id = ? AND n = ?').bind(x, s.id, hit.n).run(); return { ok: true, n: hit.n, was: 1, ses: sesOut(s, pid) }; }
+    }
     if((s.mn || 0) >= MAX_MSG) return no('full');
     if(!(await api.limit('agsay|' + pid, 400))) return no('limit');
     const now = Date.now();
