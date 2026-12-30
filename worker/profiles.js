@@ -99,6 +99,7 @@ import { onChatGone } from './chat.js';   // 4.107: the old chat is wiped
 import { farHandle, farQuery, fedFind, fedAct, fedList, fedProfile, fedSeen, fedDecks, fedDeck, fedInvite, active, CARD_ID } from './fedfriends.js';   // 4.80
 import { farSocial, farComment, fedNote, keepCm } from './fedcomments.js';   // 4.116
 import { draftOp } from './draft.js';   // 4.127
+import { agendaOp } from './agenda.js';   // 4.141: the play calendar
 import { farIn, farDrop, farDropAll, newKey } from './fedgroups.js';   // 4.139
 import { wake, wakeClock, pushForget } from './push.js';   // 4.132: a nudge to the phone
 import { webClock } from './webpush.js';   // 4.138
@@ -109,11 +110,11 @@ import { farBinders, farBinder, farConns, farOf } from './fedlists.js';   // 4.1
 const MAX_SNAP = 400_000, MAX_DECKS = 80, MAX_FRIENDS = 100, INVITE_DAYS = 14;
 const MAX_GROUPS = 20, MAX_MEMBERS = 40, GROUP_INVITE_DAYS = 60;
 const MAX_EVENTS = 60, MAX_COMMENTS = 200, UPD_GAP = 20 * 3600 * 1000;
-const PREF_KEYS = ['new', 'upd', 'like', 'cmt', 'trd', 'seen'];   // 4.78: seen = friends see when you are here; 4.18: trd = trade offers and cards for your Wants
+const PREF_KEYS = ['new', 'upd', 'like', 'cmt', 'trd', 'seen', 'play'];   // 4.141: play = the play calendar   // 4.78: seen = friends see when you are here; 4.18: trd = trade offers and cards for your Wants
 const MAX_GAMES = 400, MAX_GROUP_GAMES = 600, GAMES_OUT = 150;
 const X_KINDS = ['lend', 'trade', 'sug', 'chal'], MAX_X = 120;
 const MAX_SG = 150;   // 4.1: suggested cuts and adds per deck
-const wants = (p, k, kk)=>!(p && p.prefs && p.prefs[k === 're' || k === 'sgn' ? 'cmt' : k === 'clk' ? 'like' : (k === 'trade' || k === 'want' || (k === 'xans' && kk === 'trade')) ? 'trd' : (k === 'friend' || k === 'freq' || k === 'gjoin' || k === 'ginv' || k === 'game' || X_KINDS.includes(k) || k === 'xans') ? 'new' : k] === false);
+const wants = (p, k, kk)=>!(p && p.prefs && p.prefs[/^play/.test(k) ? 'play' : k === 're' || k === 'sgn' ? 'cmt' : k === 'clk' ? 'like' : (k === 'trade' || k === 'want' || (k === 'xans' && kk === 'trade')) ? 'trd' : (k === 'friend' || k === 'freq' || k === 'gjoin' || k === 'ginv' || k === 'game' || X_KINDS.includes(k) || k === 'xans') ? 'new' : k] === false);
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 const sha = async (s)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))).map(b=>b.toString(16).padStart(2, '0')).join('');
 export const pidOf = async (key)=>(await sha('prof|' + key)).slice(0, 16);
@@ -164,6 +165,8 @@ export async function wipeSocial(db, pid){
 /* 4.79: when these players were last here */
 const ACTS = ['home', 'decks', 'deck', 'read', 'col', 'search', 'insp', 'spoil', 'life', 'trade', 'judge', 'friends', 'scan'];   // 4.80: roughly what someone is busy with
 const looks = (p)=>({ av: CARD_ID.test(p.av || '') ? p.av : '', ban: CARD_ID.test(p.ban || '') ? p.ban : '' });
+// 4.141: a few words about yourself and the formats you play -- only for friends and playgroup mates, not with a request
+const about = (p)=>({ ...(p.bio ? { bio: str(p.bio, 160) } : {}), ...(Array.isArray(p.pf) && p.pf.length ? { pf: p.pf.slice(0, 12) } : {}) });
 async function joinedOf(db, pids){
   const m = {};
   for(let i = 0; i < pids.length; i += 90){ const p = pids.slice(i, i + 90); for(const x of (await db.prepare(`SELECT pid, t FROM acct WHERE pid IN (${p.map(()=>'?').join(',')})`).bind(...p).all()).results || []) m[x.pid] = x.t; }
@@ -288,6 +291,8 @@ export async function onProfileApi(req, env, json, underLimit){
     // 4.19: a picture of your own for your tile at your friends' (a small JPEG, or '' to remove it)
     if(typeof body.cpic === 'string') me.cpic = body.cpic.length <= 60000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(body.cpic) ? body.cpic : '';
     for(const k of ['av', 'ban']) if(typeof body[k] === 'string') me[k] = CARD_ID.test(body[k]) ? body[k] : '';   // 4.80: the cards on your profile
+    if(typeof body.bio === 'string') me.bio = str(body.bio.replace(/\s+/g, ' ').trim(), 160);   // 4.141
+    if(Array.isArray(body.pf)) me.pf = [...new Set(body.pf.map(String).filter(x=>/^[a-z0-9]{1,20}$/.test(x)))].slice(0, 12);
     const list = Array.isArray(body.decks) ? body.decks.slice(0, MAX_DECKS) : null;
     if(list){
       const keep = new Set();
@@ -397,7 +402,7 @@ export async function onProfileApi(req, env, json, underLimit){
     for(const f of me.friends || []){
       const p = await getP(f);
       if(!p || !(p.friends || []).includes(pid)) continue;      // only both ways
-      out.push({ pid: f, name: p.name || '', t: p.t || 0, decks: p.decks || [], folders: p.folders || [], fmts: p.fmts || {}, binders: p.binders || [], cpic: p.cpic || '', ...looks(p), n: (p.friends || []).length, ...extra(f, p) });
+      out.push({ pid: f, name: p.name || '', t: p.t || 0, decks: p.decks || [], folders: p.folders || [], fmts: p.fmts || {}, binders: p.binders || [], cpic: p.cpic || '', ...looks(p), ...about(p), n: (p.friends || []).length, ...extra(f, p) });
     }
     // 3.40: the members of my groups get a folder of their own as well
     const have = new Set(out.map(x=>x.pid).concat([pid]));
@@ -406,7 +411,7 @@ export async function onProfileApi(req, env, json, underLimit){
       for(const m of g.members || []){
         if(have.has(m)){ const o = out.find(x=>x.pid === m); if(o){ o.groups = (o.groups || []).concat([gid]); } continue; }
         const p = await getP(m); if(!p || !(p.groups || []).includes(gid)) continue;
-        have.add(m); out.push({ pid: m, name: p.name || '', t: p.t || 0, decks: p.decks || [], folders: p.folders || [], fmts: p.fmts || {}, binders: p.binders || [], cpic: p.cpic || '', ...looks(p), via: 'g', groups: [gid] });
+        have.add(m); out.push({ pid: m, name: p.name || '', t: p.t || 0, decks: p.decks || [], folders: p.folders || [], fmts: p.fmts || {}, binders: p.binders || [], cpic: p.cpic || '', ...looks(p), ...about(p), via: 'g', groups: [gid] });
       }
     }
     const inc = [], sent = [];
@@ -414,7 +419,7 @@ export async function onProfileApi(req, env, json, underLimit){
       const o = x.sender === pid ? x.recipient : x.sender, p = await getP(o);
       if(p) (x.sender === pid ? sent : inc).push({ pid: o, name: p.name || '', handle: o + '@deckhand', cpic: p.cpic || '', ...looks(p), t: x.t });
     }
-    return json({ ok: true, pid, now: Date.now(), friends: out, inc, out: sent, fed: who.acct ? await fedList(env, pid) : undefined, me: { name: me.name || '', handle: me.handle || '', address: who.acct ? pid + '@deckhand' : '', ...looks(me), joined: (await joinedOf(db, [pid]))[pid] || 0 } });
+    return json({ ok: true, pid, now: Date.now(), friends: out, inc, out: sent, fed: who.acct ? await fedList(env, pid) : undefined, me: { name: me.name || '', handle: me.handle || '', address: who.acct ? pid + '@deckhand' : '', ...looks(me), ...about(me), joined: (await joinedOf(db, [pid]))[pid] || 0 } });
   }
   if(a === 'deck'){
     const fp = String(body.pid || ''), id = String(body.id || '');
@@ -713,7 +718,8 @@ export async function onProfileApi(req, env, json, underLimit){
       const m = await seenOf(db, (me && me.friends) || [], act); on = {}; for(const f of (me && me.friends) || []) on[f] = m[f] || 0;
     }
     const box = (await st.get('pn:' + pid, { type: 'json' })) || { seq: 0, ev: [] };
-    return json({ ok: true, pid, now: Date.now(), ...('fg' in body ? {} : { rv: await liveVersion(req, env) }), on, act, last: box.seq || 0, events: (box.ev || []).filter(e=>e.n > since && e.k !== 'msg' && (e.k !== 'bnew' || body.bn || !('fg' in body)) && (e.k !== 'ginv' || body.gv || !('fg' in body))).map(e=>'fg' in body || e.x || !farHandle(e.owner) ? e : { ...e, x: '\u2026' }), prefs: Object.assign({ new: true, upd: true, like: true, cmt: true, trd: true, seen: true }, (me && me.prefs) || {}) });
+    return json({ ok: true, pid, now: Date.now(), ...('fg' in body ? {} : { rv: await liveVersion(req, env) }), on, act, last: box.seq || 0, events: (box.ev || []).filter(e=>e.n > since && e.k !== 'msg' && (e.k !== 'bnew' || body.bn || !('fg' in body)) && (e.k !== 'ginv' || body.gv || !('fg' in body)) && (!/^play/.test(e.k) || body.pl || !('fg' in body)))   /* 4.141: an older app has no words for a play invitation */
+      .map(e=>'fg' in body || e.x || !farHandle(e.owner) ? e : { ...e, x: '\u2026' }), prefs: Object.assign({ new: true, upd: true, like: true, cmt: true, trd: true, seen: true, play: true }, (me && me.prefs) || {}) });
   }
   if(a === 'prefs'){
     me = me || fresh();
@@ -1061,6 +1067,7 @@ export async function onProfileApi(req, env, json, underLimit){
       }
     }catch(e){}
   };
+  if(a === 'cal') return json(await agendaOp(db, body, { pid, me }, { getP, getG, isFriend, push: pushEvent, limit: (k, n)=>underLimit(db, k, n) }));   // 4.141: the play calendar
   if(a === 'draft') return json(await draftOp(db, body, { pid, name: (me && me.name) || '' }, { getP, canSee, push: pushEvent, clock: wakeClock, wclock: (...a)=>webClock(db, ...a).catch(()=>{}), far: (other, inviteId, code)=>fedInvite(env, pid, other, inviteId, new URL(req.url).origin + '/g/draft-' + code) }, underLimit));   // 4.127
   if(a === 'gpost'){
     if(/_[0-9a-f]{6}$/.test(String((body.game && body.game.id) || ''))) return json({ ok: true });   // 4.127: a game that came from a friend is already here

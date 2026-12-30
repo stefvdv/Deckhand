@@ -53,6 +53,7 @@ import { idOf } from '../netlify/functions/sync.mjs';
 import { pidOf, wipeSocial } from './profiles.js';
 import { fedForget } from './fedfriends.js';   // 4.80
 import { farDropAll } from './fedgroups.js';   // 4.139
+import { agendaForget, agendaMove } from './agenda.js';   // 4.141
 import { sendMail } from './mail.js';
 import { oldAppsOut } from './release.js';
 
@@ -241,11 +242,13 @@ async function mergeProfile(db, from, to){
   await st.setJSON('p:' + to, me);
   const ms = kvStore(db, 'maker'), mk = await ms.get('p:' + from);
   if(mk) await ms.set('p:' + to, mk);
+  await agendaMove(db, from, to).catch(()=>{});   // 4.141
   await wipeProfile(db, from);
 }
 async function wipeProfile(db, pid){
   await fedForget(db, pid);   // 4.80: friends on the other server hear it too
   await wipeSocial(db, pid);   // 4.78: handle, requests, public decks
+  await agendaForget(db, pid).catch(()=>{});   // 4.141: the play calendar
   const st = kvStore(db, 'prof'), p = (await st.get('p:' + pid, { type: 'json' })) || {};
   for(const f of p.friends || []){
     const o = await st.get('p:' + f, { type: 'json' });
