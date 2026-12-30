@@ -19,7 +19,8 @@ import { onDraftApi, draftPage } from './draft.js';   // 4.127: a draft, live fo
 import { onGameApi, onGamePage, onDeckImport } from './games.js';   // 2.89: shared games, deck import
 import { onFormat } from './format.js';
 import { onBrackets } from './brackets.js';
-import { onProfileApi, agendaDaily } from './profiles.js';
+import { onProfileApi, agendaDaily, onPlayApi } from './profiles.js';
+import { playPage } from './playweb.js';   // 4.147: the play calendar for who has no Deckhand
 import { agendaFeed } from './agenda.js';
 import { onBackupApi } from './backup.js';   // 4.67: only wipes what 4.66 sent (backups stay on the phone now)
 import { onAccountApi } from './accounts.js';   // 4.75: sign in with Google
@@ -207,6 +208,8 @@ export default {
       if(path === '/api/draft') return onDraftApi(req, env, json, underLimit, await sha(req.headers.get('cf-connecting-ip') || ''));
       if(path === '/api/group') return onGroupApi(req, env, json, underLimit, await sha(req.headers.get('cf-connecting-ip') || ''));   // 4.139
       if(path.startsWith('/g/group-') && (req.method === 'GET' || req.method === 'HEAD')) return groupPage(req, path.slice(9));
+      if(path === '/api/play'){ const r = await onPlayApi(req, env, json, underLimit, await sha(req.headers.get('cf-connecting-ip') || '')); pushAfter(env, ctx); return r; }   // 4.147
+      if(path.startsWith('/g/play-') && (req.method === 'GET' || req.method === 'HEAD')) return playPage(req, path.slice(8));
       if(path.startsWith('/g/draft-') && (req.method === 'GET' || req.method === 'HEAD')) return draftPage(req, path.slice(9));
       if(path === '/api/game') return onGameApi(req, env, json, underLimit);
       if(path.startsWith('/g/') && (req.method === 'GET' || req.method === 'HEAD')) return onGamePage(req, env, path, site(env, req));

@@ -22,10 +22,24 @@
    is long, random, and gone the moment the player switches it off.
      ag_feed (tok)      the secret of a link -> whose game nights, and in which language
 
+   4.147, step 4: a page for who has no Deckhand (/g/play-<key>, playweb.js).
+   A player switches a link on and passes it on. Whoever opens it gives a name
+   and is then a guest of that player: they see the days the player can play
+   (those meant for all friends), say when they can themselves, answer the
+   game nights the player opened to the link or asked them to, and read the
+   results of the nights they joined.
+     ag_web   (k)       the key of a player's link -> that player
+     ag_guest (tok)     a guest: the secret their browser keeps, their id
+                        (w + 15 hex, never a player's id), whose guest, a name
+   A guest's days are lines in ag_slot (vis 'w') that only their host reads; in
+   a game night a guest stands in inv with g: 1. Guests are in no chat.
+
    Days are the player's own calendar days (YYYY-MM-DD) and times their own
    clock (HH:MM): players who meet at a table share a clock.
    Read through /api/profile { action: 'cal', op }. */
 const DAY = /^\d{4}-\d\d-\d\d$/, TIME = /^([01]\d|2[0-3]):[0-5]\d$/, FMT = /^[a-z0-9]{1,20}$/, GID = /^[A-Z0-9]{10}$/, PID = /^[0-9a-f]{16}$/, SID = /^[0-9a-f]{20}$/;
+const WID = /^w[0-9a-f]{15}$/, WKEY = /^[A-Za-z0-9]{22}$/, WTOK = /^[0-9a-f]{32}$/, MAX_GUESTS = 60, GUEST_DAYS = 62, GUEST_KEEP = 120;   // 4.147: guests of a link; days a guest is kept after their last visit
+export const PLAY_KEY = WKEY;
 const MAX_SLOTS = 200, MAX_TO = 24, OPEN = 7, KEEP = 11, MAX_MSG = 2000;   // days the chat is open after the play date; days until all of it is erased
 const dayAt = (n)=>new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
 const real = (d)=>typeof d === 'string' && DAY.test(d) && !isNaN(Date.parse(d + 'T00:00:00Z')) && new Date(d + 'T00:00:00Z').toISOString().slice(0, 10) === d;
@@ -46,17 +60,23 @@ export function agendaTables(db){
     db.prepare('CREATE TABLE IF NOT EXISTS ag_in (pid TEXT NOT NULL, id TEXT NOT NULL, d TEXT NOT NULL, PRIMARY KEY (pid, id))'),
     db.prepare("CREATE TABLE IF NOT EXISTS ag_msg (id TEXT NOT NULL, n INTEGER NOT NULL, pid TEXT NOT NULL, t INTEGER NOT NULL, k TEXT NOT NULL DEFAULT 'm', x TEXT NOT NULL, PRIMARY KEY (id, n))"),
     db.prepare('CREATE TABLE IF NOT EXISTS ag_feed (tok TEXT PRIMARY KEY, pid TEXT NOT NULL, nl INTEGER NOT NULL DEFAULT 0, t INTEGER NOT NULL DEFAULT 0)'),
-    db.prepare('CREATE INDEX IF NOT EXISTS ag_feed_pid ON ag_feed (pid)')
+    db.prepare('CREATE INDEX IF NOT EXISTS ag_feed_pid ON ag_feed (pid)'),
+    db.prepare('CREATE TABLE IF NOT EXISTS ag_web (k TEXT PRIMARY KEY, pid TEXT NOT NULL, t INTEGER NOT NULL DEFAULT 0)'),
+    db.prepare('CREATE INDEX IF NOT EXISTS ag_web_pid ON ag_web (pid)'),
+    db.prepare('CREATE TABLE IF NOT EXISTS ag_guest (tok TEXT PRIMARY KEY, gk TEXT NOT NULL, own TEXT NOT NULL, n TEXT NOT NULL, t INTEGER NOT NULL DEFAULT 0, u INTEGER NOT NULL DEFAULT 0)'),
+    db.prepare('CREATE INDEX IF NOT EXISTS ag_guest_own ON ag_guest (own)'),
+    db.prepare('CREATE INDEX IF NOT EXISTS ag_guest_gk ON ag_guest (gk)')
   ]).catch(e=>{ made = null; throw e; }));
 }
 const slotOut = (r)=>({ d: r.d, f: r.f, t: r.t, fmt: r.fmt ? r.fmt.split(',') : [], vis: r.vis === 'f' ? 'f' : r.vis.split(',') });
-/* who is in the chat: the one who asked and everyone who accepted */
-const members = (s)=>[s.by].concat(Object.keys(s.inv || {}).filter(p=>s.inv[p].st === 'ok'));
+/* who is in the chat: the one who asked and everyone who accepted (4.147: with an account; a guest of the link is not) */
+const members = (s)=>[s.by].concat(Object.keys(s.inv || {}).filter(p=>s.inv[p].st === 'ok' && !s.inv[p].g));
+const guestIn = (s)=>Object.values(s.inv || {}).some(e=>e.g && e.st === 'ok');   // a guest joins: the night is on, and its results have a place to go
 const closed = (s)=>!!s.off || s.d < dayAt(-OPEN);
 const nameIn = (s, p)=>p === s.by ? s.bn || '' : ((s.inv || {})[p] || {}).n || '';
-const sesOut = (s, pid)=>{ const m = members(s), inC = m.length > 1 && m.includes(pid);
-  return { id: s.id, by: s.by, bn: s.bn || '', d: s.d, f: s.f, t: s.t, fmt: s.fmt || [], host: s.host || '', hn: !s.host ? '' : s.host === s.by ? s.bn || '' : (s.inv[s.host] || {}).n || '', note: s.note || '', off: s.off ? 1 : 0, mine: s.by === pid,
-    inv: Object.entries(s.inv || {}).map(([p, e])=>({ pid: p, n: e.n || '', st: e.st || '', msg: e.msg || '' })),
+const sesOut = (s, pid)=>{ const m = members(s), inC = (m.length > 1 || guestIn(s)) && m.includes(pid);
+  return { id: s.id, by: s.by, bn: s.bn || '', d: s.d, f: s.f, t: s.t, fmt: s.fmt || [], host: s.host || '', hn: !s.host ? '' : s.host === s.by ? s.bn || '' : (s.inv[s.host] || {}).n || '', note: s.note || '', off: s.off ? 1 : 0, mine: s.by === pid, ...(s.web && s.by === pid ? { web: 1 } : {}),
+    inv: Object.entries(s.inv || {}).map(([p, e])=>({ pid: p, n: e.n || '', st: e.st || '', msg: e.msg || '', ...(e.g ? { g: 1 } : {}) })),
     ...(inC ? { chat: 1, cn: s.cn || '', mn: s.mn || 0, un: Math.max(0, (s.mn || 0) - ((s.seen || {})[pid] || 0)), shut: closed(s) ? 1 : 0, ...(s.end ? { end: s.end, gone: Date.parse(s.d + 'T12:00:00Z') + (KEEP + 1) * 864e5 } : {}), ...(s.gid ? { gid: s.gid } : {}) } : {}) }; };
 /* the result of a game, as its player's device sends it: names and numbers only */
 function gameOf(g){
@@ -96,7 +116,14 @@ export async function agendaOp(db, b, who, api){
       if(g ? !g.length : !(c.friends.has(r.pid) && api.isFriend(r.pid, p))) continue;   // not meant for me
       slots.push({ pid: r.pid, name: p.name || '', d: r.d, f: r.f, t: r.t, fmt: r.fmt ? r.fmt.split(',') : [], ...(g ? { g } : {}) });
     }
-    return { ok: true, now: Date.now(), from, to, slots, mine: await mineOf(db, pid), ses: await sesOf(db, pid) };
+    // 4.147: who came in through my link, and the days they can
+    const wl = await db.prepare('SELECT k FROM ag_web WHERE pid = ?').bind(pid).first(), gs = wl ? (await db.prepare('SELECT gk, n FROM ag_guest WHERE own = ? ORDER BY t').bind(pid).all()).results || [] : [];
+    if(gs.length){
+      const gn = new Map(gs.map(g=>[g.gk, g.n]));
+      for(const r of (await db.prepare('SELECT * FROM ag_slot WHERE d >= ? AND d <= ? AND pid IN (SELECT value FROM json_each(?)) ORDER BY d, f').bind(from, to, JSON.stringify([...gn.keys()])).all()).results || [])
+        slots.push({ pid: r.pid, name: gn.get(r.pid) || '', d: r.d, f: r.f, t: r.t, fmt: r.fmt ? r.fmt.split(',') : [], w: 1 });
+    }
+    return { ok: true, now: Date.now(), from, to, slots, mine: await mineOf(db, pid), ses: await sesOf(db, pid), web: wl ? { on: 1, k: wl.k, guests: gs.map(g=>({ pid: g.gk, name: g.n })) } : { on: 0 } };
   }
   if(op === 'set'){
     const days = [...new Set((Array.isArray(b.days) ? b.days : [b.d]).filter(okDay))].slice(0, 62);
@@ -117,17 +144,21 @@ export async function agendaOp(db, b, who, api){
   }
   if(op === 'inv'){
     if(!okDay(b.d) || !TIME.test(b.f) || !TIME.test(b.t) || b.f === b.t) return no('time');
-    const to = [...new Set((Array.isArray(b.to) ? b.to : []).map(String).filter(x=>PID.test(x) && x !== pid))].slice(0, MAX_TO);
-    if(!to.length) return no('to');
+    const to = [...new Set((Array.isArray(b.to) ? b.to : []).map(String).filter(x=>(PID.test(x) || WID.test(x)) && x !== pid))].slice(0, MAX_TO);
+    const web = b.web ? !!(await db.prepare('SELECT k FROM ag_web WHERE pid = ?').bind(pid).first()) : false;   // 4.147: also for who opens my link
+    if(!to.length && !web) return no('to');
     if(!(await api.limit('aginv|' + pid, 40))) return no('limit');
     const c = await circle(), inv = {}, ps = {};
-    for(const x of to){ const p = await api.getP(x); if(p && ((c.friends.has(x) && api.isFriend(x, p)) || c.mates.has(x))){ inv[x] = { n: p.name || '', st: '', msg: '', t: 0 }; ps[x] = p; } }
-    if(!Object.keys(inv).length) return no('to');
-    const now = Date.now(), s = { id: hex(10), by: pid, bn: me.name || '', d: b.d, f: b.f, t: b.t, fmt: fmts(b.fmt), host: b.host ? pid : '', note: str(b.note, 300), inv, c: now, nl: b.nl ? 1 : 0 }, old = dayAt(-KEEP - 1);
+    for(const x of to){
+      if(WID.test(x)){ const g = await db.prepare('SELECT n FROM ag_guest WHERE gk = ? AND own = ?').bind(x, pid).first(); if(g) inv[x] = { n: g.n || '', st: '', msg: '', t: 0, g: 1 }; continue; }   // a guest of my own link
+      const p = await api.getP(x); if(p && ((c.friends.has(x) && api.isFriend(x, p)) || c.mates.has(x))){ inv[x] = { n: p.name || '', st: '', msg: '', t: 0 }; ps[x] = p; }
+    }
+    if(!Object.keys(inv).length && !web) return no('to');
+    const now = Date.now(), s = { id: hex(10), by: pid, bn: me.name || '', d: b.d, f: b.f, t: b.t, fmt: fmts(b.fmt), host: b.host ? pid : '', note: str(b.note, 300), inv, c: now, nl: b.nl ? 1 : 0, ...(web ? { web: 1 } : {}) }, old = dayAt(-KEEP - 1);
     await db.batch([db.prepare('DELETE FROM ag_msg WHERE id IN (SELECT id FROM ag_ses WHERE d < ?)').bind(old), db.prepare('DELETE FROM ag_ses WHERE d < ?').bind(old), db.prepare('DELETE FROM ag_in WHERE d < ?').bind(old),
       db.prepare('INSERT INTO ag_ses (id, own, d, doc, u) VALUES (?, ?, ?, ?, ?)').bind(s.id, pid, s.d, JSON.stringify(s), now)]
       .concat([pid].concat(Object.keys(inv)).map(x=>db.prepare('INSERT OR IGNORE INTO ag_in (pid, id, d) VALUES (?, ?, ?)').bind(x, s.id, s.d))));
-    for(const x of Object.keys(inv)) await api.push(x, ps[x], { k: 'play', xid: s.id, d: s.d, f: s.f, host: s.host ? 1 : 0, x: (b.nl ? 'nodigt je uit om te spelen op ' : 'invites you to play on ') + playDay(s.d, b.nl) + ', ' + s.f });
+    for(const x of Object.keys(ps)) await api.push(x, ps[x], { k: 'play', xid: s.id, d: s.d, f: s.f, host: s.host ? 1 : 0, x: (b.nl ? 'nodigt je uit om te spelen op ' : 'invites you to play on ') + playDay(s.d, b.nl) + ', ' + s.f });
     return { ok: true, ses: sesOut(s, pid) };
   }
   if(op === 'feed'){   // 4.145: my calendar link; peek only tells whether there is one
@@ -140,6 +171,22 @@ export async function agendaOp(db, b, who, api){
     return { ok: true, on: 1, tok, fresh: 1 };
   }
   if(op === 'feedoff'){ await db.prepare('DELETE FROM ag_feed WHERE pid = ?').bind(pid).run(); return { ok: true, on: 0 }; }
+  if(op === 'web'){   // 4.147: my link for who has no Deckhand; peek only tells whether there is one
+    const r = await db.prepare('SELECT k FROM ag_web WHERE pid = ?').bind(pid).first();
+    if(r) return { ok: true, on: 1, k: r.k };
+    if(b.peek) return { ok: true, on: 0 };
+    if(!(await api.limit('agweb|' + pid, 12))) return no('limit');
+    const A = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789', k = Array.from(crypto.getRandomValues(new Uint8Array(22)), x=>A[x % A.length]).join('');
+    await db.prepare('INSERT INTO ag_web (k, pid, t) VALUES (?, ?, ?)').bind(k, pid, Date.now()).run();
+    return { ok: true, on: 1, k, fresh: 1 };
+  }
+  if(op === 'weboff'){ await webGone(db, pid); return { ok: true, on: 0 }; }   // the link stops, and its guests go with it
+  if(op === 'gdel'){   // one guest goes
+    if(!WID.test(String(b.gk || ''))) return no('gone');
+    const g = await db.prepare('SELECT gk FROM ag_guest WHERE gk = ? AND own = ?').bind(b.gk, pid).first();
+    if(g) await guestGone(db, [g.gk]);
+    return { ok: true };
+  }
   const s = await sesGet(db, b.id);
   if(!s || (s.by !== pid && !(s.inv || {})[pid])) return no('gone');
   if(op === 'ses') return { ok: true, ses: sesOut(s, pid) };
@@ -157,16 +204,23 @@ export async function agendaOp(db, b, who, api){
     }
     return { ok: true, ses: sesOut(s, pid) };
   }
+  if(op === 'sweb'){   // 4.147: my own game night, open to who has my link or not
+    if(s.by !== pid) return no('own');
+    const on = b.on ? !!(await db.prepare('SELECT k FROM ag_web WHERE pid = ?').bind(pid).first()) : false;
+    if(b.on && !on) return no('web');
+    if(!!s.web !== on){ if(on) s.web = 1; else delete s.web; await sesPut(db, s).run(); }
+    return { ok: true, ses: sesOut(s, pid) };
+  }
   if(op === 'off'){   // the one who asked calls it off
     if(s.by !== pid) return no('own');
     if(!s.off){
       s.off = Date.now(); await sesPut(db, s).run();
-      for(const [x, e] of Object.entries(s.inv)){ if(e.st === 'no') continue; const p = await api.getP(x); if(p) await api.push(x, p, { k: 'playoff', xid: s.id, d: s.d, x: (b.nl ? 'zegt de afspraak af van ' : 'calls off the game of ') + playDay(s.d, b.nl) }); }
+      for(const [x, e] of Object.entries(s.inv)){ if(e.st === 'no' || e.g) continue; const p = await api.getP(x); if(p) await api.push(x, p, { k: 'playoff', xid: s.id, d: s.d, x: (b.nl ? 'zegt de afspraak af van ' : 'calls off the game of ') + playDay(s.d, b.nl) }); }
     }
     return { ok: true, ses: sesOut(s, pid) };
   }
   /* ---- 4.143: the chat of a game night ---- */
-  const mem = members(s), inChat = mem.length > 1 && mem.includes(pid);
+  const mem = members(s), inChat = (mem.length > 1 || guestIn(s)) && mem.includes(pid);
   if(op === 'chat' || op === 'say' || op === 'cname' || op === 'togroup'){ if(!inChat) return no('chat'); }
   if(op === 'chat'){   // the messages after `since`; what I have now read
     const since = Math.max(0, Math.floor(+b.since || 0));
@@ -227,6 +281,95 @@ export async function agendaSweep(db, tell){
     for(const p of m){ const from = s.by === p ? m.find(x=>x !== p) : s.by; await tell(p, { from, name: nameIn(s, from), k: 'playend', xid: s.id, d: s.d, cn: s.cn || '', x: (s.nl ? 'De chat van ' : 'The chat of ') + (s.cn || playDay(s.d, s.nl)) + (s.nl ? ' sluit. Wil je hem bewaren?' : ' is closing. Keep a copy?') }).catch(()=>{}); }
   }
   await db.batch([db.prepare('DELETE FROM ag_slot WHERE d < ?').bind(dayAt(-2)), db.prepare('DELETE FROM ag_msg WHERE id IN (SELECT id FROM ag_ses WHERE d < ?)').bind(old), db.prepare('DELETE FROM ag_ses WHERE d < ?').bind(old), db.prepare('DELETE FROM ag_in WHERE d < ?').bind(old)]);
+  const stale = ((await db.prepare('SELECT gk FROM ag_guest WHERE u < ? LIMIT 200').bind(Date.now() - GUEST_KEEP * 864e5).all()).results || []).map(x=>x.gk);   // 4.147: a guest who has not come back for months
+  if(stale.length) await guestGone(db, stale);
+}
+/* ---------- 4.147: the link for who has no Deckhand ---------- */
+/* guests go: their days, their place in game nights that are still to come, their record */
+async function guestGone(db, gks){
+  const l = [], today = dayAt(-1);
+  for(const gk of gks.slice(0, 200)){
+    for(const x of (await db.prepare('SELECT id FROM ag_in WHERE pid = ?').bind(gk).all()).results || []){
+      const s = await sesGet(db, x.id); if(!s || !s.inv || !s.inv[gk] || s.d < today) continue;   // what was played stays as it was
+      delete s.inv[gk]; l.push(sesPut(db, s));
+    }
+    l.push(db.prepare('DELETE FROM ag_slot WHERE pid = ?').bind(gk), db.prepare('DELETE FROM ag_in WHERE pid = ?').bind(gk), db.prepare('DELETE FROM ag_guest WHERE gk = ?').bind(gk));
+  }
+  for(let i = 0; i < l.length; i += 40) await db.batch(l.slice(i, i + 40));
+}
+/* a player's link stops: the key, the guests, and no game night is open to it any more */
+async function webGone(db, pid){
+  const gs = ((await db.prepare('SELECT gk FROM ag_guest WHERE own = ?').bind(pid).all()).results || []).map(x=>x.gk);
+  if(gs.length) await guestGone(db, gs);
+  const l = [db.prepare('DELETE FROM ag_web WHERE pid = ?').bind(pid), db.prepare('DELETE FROM ag_guest WHERE own = ?').bind(pid)];
+  for(const x of (await db.prepare('SELECT doc FROM ag_ses WHERE own = ? AND d >= ?').bind(pid, dayAt(-KEEP)).all()).results || []){ let s; try{ s = JSON.parse(x.doc); }catch(e){ continue; } if(s.web){ delete s.web; l.push(sesPut(db, s)); } }
+  await db.batch(l);
+}
+/* what the page asks: { key, tok?, op }. api: getP(pid), limit(key, n), tell(to, profile, event).
+   Without a name there is only reading; a name makes a guest, whose browser keeps the secret. */
+export async function agendaWeb(db, b, api){
+  const no = (error)=>({ ok: false, error });
+  if(!b || !WKEY.test(String(b.key || ''))) return no('gone');
+  await agendaTables(db);
+  const w = await db.prepare('SELECT pid FROM ag_web WHERE k = ?').bind(b.key).first(); if(!w) return no('gone');
+  const own = w.pid, o = await api.getP(own), op = b.op; if(!o) return no('gone');
+  let g = WTOK.test(String(b.tok || '')) ? await db.prepare('SELECT tok, gk, n, u FROM ag_guest WHERE tok = ? AND own = ?').bind(b.tok, own).first() : null;
+  const view = async (extra)=>{
+    const from = dayAt(-1), days = ((await db.prepare("SELECT d, f, t, fmt FROM ag_slot WHERE pid = ? AND vis = 'f' AND d >= ? AND d <= ? ORDER BY d").bind(own, from, dayAt(GUEST_DAYS)).all()).results || []).map(r=>({ d: r.d, f: r.f, t: r.t, fmt: r.fmt ? r.fmt.split(',') : [] }));
+    const mine = g ? ((await db.prepare('SELECT d, f, t FROM ag_slot WHERE pid = ? AND d >= ? ORDER BY d').bind(g.gk, from).all()).results || []).map(r=>({ d: r.d, f: r.f, t: r.t })) : [], ses = [];
+    for(const x of (await db.prepare('SELECT doc FROM ag_ses WHERE own = ? AND d >= ? ORDER BY d LIMIT 80').bind(own, dayAt(-KEEP)).all()).results || []){
+      let s; try{ s = JSON.parse(x.doc); }catch(e){ continue; }
+      const e = g ? (s.inv || {})[g.gk] : null; if(!(e || (s.web && !s.off && s.d >= from))) continue;   // not meant for this guest, or over before they answered
+      const yes = Object.keys(s.inv || {}).filter(p=>s.inv[p].st === 'ok' && !(g && p === g.gk)), res = [];
+      if(e && e.st === 'ok' && s.mn) for(const m of (await db.prepare("SELECT x FROM ag_msg WHERE id = ? AND k = 'g' ORDER BY n LIMIT 40").bind(s.id).all()).results || []){ try{ const r = JSON.parse(m.x); res.push({ pl: (r.pl || []).map(p=>({ n: p.n, ...(p.d ? { d: p.d } : {}), ...(p.w ? { w: 1 } : {}), ...(p.l != null ? { l: p.l } : {}) })), f: r.f || '', min: r.min || 0 }); }catch(er){} }
+      ses.push({ id: s.id, d: s.d, f: s.f, t: s.t, fmt: s.fmt || [], host: s.host ? (s.host === own ? o.name || s.bn || '' : nameIn(s, s.host)) : '', note: s.note || '', cn: s.cn || '', off: s.off ? 1 : 0, st: e ? e.st || '' : '', msg: e ? e.msg || '' : '', yes: [s.bn || o.name || ''].concat(yes.map(p=>s.inv[p].n)).filter(Boolean), ...(res.length ? { res } : {}) });
+    }
+    return { ok: true, by: o.name || '', pid: own, me: g ? { n: g.n } : null, days, mine, ses, ...(extra || {}) };
+  };
+  if(op === 'get'){ if(g && Date.now() - (g.u || 0) > 864e5) await db.prepare('UPDATE ag_guest SET u = ? WHERE tok = ?').bind(Date.now(), g.tok).run(); return view(); }
+  if(op === 'hello'){   // a name: a new guest, or the same one under another name
+    const n = str(b.n, 30).replace(/[<>]/g, ''); if(!n) return no('name');
+    if(g){ if(g.n !== n){ await db.prepare('UPDATE ag_guest SET n = ?, u = ? WHERE tok = ?').bind(n, Date.now(), g.tok).run(); g.n = n; } return view(); }
+    if(!(await api.limit('agwh|' + own, 60))) return no('limit');
+    const c = await db.prepare('SELECT COUNT(*) AS c FROM ag_guest WHERE own = ?').bind(own).first(); if(c && c.c >= MAX_GUESTS) return no('full');
+    const tok = hex(16), gk = 'w' + hex(8).slice(1), now = Date.now();
+    await db.prepare('INSERT INTO ag_guest (tok, gk, own, n, t, u) VALUES (?, ?, ?, ?, ?, ?)').bind(tok, gk, own, n, now, now).run();
+    g = { tok, gk, n, u: now };
+    return view({ tok });
+  }
+  if(!g) return no('who');
+  if(op === 'set'){   // the days I can, with one pair of hours
+    const days = [...new Set((Array.isArray(b.days) ? b.days : [b.d]).filter(d=>okDay(d) && d <= dayAt(GUEST_DAYS + 30)))].slice(0, 31);
+    if(!days.length || !TIME.test(b.f) || !TIME.test(b.t) || b.f === b.t) return no('time');
+    if(!(await api.limit('agws|' + g.gk, 300))) return no('limit');
+    const have = new Set(((await db.prepare('SELECT d FROM ag_slot WHERE pid = ? AND d >= ?').bind(g.gk, dayAt(-2)).all()).results || []).map(x=>x.d));
+    if(have.size + days.filter(d=>!have.has(d)).length > GUEST_DAYS) return no('full');
+    const now = Date.now();
+    await db.batch(days.map(d=>db.prepare("INSERT OR REPLACE INTO ag_slot (pid, d, f, t, fmt, vis, u) VALUES (?, ?, ?, ?, '', 'w', ?)").bind(g.gk, d, b.f, b.t, now)));
+    return view();
+  }
+  if(op === 'del'){
+    const days = [...new Set((Array.isArray(b.days) ? b.days : [b.d]).filter(real))].slice(0, 62);
+    if(days.length) await db.prepare('DELETE FROM ag_slot WHERE pid = ? AND d IN (SELECT value FROM json_each(?))').bind(g.gk, JSON.stringify(days)).run();
+    return view();
+  }
+  if(op === 'ans'){   // I join, or I cannot: the one who asked hears it
+    const s = await sesGet(db, b.id);
+    if(!s || s.by !== own || !((s.inv || {})[g.gk] || s.web)) return no('gone');
+    if(s.off) return no('off');
+    if(s.d < dayAt(-1)) return no('past');
+    if(!(await api.limit('agwa|' + g.gk, 120))) return no('limit');
+    s.inv = s.inv || {};
+    if(!s.inv[g.gk]){ if(Object.keys(s.inv).length >= MAX_TO + 16) return no('full'); s.inv[g.gk] = { n: g.n, st: '', msg: '', t: 0, g: 1 }; }
+    const e = s.inv[g.gk], st = b.ok ? 'ok' : 'no', msg = str(b.msg, 300), was = e.st + '|' + e.msg;
+    e.st = st; e.msg = msg; e.t = Date.now(); e.n = g.n;
+    await db.batch([sesPut(db, s), db.prepare('INSERT OR IGNORE INTO ag_in (pid, id, d) VALUES (?, ?, ?)').bind(g.gk, s.id, s.d)]);
+    if(was !== e.st + '|' + e.msg && api.tell){ const nl = !!s.nl, day = playDay(s.d, nl);
+      await api.tell(own, o, { k: 'playans', from: g.gk, name: g.n, w: 1, xid: s.id, d: s.d, st, m: msg, x: (nl ? (st === 'ok' ? 'doet mee op ' : 'kan niet op ') : (st === 'ok' ? 'joins on ' : 'cannot make it on ')) + day + (msg ? ': ' + msg : '') }).catch(()=>{}); }
+    return view();
+  }
+  if(op === 'bye'){ await guestGone(db, [g.gk]); return { ok: true, bye: 1 }; }   // everything of this guest goes
+  return no('op');
 }
 /* an account goes: its days, its own invitations, and its name in those of others */
 /* 4.145: the game nights of one player as a calendar (iCalendar), for the
@@ -275,11 +418,12 @@ export async function agendaForget(db, pid){
   l.push(db.prepare('DELETE FROM ag_in WHERE pid = ?').bind(pid), db.prepare('DELETE FROM ag_msg WHERE pid = ?').bind(pid));   // what they wrote in a chat goes too
   l.push(db.prepare('DELETE FROM ag_feed WHERE pid = ?').bind(pid));   // 4.145: and their calendar link stops
   await db.batch(l);
+  await webGone(db, pid);   // 4.147: and the link for who has no Deckhand, with its guests
 }
 /* a profile from before the account moves into it */
 export async function agendaMove(db, from, to){
   await agendaTables(db);
-  const l = [db.prepare('UPDATE OR IGNORE ag_slot SET pid = ? WHERE pid = ?').bind(to, from), db.prepare('UPDATE ag_feed SET pid = ? WHERE pid = ?').bind(to, from)];
+  const l = [db.prepare('UPDATE OR IGNORE ag_slot SET pid = ? WHERE pid = ?').bind(to, from), db.prepare('UPDATE ag_feed SET pid = ? WHERE pid = ?').bind(to, from), db.prepare('UPDATE ag_web SET pid = ? WHERE pid = ?').bind(to, from), db.prepare('UPDATE ag_guest SET own = ? WHERE own = ?').bind(to, from)];
   for(const x of (await db.prepare('SELECT id FROM ag_in WHERE pid = ?').bind(from).all()).results || []){
     const s = await sesGet(db, x.id); if(!s) continue;
     if(s.by === from) s.by = to; if(s.host === from) s.host = to;

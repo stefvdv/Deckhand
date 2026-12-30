@@ -99,7 +99,7 @@ import { onChatGone } from './chat.js';   // 4.107: the old chat is wiped
 import { farHandle, farQuery, fedFind, fedAct, fedList, fedProfile, fedSeen, fedDecks, fedDeck, fedInvite, active, CARD_ID } from './fedfriends.js';   // 4.80
 import { farSocial, farComment, fedNote, keepCm } from './fedcomments.js';   // 4.116
 import { draftOp } from './draft.js';   // 4.127
-import { agendaOp, agendaSweep } from './agenda.js';   // 4.141: the play calendar
+import { agendaOp, agendaSweep, agendaWeb } from './agenda.js';   // 4.141: the play calendar
 import { farIn, farDrop, farDropAll, newKey } from './fedgroups.js';   // 4.139
 import { wake, wakeClock, pushForget, pushFlush } from './push.js';   // 4.132: a nudge to the phone
 import { webClock } from './webpush.js';   // 4.138
@@ -142,6 +142,30 @@ export async function agendaDaily(env, force){
     await st.setJSON('pn:' + to, box); wake(to, false);
   });
   await pushFlush(env).catch(()=>{});   // the phones hear it now, not at someone's next visit
+}
+/* 4.147: what the page for who has no Deckhand asks (/g/play-<key>, playweb.js).
+   No account: the key of a player's link, and after a name the secret that the
+   guest's browser keeps. A guest's answer reaches the player as a notice. */
+export async function onPlayApi(req, env, json, underLimit, ipKey){
+  if(!env.DB) return json({ ok: false, error: 'store' }, 503);
+  if(req.method !== 'POST') return json({ ok: false }, 405);
+  const t = await req.text(); if(t.length > 3000) return json({ ok: false, error: 'size' }, 413);
+  let b; try{ b = JSON.parse(t); }catch(e){ return json({ ok: false, error: 'json' }, 400); }
+  if(!b || typeof b !== 'object') return json({ ok: false, error: 'json' }, 400);
+  if(!(await underLimit(env.DB, 'agw|' + ipKey, 900))) return json({ ok: false, error: 'limit' }, 429);
+  if(b.op === 'hello' && !(await underLimit(env.DB, 'agwn|' + ipKey, 30))) return json({ ok: false, error: 'limit' }, 429);   // new guests from one address
+  await ensureTables(env.DB);
+  const st = kvStore(env.DB, 'prof');
+  return json(await agendaWeb(env.DB, b, {
+    getP: async (id)=>{ const p = (await st.get('p:' + id, { type: 'json' })) || null; if(p && p.name) p.name = noMail(p.name); return p; },
+    limit: (k, n)=>underLimit(env.DB, k, n),
+    tell: async (to, p, ev)=>{
+      if(!wants(p, ev.k)) return;
+      const box = (await st.get('pn:' + to, { type: 'json' })) || { seq: 0, ev: [] };
+      box.seq = (box.seq || 0) + 1; box.ev = (box.ev || []).concat([Object.assign({ n: box.seq, t: Date.now() }, ev)]).slice(-MAX_EVENTS);
+      await st.setJSON('pn:' + to, box); wake(to, false);
+    }
+  }));
 }
 export function socTables(db){
   if(!socReady) socReady = ensureTables(db).then(()=>db.batch([
