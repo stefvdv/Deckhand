@@ -8,6 +8,7 @@
    The page asks /api/play (profiles.js -> agenda.js); the browser keeps the
    guest's secret, per link. Read from the foot up, like the app. */
 import { PLAY_KEY } from './agenda.js';
+import { nonce, jsOut, pageHeaders, secNote } from './secure.js';   // 4.151
 
 const FLAB = { commander: 'Commander', admiral: 'Admiral', paupercommander: 'Pauper Commander', predh: 'PreDH', duel: 'Duel Commander', standard: 'Standard', pauper: 'Pauper', modern: 'Modern', legacy: 'Legacy', vintage: 'Vintage', premodern: 'Premodern', pioneer: 'Pioneer', draft: 'Draft', sealed: 'Sealed', cube: 'Cube', brawl: 'Brawl', oathbreaker: 'Oathbreaker' };
 
@@ -20,6 +21,7 @@ export function playPage(req, key){
     app: T('Wil je de Deckhand-app?', 'Want the Deckhand app?'), appSub: T('Decks, je collectie, een life counter en deze agenda. Gratis.', 'Decks, your collection, a life counter and this calendar. Free.'), acct: T('Vraag een account aan', 'Get an account'),
     ren: T('Wijzig naam', 'Change name'), bye: T('Verwijder mijn gegevens', 'Delete my data'), sure: T('Tik nog eens om alles te wissen', 'Tap again to delete everything'), byed: T('Je gegevens zijn gewist.', 'Your data has been deleted.'), again: T('Opnieuw meedoen', 'Join again'),
     gone: T('Deze link werkt niet meer.', 'This link no longer works.'), off: T('Geen verbinding. Probeer het zo nog eens.', 'No connection. Try again in a moment.'), limit: T('Te vaak geprobeerd. Probeer het later nog eens.', 'Too many tries. Try again later.'), full: T('Dit zit vol.', 'This is full.'), past: T('Deze speelavond is al voorbij.', 'This game night is over.'), saved: T('Bewaard', 'Saved') };
+  const N = nonce();
   const html = `<!doctype html><html lang="${nl ? 'nl' : 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><title>Deckhand ${T('speelagenda', 'play calendar')}</title>
 <meta property="og:title" content="${T('Speel je mee?', 'Want to play?')}"><meta property="og:description" content="${T('Zeg wanneer je kan en doe mee met een speelavond. Zonder app.', 'Say when you can and join a game night. No app needed.')}">
 <style>*{box-sizing:border-box}body{margin:0;height:100dvh;background:#0f1b26;color:#e6edf3;font:16px/1.45 system-ui,sans-serif}main{height:100%;overflow-y:auto;display:flex;flex-direction:column-reverse;gap:12px;padding:16px 14px calc(16px + env(safe-area-inset-bottom));max-width:560px;margin:0 auto}
@@ -30,8 +32,8 @@ input{font:16px system-ui,sans-serif;color:#e6edf3;background:#0f1b26;border:1px
 .nts{flex:none;display:flex;flex-direction:column-reverse;gap:12px}.when{margin:2px 0 0;color:#d9b25f;font-weight:600}.note{margin:8px 0 0;font-style:italic;overflow-wrap:anywhere}.who{margin:8px 0 0;color:#a9bac9;overflow-wrap:anywhere}.n.off{opacity:.7}.n input{margin-top:10px}.res{margin-top:12px;padding-top:10px;border-top:1px solid #2a4054}
 .row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid #2a4054;min-height:54px}.row:first-of-type{border-top:none}.row>span{min-width:0}.row b{display:block;overflow-wrap:anywhere}.row small{display:block;color:#a9bac9;overflow-wrap:anywhere}.row small.me{color:#d9b25f}.row i{font-style:normal;color:#a9bac9;white-space:nowrap}.row button{flex:none}.row .x{width:46px;padding:0;font-size:22px}
 .acc b{display:block}.acc small{display:block;color:#a9bac9}.acc a{display:flex;margin-top:10px}.lk{flex:none;display:flex;justify-content:center;flex-wrap:wrap;gap:4px}.msg{text-align:center;color:#a9bac9;padding:30px 0}
-#t{position:fixed;left:50%;top:calc(16px + env(safe-area-inset-top));transform:translateX(-50%);max-width:92vw;background:#20384c;border:2px solid #d9b25f;border-radius:20px;padding:10px 18px;font-weight:600;text-align:center}#t[hidden]{display:none}</style></head><body><main id="m"><p class="msg">…</p></main><div id="t" role="status" hidden></div>
-<script>(()=>{const K=${JSON.stringify(ok ? key : '')},W=${JSON.stringify(W)},F=${JSON.stringify(FLAB)},LS='dhplay:'+K,$=document.getElementById('m');let S={},V=null,sure=0,ren=0,first=1;const D={d:'',f:'19:00',t:'23:00'},M={};
+#t{position:fixed;left:50%;top:calc(16px + env(safe-area-inset-top));transform:translateX(-50%);max-width:92vw;background:#20384c;border:2px solid #d9b25f;border-radius:20px;padding:10px 18px;font-weight:600;text-align:center}#t[hidden]{display:none}body{display:flex;flex-direction:column}main{flex:1 1 auto;height:auto;min-height:0;width:100%}</style></head><body>${secNote(nl)}<main id="m"><p class="msg">…</p></main><div id="t" role="status" hidden></div>
+<script nonce="${N}">(()=>{const K=${jsOut(ok ? key : '')},W=${jsOut(W)},F=${jsOut(FLAB)},LS='dhplay:'+K,$=document.getElementById('m');let S={},V=null,sure=0,ren=0,first=1;const D={d:'',f:'19:00',t:'23:00'},M={};
 try{S=JSON.parse(localStorage.getItem(LS)||'{}')||{}}catch(x){}const keep=()=>{try{localStorage.setItem(LS,JSON.stringify(S))}catch(x){}};
 const e=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),pad=n=>String(n).padStart(2,'0'),today=()=>{const x=new Date();return x.getFullYear()+'-'+pad(x.getMonth()+1)+'-'+pad(x.getDate())},cap=s=>String(s).replace(/^./,c=>c.toUpperCase());
 const day=(d,long)=>{try{return new Date(d+'T12:00:00').toLocaleDateString(W.loc,long?{weekday:'long',day:'numeric',month:'long'}:{weekday:'short',day:'numeric',month:'short'})}catch(x){return d}};
@@ -72,5 +74,5 @@ if(d.pre){const p=d.pre.split(',');D.f=p[0];D.t=p[1];document.getElementById('af
 if(d.add){if(!D.d){say(W.pick);const i=document.getElementById('ad');if(i){i.focus();try{i.showPicker()}catch(z){}}return}if(D.f===D.t){say(W.same);return}const dd=D.d;act(b,{op:'set',days:[dd],f:D.f,t:D.t},()=>{D.d='';draw();say(W.saved)});return}});
 const idle=()=>!document.hidden&&K&&V&&!sure&&!ren&&!/^(INPUT|SELECT)$/.test((document.activeElement||{}).tagName||'');
 if(K)load();else msg(W.gone);document.addEventListener('visibilitychange',()=>{if(idle())load(1)});setInterval(()=>{if(idle())load(1)},60000)})()</script></body></html>`;
-  return new Response(req.method === 'HEAD' ? null : html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'" } });
+  return new Response(req.method === 'HEAD' ? null : html, { headers: pageHeaders(N, { 'cache-control': 'no-store' }) });
 }

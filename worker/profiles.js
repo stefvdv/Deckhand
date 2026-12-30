@@ -253,6 +253,7 @@ export async function onProfileApi(req, env, json, underLimit){
   const getP = async (id)=>{ const p = (await st.get('p:' + id, { type: 'json' })) || null; if(p && p.name) p.name = noMail(p.name); return p; };
   const putP = (id, p)=>st.setJSON('p:' + id, p);
   let me = await getP(pid);
+  if(!me && !who.acct) return json({ ok: false, error: 'signin' }, 401);   // 4.151: a profile starts with an account (any made-up key could make one and fill the storage)
   const fresh = ()=>({ name: '', t: Date.now(), decks: [], friends: [] });
   const ip = req.headers.get('cf-connecting-ip') || '';
   const a = String(body.action || '');

@@ -11,7 +11,8 @@ import { handle as judgeHandle } from '../netlify/functions/judge.mjs';
 import { handleJson as shareJson, handlePage as sharePage } from '../netlify/functions/share-gate.mjs';
 import newsFn from '../netlify/functions/news.js';
 import { syncHandle } from './sync.js';
-import { kvStore } from './store.js';
+import { kvStore, ensureTables } from './store.js';
+import { SAFE } from './secure.js';   // 4.151
 import { sendMail } from './mail.js';
 import { onDeckApi, onDeckPage } from './decks.js';
 import { onGroupApi, groupPage } from './fedgroups.js';   // 4.139: friends from mtgdeckhand.com in a playgroup
@@ -40,20 +41,33 @@ import { onSeen, onStats, onMaker, makerCookieFor } from './maker.js';      // 2
 const DATA_FILES = new Set(['oracle-slim.jsonl.gz', 'rulings-slim.jsonl.gz', 'bulk-meta.json', 'tags-slim.jsonl.gz', 'tags-index.json',
   'combos-slim.jsonl.gz', 'prints-slim.tsv.gz', 'prices-slim.tsv.gz', 'prices-meta.json', 'arthash.tsv.gz', 'arthash-meta.json', 'meta.json', 'edhrec-slim.json.gz', 'edhrec-meta.json', 'brackets-watch.json']);
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,POST,DELETE,OPTIONS', 'access-control-allow-headers': 'content-type' };
-const json = (o, status = 200, extra)=>Response.json(o, { status, headers: Object.assign({}, CORS, { 'cache-control': 'no-store' }, extra || {}) });
+const json = (o, status = 200, extra)=>Response.json(o, { status, headers: Object.assign({}, CORS, { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }, extra || {}) });
 const sha = async (s)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))).map(b=>b.toString(16).padStart(2, '0')).join('');
 const site = (env, req)=>(env.URL || new URL(req.url).origin).replace(/\/$/, '');
 const esc = (s)=>String(s == null ? '' : s).replace(/[&<>"]/g, c=>({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 /* A day counter in the store: true while under the limit (and counts it). */
+let limReady = null;
 async function underLimit(db, key, max){
   if(!db) return true;
-  const st = kvStore(db, 'limits'), day = new Date().toISOString().slice(0, 10);
-  const k = day + '|' + key, n = ((await st.get(k, { type: 'json' })) || {}).n || 0;
-  if(n >= max) return false;
-  await st.setJSON(k, { n: n + 1 });
-  return true;
+  // 4.151: counted in one step. Read-then-write let a burst of requests all
+  // pass at once; and the counters of earlier days are cleared away now.
+  const day = new Date().toISOString().slice(0, 10);
+  if(!limReady) limReady = ensureTables(db).then(()=>db.batch([
+    db.prepare('CREATE TABLE IF NOT EXISTS lim (k TEXT PRIMARY KEY, n INTEGER NOT NULL)'),
+    db.prepare("DELETE FROM kv WHERE ns = 'limits'")
+  ])).then(()=>db.prepare('DELETE FROM lim WHERE k < ?').bind(day).run()).catch(e=>{ limReady = null; throw e; });
+  await limReady;
+  const r = await db.prepare('INSERT INTO lim (k, n) VALUES (?, 1) ON CONFLICT (k) DO UPDATE SET n = n + 1 RETURNING n').bind(day + '|' + key).first();
+  return !r || r.n <= max;
 }
+/* One household has one IPv6 block (/64) and can pick any address in it: all of them count as one. */
+const ip64 = (ip)=>{
+  if(!ip || ip.indexOf(':') < 0) return ip || '';
+  const two = ip.split('::'), h = two[0] ? two[0].split(':') : [], t = two.length > 1 && two[1] ? two[1].split(':') : [];
+  const full = two.length > 1 ? h.concat(Array(Math.max(0, 8 - h.length - t.length)).fill('0'), t) : h;
+  return full.slice(0, 4).map(x=>String(x).toLowerCase().replace(/^0+(?=.)/, '')).join(':') + '::/64';
+};
 
 async function shareNotify(env, f){
   const text = `${f.message}\n\nToestaan (één keer): ${f.allow}\nWeigeren: ${f.refuse}\n\n${f.context || ''}`;
@@ -84,7 +98,7 @@ async function onForm(req, env){
    collects it with that code (and the parcel is gone). Pieces of 600k
    characters keep every row well under D1's size limit. */
 const OLD_SITE = 'https://deckhandcompanion.netlify.app';
-const MOVE_PIECE = 600000, MOVE_MAX = 40_000_000, MOVE_KEEP = 3 * 86400000;
+const MOVE_PIECE = 600000, MOVE_MAX = 40_000_000, MOVE_KEEP = 3 * 86400000, MOVE_HELD = 80_000_000;
 async function onMove(req, env){
   const db = env.DB;
   if(!db) return json({ ok: false, error: 'store' }, 503);
@@ -93,11 +107,14 @@ async function onMove(req, env){
     const origin = req.headers.get('origin') || '';
     if(origin && origin !== OLD_SITE && origin !== new URL(req.url).origin) return json({ ok: false, error: 'origin' }, 403);
     const ip = req.headers.get('cf-connecting-ip') || '';
-    if(!(await underLimit(db, 'mv|' + await sha(ip), 30)) || !(await underLimit(db, 'mv|all', 3000))) return json({ ok: false, error: 'limit' }, 429);
+    if(!(await underLimit(db, 'mv|' + await sha(ip), 6)) || !(await underLimit(db, 'mv|all', 300))) return json({ ok: false, error: 'limit' }, 429);   // 4.151: was 30 and 3000
     const text = await req.text();
     if(!text || text.length > MOVE_MAX || text[0] !== '{') return json({ ok: false, error: 'size' }, 413);
     await st.get('-');                                   // makes the tables on a first call
     await db.prepare("DELETE FROM kv WHERE ns = 'move' AND t < ?").bind(Date.now() - MOVE_KEEP).run();
+    // 4.151: all parcels that wait together stay under a fixed size, so this door cannot fill the database
+    const held = await db.prepare("SELECT COALESCE(SUM(LENGTH(v)), 0) AS n FROM kv WHERE ns = 'move'").first();
+    if((+(held && held.n) || 0) + text.length > MOVE_HELD) return json({ ok: false, error: 'limit' }, 429);
     const b = new Uint8Array(16); crypto.getRandomValues(b);
     const code = Array.from(b).map(x=>x.toString(16).padStart(2, '0')).join('');
     const n = Math.ceil(text.length / MOVE_PIECE), now = Date.now(), ins = [];
@@ -132,6 +149,8 @@ export default {
   async scheduled(ev, env, ctx){ ctx.waitUntil(webCron(env)); ctx.waitUntil(agendaDaily(env).catch(()=>{})); },   // 4.141: every minute (wrangler.jsonc); timed notices no longer wait for someone to use Deckhand
   async fetch(req, env, ctx){
     const url = new URL(req.url), path = url.pathname;
+    { const ip = req.headers.get('cf-connecting-ip') || '';   // 4.151
+      if(ip.indexOf(':') >= 0){ try{ const h = new Headers(req.headers); h.set('cf-connecting-ip', ip64(ip)); req = new Request(req, { headers: h }); }catch(e){} } }
     if(req.method === 'OPTIONS' && (path.startsWith('/.netlify/functions/') || path.startsWith('/api/'))) return new Response(null, { status: 204, headers: CORS });
     try{
       if(path.startsWith('/api/')){ versionKick(env, ctx); webKick(env, ctx); }   // 4.132, 4.138
@@ -140,6 +159,7 @@ export default {
         let body; try{ body = await req.json(); }catch(e){ return json({ ok: false, error: 'json' }, 400); }
         if(!env.DB) return json({ ok: false, error: 'quota' }, 503);   // no counters, no questions (they cost money)
         const store = (n)=>kvStore(env.DB, n);
+        if(!(await underLimit(env.DB, 'jq|' + await sha(req.headers.get('cf-connecting-ip') || ''), 120))) return json({ ok: false, error: 'quota' }, 429);   // 4.151: the judge's own limit goes by a device number the asker picks
         const r = await judgeHandle(body, { env, fetch: (...a)=>fetch(...a), store, ip: req.headers.get('cf-connecting-ip') || '' });
         return json(r.json, r.status);
       }
@@ -153,11 +173,13 @@ export default {
           let why = '';
           if(isForm){ const f = new URLSearchParams(await req.text()); t = f.get('t') || t; a = f.get('a') || a; why = f.get('why') || ''; }
           const r = await sharePage(req.method, t, a, deps, why);
-          return new Response(r.html, { status: r.status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+          return new Response(r.html, { status: r.status, headers: Object.assign({ 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }, SAFE) });
         }
         let body; try{ body = await req.json(); }catch(e){ return json({ ok: false, error: 'json' }, 400); }
         // 4.81: no more invitations; only the maker's own device still reports here
         if(!(body && (body.action === 'owner' || body.action === 'peek')) && !(await oldAppsOut(env))) return json({ ok: false, error: 'gone' }, 410);
+        if(body && body.action === 'owner' && (!(await underLimit(env.DB, 'own|' + await sha(req.headers.get('cf-connecting-ip') || ''), 8)) || !(await underLimit(env.DB, 'own|all', 40))))
+          return json({ ok: false, error: 'tries' }, 429);   // 4.151: its own limit went by a device number the sender picks, so the code could be guessed without end
         const r = await shareJson(body, deps);
         return json(r.json, r.status);
       }
@@ -230,11 +252,19 @@ export default {
       if(path === '/' && req.method === 'POST') return onForm(req, env);
       const name = path.slice(1);
       if(DATA_FILES.has(name) && (req.method === 'GET' || req.method === 'HEAD')) return onData(name, req);
-      { const held = await releaseServe(req, env, ctx); if(held) return held; }
+      { const held = await releaseServe(req, env, ctx); if(held) return shell(held); }
     }catch(e){
-      console.log('error', path.replace(/(shares|d|deck|public|invite)\/[^/]+/, '$1/…'), String(e && e.stack || e));
+      console.log('error', path.replace(/(shares|d|g|deck|public|invite|cal)\/[^/]+/, '$1/…'), String(e && e.stack || e));   // 4.151: no secret link in the log
       return json({ ok: false, error: 'server' }, 500);
     }
-    return env.ASSETS.fetch(req);
+    return shell(await env.ASSETS.fetch(req));
   }
 };
+/* 4.151: the app's own page is never shown inside another site's page (a
+   trick to make you tap something you do not see), and always over https. */
+function shell(r){
+  if(!r || !/text\/html/.test(r.headers.get('content-type') || '')) return r;
+  const h = new Headers(r.headers);
+  h.set('content-security-policy', "frame-ancestors 'self'"); h.set('x-content-type-options', 'nosniff'); h.set('strict-transport-security', 'max-age=31536000');
+  return new Response(r.body, { status: r.status, statusText: r.statusText, headers: h });
+}

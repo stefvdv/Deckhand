@@ -6,6 +6,7 @@
                                (a Moxfield or Archidekt deck, read here because
                                those sites do not answer the app directly) */
 import { kvStore } from './store.js';
+import { nonce, pageHeaders, secNote } from './secure.js';   // 4.151
 
 const MAX = 60_000;
 const ID_RE = /^[A-Za-z0-9]{8}$/;
@@ -41,7 +42,7 @@ export async function onGameApi(req, env, json, underLimit){
 const mmss = (ms)=>{ ms = Math.max(0, num(ms)); const m = Math.floor(ms / 60000), s = Math.round((ms % 60000) / 1000); return m + ':' + String(s).padStart(2, '0'); };
 const hmm = (ms)=>{ ms = Math.max(0, num(ms)); const m = Math.round(ms / 60000); return m >= 60 ? Math.floor(m / 60) + 'u' + String(m % 60).padStart(2, '0') : m + ' min'; };
 
-function gamePageHtml(g, site){
+function gamePageHtml(g, site, N){
   const nl = g.lang === 'nl';
   const T = (a, b)=>nl ? a : b;
   const P = g.players.slice(0, 8).map((p, i)=>Object.assign({ i }, p || {}));
@@ -117,7 +118,7 @@ details summary{cursor:pointer;color:var(--brass);font-weight:600}.tw{overflow-x
 .btn{display:inline-block;border:1.5px solid var(--brass);color:var(--brass);border-radius:12px;padding:11px 16px;font-weight:600;text-decoration:none;margin-top:6px}
 footer{color:var(--sub);font-size:12px;text-align:center;margin-top:20px}footer a{color:var(--brass)}
 @media (max-width:420px){.best{flex-direction:column;align-items:flex-start}.best img{width:54vw}}
-</style></head><body>
+</style></head><body>${secNote(nl)}
 <header class="hero"><div class="wrap"><div><div class="kick">${esc(day)}${g.fmt ? ' · ' + esc(g.fmt) : ''}${g.name ? ' · ' + esc(String(g.name).slice(0, 60)) : ''}</div><h1>${win ? esc(win.name) + T(' wint', ' wins') + (win.cmdr ? ' · ' + esc(win.cmdr) : '') : esc(T('Potje gespeeld', 'Game played'))}</h1></div></div></header>
 <div class="wrap">
 <div class="tiles">${tiles.map(t=>`<div class="tile"><b>${t[0]}</b><span>${t[1]}</span></div>`).join('')}</div>
@@ -130,7 +131,7 @@ ${g.note ? `<section class="box"><h2>${T('Notities', 'Notes')}</h2><p style="whi
 <a class="btn" href="${site}/">${T('Deckhand openen', 'Open Deckhand')}</a>
 <footer>${T('Bijgehouden met', 'Tracked with')} <a href="${site}/">Deckhand</a><br>${T('Onofficiële Fan Content, toegestaan onder het Fan Content-beleid. Niet goedgekeurd of ondersteund door Wizards. Delen van de materialen zijn eigendom van Wizards of the Coast. Kaartbeelden via Scryfall.', 'Unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. Card images via Scryfall.')}</footer>
 </div>
-<script>
+<script nonce="${N || ''}">
 (function(){
 var R = ${JSON.stringify(nl ? 'Ronde' : 'Round')}, AF = ${JSON.stringify(nl ? 'na beurt ' : 'after ')}, NS = 'http://www.w3.org/2000/svg';
 function esc(s){ return String(s).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -187,7 +188,8 @@ export async function onGamePage(req, env, path, site){
   if(!ID_RE.test(id) || !env.DB) return notFound();
   const g = await kvStore(env.DB, 'game').get(id, { type: 'json' });
   if(!g || !Array.isArray(g.players)) return notFound();
-  return new Response(gamePageHtml(g, site), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=300' } });
+  const N = nonce();
+  return new Response(gamePageHtml(g, site, N), { headers: pageHeaders(N, { 'cache-control': 'public, max-age=300' }) });
 }
 
 /* ---- deck import: Moxfield and Archidekt ---- */

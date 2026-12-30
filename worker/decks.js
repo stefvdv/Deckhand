@@ -8,6 +8,7 @@
 import { INVITE_RE, onInvitePage } from './invite.js';
 import { onWantsPage } from './wants.js';
 import { kvStore } from './store.js';
+import { nonce, jsOut, pageHeaders, secNote } from './secure.js';   // 4.151
 import { oldAppsOut } from './release.js';
 import { fedCaps, player, farDeckUrl } from './fedfriends.js';
 
@@ -145,7 +146,8 @@ const COLORS = { W: '#f8f1d2', U: '#7ab8e6', B: '#a99bb0', R: '#e8846b', G: '#7f
 const num = (v)=>{ const n = Number(v); return isFinite(n) ? Math.round(n * 100) / 100 : 0; };
 const img = (u)=>/^https:\/\/[a-z0-9.-]+\/[^'"()<>\s\\]*$/i.test(String(u || '')) ? String(u) : '';
 const eur = (v)=>typeof v === 'number' && isFinite(v) ? '€' + v.toFixed(2) : '';
-const sym = (mc)=>String(mc || '').replace(/\{([^}]{1,6})\}/g, (m, x)=>`<img class="ms" src="https://svgs.scryfall.io/card-symbols/${encodeURIComponent(x.replace(/\//g, ''))}.svg" alt="${esc(m)}">`).replace(/[^<>]+(?=<|$)/g, t=>esc(t));
+// 4.151: first everything escaped, then the mana symbols drawn in (a "<" in a mana cost was written to the page as it came)
+const sym = (mc)=>esc(String(mc || '').slice(0, 80)).replace(/\{([^}]{1,6})\}/g, (m, x)=>`<img class="ms" src="https://svgs.scryfall.io/card-symbols/${encodeURIComponent(x.replace(/\//g, ''))}.svg" alt="${m}">`);
 
 const arr = (a)=>Array.isArray(a) ? a.filter(c=>c && typeof c.n === 'string') : [];
 const cardsOf = (d)=>(Array.isArray(d.groups) ? d.groups : []).flatMap(g=>arr(g && g.cards));
@@ -256,7 +258,7 @@ ul.mb li{display:flex;gap:8px;align-items:baseline;padding:3px 0;break-inside:av
 .ask form{display:none;gap:8px;flex-wrap:wrap;margin-top:10px}.ask form.on{display:flex}.ask input{flex:1 1 180px;background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:9px 10px;font:inherit}
 .ask .st{margin-top:8px;color:var(--ink)}.ask .st a{color:var(--brass)}
 footer{color:var(--sub);font-size:12px;text-align:center;margin-top:20px}footer a{color:var(--brass)}
-</style></head><body>
+</style></head><body>${secNote(nl)}
 <header class="hero"><div class="wrap"><div><h1>${esc(d.name)}</h1>
 <div class="meta">${pips ? `<span>${pips}</span>` : ''}<span>${esc(d.fmt || '')}</span>${L.length ? `<span>${L.map(c=>esc(c.n)).join(' &amp; ')}</span>` : ''}${d.by ? `<span>${T('door', 'by')} ${esc(d.by)}</span>` : ''}${updated ? `<span>${T('bijgewerkt', 'updated')} ${updated}</span>` : ''}</div></div></div></header>
 <div class="wrap">
@@ -280,15 +282,15 @@ ${types ? `<div class="kpis" style="margin-top:10px;font-size:13px">${types}</di
 </aside><main>${primer}${desc}<div class="grps">${groups}</div>${maybe}${games}${log}</main></div>
 <footer>${T('Gemaakt met', 'Made with')} <a href="${esc(site)}/">Deckhand</a><br>${T('Onofficiële Fan Content, toegestaan onder het Fan Content-beleid. Niet goedgekeurd of ondersteund door Wizards. Delen van de materialen zijn eigendom van Wizards of the Coast. Kaartbeelden via Scryfall.', 'Unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. Card images via Scryfall.')}</footer>
 </div><img id="pv" alt=""><div class="toast" id="toast"></div>
-<script>
-var T=${JSON.stringify(texts).replace(/</g, '\\u003c')};
+<script nonce="${o.nonce || ''}">
+var T=${jsOut(texts).replace(/</g, '\\u003c')};
 var tt=document.getElementById('toast');function toast(s){tt.textContent=s;tt.style.display='block';clearTimeout(window._t);window._t=setTimeout(function(){tt.style.display='none'},2200)}
-document.querySelectorAll('[data-copy]').forEach(function(b){b.addEventListener('click',function(){var s=T[b.dataset.copy];(navigator.clipboard?navigator.clipboard.writeText(s):Promise.reject()).then(function(){toast(${JSON.stringify(T('Gekopieerd — plak het in de import van je site.', 'Copied — paste it into your site’s import.'))})},function(){prompt('',s)})})});
-${o.far ? `(function(){var f=document.getElementById('far');if(f)f.addEventListener('click',function(){try{navigator.clipboard.writeText(T.far).then(function(){toast(${JSON.stringify(T('Lijst ook gekopieerd, voor als hij daar niet klaarstaat.', 'List copied too, in case it is not waiting there.'))})},function(){})}catch(e){}})})();` : ''}
-document.getElementById('dl').addEventListener('click',function(){var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([T.txt],{type:'text/plain'}));a.download=${JSON.stringify(String(d.name || 'deck').replace(/[^\w\- ]+/g, '').trim() || 'deck')}+'.txt';a.click()});
-${ask ? `(function(){var ID=${JSON.stringify(id)},K='dh_ask_'+ID,S=document.getElementById('askS'),F=document.getElementById('askF'),B=document.getElementById('askBtn'),who=${JSON.stringify(d.by || T('de deler', 'the sharer'))};
-var M=${JSON.stringify({ new: T('Je vraag ligt bij ', 'Your request is with '), fwd: T(' heeft je vraag doorgestuurd naar de maker van Deckhand. Kom later terug voor het antwoord.', ' passed your request on to the maker of Deckhand. Come back later for the answer.'), ok: T('Goedgekeurd! Je persoonlijke uitnodiging: ', 'Allowed! Your personal invite: '), open: T('Open Deckhand met je uitnodiging', 'Open Deckhand with your invite'), apk: T('Android-app downloaden', 'Download the Android app'), no: T('Je vraag is afgewezen.', 'Your request was turned down.'), why: T('Reden: ', 'Reason: '), err: T('Versturen lukte niet. Probeer het later nog eens.', 'Sending failed. Try again later.'), name: T('Vul je naam in.', 'Fill in your name.') }).replace(/</g, '\\u003c')};
-var site=${JSON.stringify(site)};function rid(){try{return localStorage.getItem(K)}catch(e){return null}}
+document.querySelectorAll('[data-copy]').forEach(function(b){b.addEventListener('click',function(){var s=T[b.dataset.copy];(navigator.clipboard?navigator.clipboard.writeText(s):Promise.reject()).then(function(){toast(${jsOut(T('Gekopieerd — plak het in de import van je site.', 'Copied — paste it into your site’s import.'))})},function(){prompt('',s)})})});
+${o.far ? `(function(){var f=document.getElementById('far');if(f)f.addEventListener('click',function(){try{navigator.clipboard.writeText(T.far).then(function(){toast(${jsOut(T('Lijst ook gekopieerd, voor als hij daar niet klaarstaat.', 'List copied too, in case it is not waiting there.'))})},function(){})}catch(e){}})})();` : ''}
+document.getElementById('dl').addEventListener('click',function(){var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([T.txt],{type:'text/plain'}));a.download=${jsOut(String(d.name || 'deck').replace(/[^\w\- ]+/g, '').trim() || 'deck')}+'.txt';a.click()});
+${ask ? `(function(){var ID=${jsOut(id)},K='dh_ask_'+ID,S=document.getElementById('askS'),F=document.getElementById('askF'),B=document.getElementById('askBtn'),who=${jsOut(d.by || T('de deler', 'the sharer'))};
+var M=${jsOut({ new: T('Je vraag ligt bij ', 'Your request is with '), fwd: T(' heeft je vraag doorgestuurd naar de maker van Deckhand. Kom later terug voor het antwoord.', ' passed your request on to the maker of Deckhand. Come back later for the answer.'), ok: T('Goedgekeurd! Je persoonlijke uitnodiging: ', 'Allowed! Your personal invite: '), open: T('Open Deckhand met je uitnodiging', 'Open Deckhand with your invite'), apk: T('Android-app downloaden', 'Download the Android app'), no: T('Je vraag is afgewezen.', 'Your request was turned down.'), why: T('Reden: ', 'Reason: '), err: T('Versturen lukte niet. Probeer het later nog eens.', 'Sending failed. Try again later.'), name: T('Vul je naam in.', 'Fill in your name.') }).replace(/</g, '\\u003c')};
+var site=${jsOut(site)};function rid(){try{return localStorage.getItem(K)}catch(e){return null}}
 function e(t){var x=document.createElement('span');x.textContent=t;return x.innerHTML}
 function show(r){if(!r||!r.ok)return;B.style.display='none';F.classList.remove('on');var h='';
 if(r.st==='new')h=e(M.new+who+'.');else if(r.st==='fwd')h=e(who+M.fwd);
@@ -317,5 +319,6 @@ export async function onDeckPage(req, env, path, site){
   const rec = await kvStore(env.DB, 'deck').get(id, { type: 'json' });
   if(!rec || !rec.d) return notFound('Deze deck-link bestaat niet (meer). · This deck link does not exist (any more).');
   const caps = await fedCaps(env).catch(()=>[]), by = FID.test(rec.d.fid || '') ? await player(env.DB, rec.d.fid).catch(()=>null) : null;   // the name as the profile has it, not as the link says
-  return new Response(deckPageHtml(rec.d, id, site, await oldAppsOut(env), { far: caps.includes('friends-v1'), friend: by && by.name !== rec.d.fid ? { pid: rec.d.fid, name: by.name } : null }), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' } });
+  const N = nonce();   // 4.151: only the page's own script may run
+  return new Response(deckPageHtml(rec.d, id, site, await oldAppsOut(env), { nonce: N, far: caps.includes('friends-v1'), friend: by && by.name !== rec.d.fid ? { pid: rec.d.fid, name: by.name } : null }), { headers: pageHeaders(N, { 'cache-control': 'no-cache' }) });
 }

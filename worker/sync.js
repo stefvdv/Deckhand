@@ -58,7 +58,7 @@ export async function syncHandle(body, db, codes){
         .bind(id, k, c.t, newRev, c.del ? 1 : 0, c.del ? null : c.v));
     }
     if(!applied.size) break;
-    if(grow > 1_000_000){
+    if(grow > 200_000 || (grow > 0 && newRev % 16 === 0)){   // 4.151: also every sixteenth write (it was only checked for one big write, so many small ones grew without end)
       const s = await db.prepare('SELECT COALESCE(SUM(LENGTH(v)), 0) AS n FROM sync_key WHERE id = ?').bind(id).first();
       if((+s.n || 0) + grow > MAX_DOC) return { status: 413, json: { ok: false, error: 'size' } };
     }

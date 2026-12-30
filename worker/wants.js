@@ -17,6 +17,7 @@
      odel   { key, rid }                       -> remove an offer (owner)
      unpub  { key }                            -> the link stops working */
 import { kvStore } from './store.js';
+import { nonce, pageHeaders, secNote } from './secure.js';   // 4.151
 import { wake } from './push.js';   // 4.132
 import { whoIs } from './accounts.js';   // 4.75: also a signed-in device's key
 
@@ -159,11 +160,12 @@ export async function onWantsPage(req, env, id, site){
   const cards = (w.cards || []).slice().sort((a, b)=>a.n.localeCompare(b.n));
   const total = cards.reduce((t, c)=>t + (c.eur || 0) * (c.q || 1), 0);
   const rows = cards.map((c, i)=>`<label class="c" data-i="${i}"><input type="checkbox" value="${i}"><span class="im">${c.img ? `<img loading="lazy" src="${esc(c.img)}" alt="">` : ''}</span><span class="t"><b>${esc(c.n)}</b><span>${c.q > 1 ? c.q + '× · ' : ''}${c.eur != null ? '€' + c.eur.toFixed(2) : ''}</span></span><span class="qq"><button type="button" data-d="-1">−</button><i>1</i><button type="button" data-d="1">+</button></span></label>`).join('');
+  const N = nonce();
   const html = `<!doctype html><html lang="${nl ? 'nl' : 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(T('Gezocht door ' + who, 'Wanted by ' + who))} — Deckhand</title>
 <meta property="og:title" content="${esc(T('Gezocht door ' + who, 'Wanted by ' + who))}"><meta property="og:description" content="${esc(cards.length + ' ' + T('kaarten · vink aan wat je hebt', 'cards · tick what you have'))}">
 <link rel="icon" href="${esc(site)}/icon-192.png">
-<script>try{for(var i=0;i<localStorage.length;i++){if(String(localStorage.key(i)).indexOf('admiral_app:')===0){location.replace('/?ds=${id}');break}}}catch(e){}</script>
+<script nonce="${N}">try{for(var i=0;i<localStorage.length;i++){if(String(localStorage.key(i)).indexOf('admiral_app:')===0){location.replace('/?ds=${id}');break}}}catch(e){}</script>
 <style>
 :root{--bg:#0f1b26;--panel:#162634;--line:#26394a;--ink:#e6edf3;--sub:#9fb3c4;--brass:#e8be58;--w:#5cc489}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding-bottom:150px}
@@ -179,7 +181,7 @@ export async function onWantsPage(req, env, id, site){
 .bar .wrap{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.bar input{flex:1 1 160px;background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:10px;font:inherit}
 .st{flex-basis:100%;color:var(--w);font-size:14px}.f{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
 footer{color:var(--sub);font-size:12px;text-align:center;margin:26px 0}footer a{color:var(--brass)}
-</style></head><body><div class="wrap">
+</style></head><body>${secNote(nl)}<div class="wrap">
 <h1>${esc(T('Gezocht door ' + who, 'Wanted by ' + who))}</h1>
 <p class="sub">${cards.length} ${T('kaarten', 'cards')}${total ? ' · €' + total.toFixed(2) : ''} · ${T('Vink aan wat je hebt en stuur het naar', 'Tick what you have and send it to')} ${esc(who)}.</p>
 <div class="f"><a class="btn" href="${esc(site)}/?ds=${id}">${T('Open in Deckhand', 'Open in Deckhand')}</a><input id="q" placeholder="${T('Zoek een kaart…', 'Find a card…')}" style="flex:1 1 180px;background:var(--panel);border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:10px;font:inherit"></div>
@@ -187,7 +189,7 @@ footer{color:var(--sub);font-size:12px;text-align:center;margin:26px 0}footer a{
 <footer>${T('Gemaakt met', 'Made with')} <a href="${esc(site)}/">Deckhand</a> · ${T('Kaartbeelden via Scryfall. Onofficiële Fan Content, toegestaan onder het Fan Content-beleid.', 'Card images via Scryfall. Unofficial Fan Content permitted under the Fan Content Policy.')}</footer>
 </div>
 <div class="bar"><div class="wrap"><input id="nm" maxlength="40" placeholder="${T('Je naam', 'Your name')}" autocomplete="name"><input id="nt" maxlength="300" placeholder="${T('Bericht (mag leeg)', 'Message (optional)')}"><button class="btn main" id="go" disabled>${T('Versturen', 'Send')}</button><div class="st" id="st"></div></div></div>
-<script>
+<script nonce="${N}">
 var ID=${JSON.stringify(id)},C=${JSON.stringify(cards.map(c=>({ n: c.n, q: c.q || 1 }))).replace(/</g, '\\u003c')},K='dh_want_'+ID,M=${JSON.stringify({ send: T('Versturen', 'Send'), n: T('Stuur ', 'Send '), k: T(' kaart', ' card'), ks: T(' kaarten', ' cards'), ok: T('Verstuurd! ', 'Sent! ') + who + T(' krijgt een melding.', ' will be told.'), err: T('Versturen lukte niet. Probeer het later.', 'Could not send. Try again later.'), name: T('Vul je naam in.', 'Fill in your name.'), lim: T('Even rustig aan — probeer het later.', 'Slow down — try again later.'), prev: T('Je stuurde eerder: ', 'You sent before: ') }).replace(/</g, '\\u003c')};
 var L=document.getElementById('L'),go=document.getElementById('go'),st=document.getElementById('st'),q={};
 function rid(){var r=null;try{r=localStorage.getItem(K)}catch(e){}if(!r){var a=new Uint8Array(16);crypto.getRandomValues(a);r=Array.from(a).map(function(b){return(b<16?'0':'')+b.toString(16)}).join('');try{localStorage.setItem(K,r)}catch(e){}}return r}
@@ -204,5 +206,5 @@ go.addEventListener('click',function(){var n=document.getElementById('nm').value
 var cards=[];L.querySelectorAll('.c.on').forEach(function(l){var i=+l.dataset.i;cards.push({n:C[i].n,q:q[i]||1})});go.disabled=true;
 fetch('/api/wants',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'offer',id:ID,rid:rid(),name:n,note:document.getElementById('nt').value.trim(),cards:cards})}).then(function(x){return x.json()}).then(function(j){go.disabled=false;st.textContent=j&&j.ok?M.ok:(j&&j.error==='limit'?M.lim:M.err)},function(){go.disabled=false;st.textContent=M.err})});
 </script></body></html>`;
-  return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' } });
+  return new Response(html, { headers: pageHeaders(N, { 'cache-control': 'no-cache' }) });
 }

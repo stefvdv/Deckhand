@@ -8,7 +8,7 @@
    - Fonts + Scryfall card images: cache-first (they never change for a given
      URL), keeping repeat browsing fast and cheap.
    - Scryfall API responses are NOT cached — searches and prices stay live. */
-const VERSION = 'admiral-v4.150';
+const VERSION = 'admiral-v4.151';
 // Card images and fonts survive app updates: this cache is deliberately
 // NOT version-named, so activating a new version never wipes it.
 const ASSETS = 'admiral-assets-v1';
@@ -148,6 +148,8 @@ self.addEventListener('fetch', (e) => {
   if (url.pathname.startsWith('/.netlify/')) return;
   // 3.28: the server's own answers (live format, shared decks) are never cached here
   if (url.pathname.startsWith('/api/')) return;
+  // 4.151: a shared deck, draft or game-night page is never kept: once it is no longer shared, it is gone here too
+  if (url.origin === location.origin && /^\/(d|g)\//.test(url.pathname)) return;
   // The weekly card database is streamed straight into IndexedDB, and that is
   // where the app reads it when offline. Caching it here only kept a second
   // copy of roughly 11 MB that nothing ever read back.

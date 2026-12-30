@@ -9,6 +9,7 @@
    /d/<16 hex> for a player here, /d/mage-<12 hex> for one on mtgdeckhand.com.
    Whoever uses that app gets a button to it, with the ID of who invites. */
 import { kvStore } from './store.js';
+import { nonce, pageHeaders, secNote } from './secure.js';   // 4.151
 import { fedCaps, player, farFriendUrl } from './fedfriends.js';
 export const INVITE_RE = /^(?:[PG][A-Z0-9]{8}|[0-9a-f]{16}|mage-?[0-9a-f]{12})$/;
 const DAY = 86400000, KEEP = { P: 14 * DAY, G: 60 * DAY };   // the same as in profiles.js
@@ -41,11 +42,12 @@ export async function onInvitePage(req, env, id, site){
     : T('Word vrienden in Deckhand en bekijk elkaars decks.', 'Become friends in Deckhand and see each other’s decks.');
   const js = (x)=>JSON.stringify(x).replace(/</g, '\\u003c');
   const face = v && v.av ? `https://cards.scryfall.io/art_crop/front/${v.av[0]}/${v.av[1]}/${v.av}.jpg` : '/icon-192.png';
+  const N = nonce();
   const html = `<!doctype html><html lang="${nl ? 'nl' : 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>${esc(title)} — Deckhand</title>
 <meta property="og:type" content="website"><meta property="og:site_name" content="Deckhand"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(sub)}"><meta property="og:image" content="${esc(site)}/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/icon-192.png">
-${v ? `<script>try{if(localStorage.getItem('admiral_app:account'))location.replace(${JSON.stringify(go)})}catch(e){}</script>` : ''}
+${v ? `<script nonce="${N}">try{if(localStorage.getItem('admiral_app:account'))location.replace(${JSON.stringify(go)})}catch(e){}</script>` : ''}
 <style>
 *{box-sizing:border-box}body{margin:0;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;background:linear-gradient(#0f1b26,#0a131b);color:#e6edf3;font:16px/1.5 Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
 main{width:100%;max-width:440px;padding:32px 22px calc(28px + env(safe-area-inset-bottom));text-align:center}
@@ -56,12 +58,12 @@ h1{font:600 27px/1.25 Georgia,serif;color:#e8be58;margin:18px 0 6px;overflow-wra
 .c{margin:18px 0 0;padding:14px;border:1px solid #26394a;border-radius:12px;background:#162634;font-size:14px}
 .r{margin:12px 0 0;border:1.5px solid #e8be58;background:none;color:#e8be58;padding:13px}.h{margin:12px 0 0;font-size:14px}.h b{color:#e6edf3;font-family:ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
 .c button{display:block;width:100%;margin:8px 0 0;padding:8px;border:0;background:none;color:#e6edf3;font:700 24px/1.2 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.06em;cursor:pointer;overflow-wrap:anywhere}.c small{color:#9fb3c4}
-</style></head><body><main>
-<img class="f" src="${esc(face)}" alt="" onerror="this.onerror=null;this.src='/icon-192.png'">
+</style></head><body>${secNote(nl).replace('style="', 'style="position:fixed;top:0;left:0;right:0;')}<main>
+<img class="f" id="f" src="${esc(face)}" alt="">
 <h1>${esc(title)}</h1><p>${esc(sub)}</p>
 ${v ? `<div class="c"><small>${T('Heb je Deckhand al? Tik daar op Vrienden → Vriend zoeken en vul in:', 'Already have Deckhand? Tap Friends there → Find a friend, and enter:')}</small><button type="button" id="k" title="${T('Kopieer', 'Copy')}">${code}</button><small id="s">${T('Tik om te kopiëren', 'Tap to copy')}</small></div>` : ''}
 <a class="b" href="${v ? go : '/'}">${T('Open Deckhand', 'Open Deckhand')}</a>
 ${far ? `<a class="b r" id="r" target="_blank" rel="noopener" href="${esc(farFriendUrl(far))}">${T('Ik gebruik mtgdeckhand.com', 'I use mtgdeckhand.com')}</a><p class="h" id="h" hidden><span id="hc"></span> <b>${far}</b><br>${T('Plak het daar in Playgroup bij Add friends en tik op Find.', 'Paste it there in Playgroup under Add friends and tap Find.')}</p>` : ''}
-</main>${v ? `<script>document.getElementById('k').onclick=function(){var s=document.getElementById('s');navigator.clipboard.writeText('${code}').then(function(){s.textContent=${JSON.stringify(T('Gekopieerd', 'Copied'))}},function(){})}</script>` : ''}${far ? `<script>document.getElementById('r').addEventListener('click',function(){var h=document.getElementById('h'),c=document.getElementById('hc');h.hidden=false;c.textContent=${js(T('Het ID van ' + who + ':', 'The ID of ' + who + ':'))};try{navigator.clipboard.writeText('${far}').then(function(){c.textContent=${js(T('Gekopieerd, het ID van ' + who + ':', 'Copied, the ID of ' + who + ':'))}},function(){})}catch(e){}})</script>` : ''}</body></html>`;
-  return new Response(html, { status: v ? 200 : 404, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff' } });
+</main><script nonce="${N}">(function(){var i=document.getElementById('f'),b=function(){i.src='/icon-192.png'};if(i.complete&&!i.naturalWidth)b();else i.addEventListener('error',b,{once:true})})()</script>${v ? `<script nonce="${N}">document.getElementById('k').onclick=function(){var s=document.getElementById('s');navigator.clipboard.writeText('${code}').then(function(){s.textContent=${JSON.stringify(T('Gekopieerd', 'Copied'))}},function(){})}</script>` : ''}${far ? `<script nonce="${N}">document.getElementById('r').addEventListener('click',function(){var h=document.getElementById('h'),c=document.getElementById('hc');h.hidden=false;c.textContent=${js(T('Het ID van ' + who + ':', 'The ID of ' + who + ':'))};try{navigator.clipboard.writeText('${far}').then(function(){c.textContent=${js(T('Gekopieerd, het ID van ' + who + ':', 'Copied, the ID of ' + who + ':'))}},function(){})}catch(e){}})</script>` : ''}</body></html>`;
+  return new Response(html, { status: v ? 200 : 404, headers: pageHeaders(N, { 'cache-control': 'no-store' }) });
 }

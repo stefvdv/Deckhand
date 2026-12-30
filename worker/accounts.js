@@ -97,7 +97,12 @@ export async function whoIs(db, key){
   await tables(db);
   const h = await sha('acct|' + key);
   const r = await db.prepare('SELECT k.dead, k.seen, a.id, a.pid, a.space, a.sub, a.shown FROM acct_key k LEFT JOIN acct a ON a.id = k.id WHERE k.h = ?').bind(h).first();
-  if(!r) return { pid: await pidOf(key), acct: null };
+  if(!r){
+    // 4.151: a profile from before accounts that now belongs to an account: its old key is dead (it stayed a way in, even after signing out or a new password)
+    const pid = await pidOf(key);
+    if(await db.prepare('SELECT 1 AS n FROM acct WHERE pid = ?').bind(pid).first()) return { dead: true };
+    return { pid, acct: null };
+  }
   if(r.dead || !r.pid || Date.now() - r.seen > IDLE_MS) return { dead: true };
   if(Date.now() - r.seen > 7 * DAY) await db.prepare('UPDATE acct_key SET seen = ? WHERE h = ?').bind(Date.now(), h).run();
   return { pid: r.pid, acct: { id: r.id, pid: r.pid, space: r.space, sub: r.sub, shown: r.shown } };

@@ -6,6 +6,7 @@
    In the group (kv prof 'g:<gid>'): far = { handle: { n, by, t, i, k, s, in } }
    The key points back: kv prof 'gf:<key>' = { gid, h }. */
 import { kvStore } from './store.js';
+import { nonce, jsOut, pageHeaders, secNote } from './secure.js';   // 4.151
 import { tell } from './fedfriends.js';
 
 export const GROUP_KEY = /^[A-Za-z0-9]{22}$/;
@@ -41,13 +42,14 @@ export function groupPage(req, key){
   const nl = /^nl/i.test(req.headers.get('accept-language') || ''), T = (a, b)=>nl ? a : b, ok = GROUP_KEY.test(key);
   const W = { ask: T('nodigt je uit voor de speelgroep', 'invites you to the playgroup'), one: T('Je bent uitgenodigd voor de speelgroep', 'You are invited to the playgroup'), pl: T('spelers', 'players'), pl1: T('speler', 'player'), join: T('Doe mee', 'Join'), in: T('Je doet mee', 'You are in'), who: T('Spelers in deze groep', 'Players in this group'), add: T('Word vrienden', 'Become friends'), fr: T('vriend', 'friend'), wait: T('gevraagd', 'asked'),
     why: T('Word vrienden, dan zien jullie elkaars gedeelde decks in je eigen app.', 'Become friends to see each other’s shared decks in your own app.'), leave: T('Verlaat de groep', 'Leave the group'), sure: T('Tik nog eens om te verlaten', 'Tap again to leave'), left: T('Je hebt de groep verlaten.', 'You have left the group.'), gone: T('Deze uitnodiging bestaat niet meer.', 'This invitation no longer exists.'), off: T('Geen verbinding. Probeer het zo nog eens.', 'No connection. Try again in a moment.'), deck: 'deck', decks: 'decks' };
+  const N = nonce();
   const html = `<!doctype html><html lang="${nl ? 'nl' : 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><title>Deckhand ${T('speelgroep', 'playgroup')}</title>
 <meta property="og:title" content="${T('Doe mee met onze speelgroep', 'Join our playgroup')}"><meta property="og:description" content="Deckhand">
 <style>*{box-sizing:border-box}body{margin:0;height:100dvh;background:#0f1b26;color:#e6edf3;font:16px/1.45 system-ui,sans-serif}main{height:100%;overflow-y:auto;display:flex;flex-direction:column-reverse;gap:12px;padding:16px 14px calc(16px + env(safe-area-inset-bottom));max-width:560px;margin:0 auto}
 main>:last-child{margin-top:auto}section{flex:none;background:#162736;border:1px solid #2a4054;border-radius:14px;padding:14px}h1{flex:none;font:600 25px/1.3 Georgia,serif;margin:0;text-align:center;color:#d9b25f;overflow-wrap:anywhere}h2{font-size:14px;margin:0 0 6px;color:#a9bac9;font-weight:600}.sub{color:#a9bac9;text-align:center;margin:0}
 button,a.b{font:600 16px system-ui,sans-serif;color:#e6edf3;background:#20384c;border:1px solid #365169;border-radius:11px;padding:11px 14px;cursor:pointer;min-height:46px;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}button.on{flex:none;background:#d9b25f;border-color:#d9b25f;color:#241a04;min-height:52px}button.t{flex:none;background:none;border:none;color:#a9bac9;font-weight:500}
-.row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid #2a4054;min-height:54px}.row:first-of-type{border-top:none}.row b{display:block;overflow-wrap:anywhere}.row small{color:#a9bac9}.row i{font-style:normal;color:#a9bac9;white-space:nowrap}.row a{white-space:nowrap}.msg{text-align:center;color:#a9bac9;padding:30px 0}</style></head><body><main id="m"><p class="msg">…</p></main>
-<script>(()=>{const K=${JSON.stringify(ok ? key : '')},W=${JSON.stringify(W)},$=document.getElementById('m');let sure=0;
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid #2a4054;min-height:54px}.row:first-of-type{border-top:none}.row b{display:block;overflow-wrap:anywhere}.row small{color:#a9bac9}.row i{font-style:normal;color:#a9bac9;white-space:nowrap}.row a{white-space:nowrap}.msg{text-align:center;color:#a9bac9;padding:30px 0}body{display:flex;flex-direction:column}main{flex:1 1 auto;height:auto;min-height:0;width:100%}</style></head><body>${secNote(nl)}<main id="m"><p class="msg">…</p></main>
+<script nonce="${N}">(()=>{const K=${jsOut(ok ? key : '')},W=${jsOut(W)},$=document.getElementById('m');let sure=0;
 const e=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),msg=t=>{$.innerHTML='<p class="msg">'+t+'</p>'};
 const call=async op=>{try{const r=await fetch('/api/group',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({key:K,op})});return await r.json()}catch(x){return null}};
 const draw=j=>{if(!j)return msg(W.off);if(j.left)return msg(W.left);if(!j.ok)return msg(j.error==='gone'?W.gone:W.off);
@@ -55,5 +57,5 @@ $.innerHTML=j.in?'<button class="t" data-op="leave">'+W.leave+'</button><section
 :'<button class="on" data-op="join">'+W.join+'</button><p class="sub">'+j.n+' '+(j.n===1?W.pl1:W.pl)+'</p>'+'<p class="sub">'+(j.by?e(j.by)+' '+W.ask:W.one)+'</p><h1>'+e(j.name)+'</h1>';$.scrollTop=0};
 $.addEventListener('click',async x=>{const b=x.target.closest('button[data-op]');if(!b)return;if(b.dataset.op==='leave'&&!sure){sure=1;b.textContent=W.sure;return}b.disabled=true;sure=0;const j=await call(b.dataset.op);if(j)draw(j);else b.disabled=false});
 if(K)call('get').then(draw);else msg(W.gone);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&K&&!sure)call('get').then(j=>{if(j)draw(j)})})})()</script></body></html>`;
-  return new Response(req.method === 'HEAD' ? null : html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'" } });
+  return new Response(req.method === 'HEAD' ? null : html, { headers: pageHeaders(N, { 'cache-control': 'no-store' }) });
 }
