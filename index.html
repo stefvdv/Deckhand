@@ -2723,6 +2723,9 @@ html.desk .page-cap > .cap-ur{order:8;display:inline-flex !important;align-items
 @media (hover:hover){ .cap-ur button:not(:disabled):hover{background:var(--brass-glow);} }
 .toast{position:fixed;bottom:78px;left:50%;transform:translateX(-50%);background:var(--panel-2);border:2px solid var(--brass-dim);color:var(--ink-text);padding:9px 16px;border-radius:20px;font-size:13.5px;z-index:10090;box-shadow:0 6px 18px rgba(0,0,0,0.4); opacity:0; pointer-events:none;transition:opacity 0.25s, transform 0.25s;white-space:pre-line;max-width:min(86vw,420px);text-align:left;}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(-4px);}
+#czLayer{position:fixed;inset:0;z-index:9990;background:rgba(0,0,0,0);touch-action:none;overflow:hidden;-webkit-user-select:none;user-select:none;}
+#czLayer .cz-box{position:absolute;transform-origin:0 0;will-change:transform;}
+#czLayer .cz-box img{position:absolute;left:50%;top:50%;max-width:none;display:block;border-radius:4.75% / 3.5%;-webkit-touch-callout:none;pointer-events:none;}
 .card-preview-backdrop{position:fixed;inset:0;background:rgba(0,0,0,0.82);z-index:150;display:flex;align-items:center;justify-content:center;padding:10px;}
 /* 1.36: a card opened from the judge page (z 9600) or from a floating
    Extras panel (z 1201) shows on top of them */
@@ -4491,7 +4494,7 @@ html.desk :is(.sr-tile, .sc-tile, .vg-card, .col-tile) img{cursor:zoom-in;}
 .life-card-v2.bas .life-face > .tap-zone .tap-glyph{font:500 clamp(56px, 28cqmin, 88px)/1 'Inter',sans-serif;color:#fff;text-shadow:0 0 3px #000, 0 2px 10px rgba(0,0,0,0.9);}
 /* 3.15: the confirm's OK always reads; its words stay clear of the corner x */
 #inAppConfirm #iacOk{-webkit-text-fill-color:#241A04 !important;color:#241A04 !important;}
-#inAppConfirm .deckpick:has(> .desk-x) .iac-msg{padding-right:34px;}
+.deckpick-scrim > .desk-x, .modal-backdrop > .desk-x{z-index:30;box-shadow:0 2px 8px rgba(0,0,0,0.45);}   /* 4.150: on the window's corner */
 .lrot-map{display:grid;gap:4px;margin:10px auto 8px;grid-auto-rows:1fr;grid-auto-columns:1fr;}
 .lrot-cell{border:0;border-radius:8px;padding:0;display:flex;align-items:center;justify-content:center;min-width:0;min-height:0;overflow:hidden;cursor:pointer;color:#fff;}
 .lrot-cell b{display:inline-block;font-size:11px;font-weight:700;padding:0 2px 3px;border-bottom:3px solid #fff;white-space:nowrap;transition:transform .2s;}
@@ -12901,10 +12904,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.149';
+const APP_VERSION = '4.150';
 const CHANGELOG_NOTES = {
-  en: ['Windows: hints now show in front', 'Game night: missing choice lights up'],
-  nl: ['Vensters: melding staat nu ervoor', 'Speelavond: wat ontbreekt licht op']
+  en: ['Card page: pinch to zoom the card', 'Card page: a tap no longer zooms', 'PC: close cross sits on the corner', 'PC: cross no longer covers buttons', 'PC: cross stays after a redraw'],
+  nl: ['Kaartpagina: knijp om in te zoomen', 'Kaartpagina: tik zoomt niet meer', 'Pc: sluitkruisje staat op de hoek', 'Pc: kruisje ligt niet meer over knoppen', 'Pc: kruisje blijft na opnieuw tekenen']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -12913,6 +12916,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-30';
 const CHANGELOG_HISTORY = [
+  { v: '4.149', d: '2026-12-30', en: ['Windows: hints now show in front', 'Game night: missing choice lights up'], nl: ['Vensters: melding staat nu ervoor', 'Speelavond: wat ontbreekt licht op'] },
   { v: '4.148', d: '2026-12-30', en: ['Calendar: + asks game night or days', 'Game night: invite any friend, any day', 'Game night: invite outside the app too', 'Day: Invite is always there'], nl: ['Agenda: + vraagt speelavond of dagen', 'Speelavond: elke vriend, elke dag', 'Speelavond: ook buiten de app uitnodigen', 'Dag: Nodig uit staat er altijd'] },
   { v: '4.147', d: '2026-12-30', en: ['Calendar: link for people without app', 'Guests fill in their days on the web', 'Open a game night to your link', 'Guests join and read the results'], nl: ['Agenda: link voor wie geen app heeft', 'Gasten vullen op het web hun dagen in', 'Zet een speelavond open voor je link', 'Gasten doen mee en lezen de uitslagen'] },
   { v: '4.146', d: '2026-12-30', en: ['Friends: My profile no longer floats'], nl: ['Vrienden: Mijn profiel zweeft niet meer'] },
@@ -34169,7 +34173,8 @@ function renderCardSheet(d, card, loc, idx){
 
   pinSheetToFoot(el);
   requestAnimationFrame(()=>fitSheetTitle(el.querySelector('.topbar .sheet-title')));
-  document.getElementById('dcImg')?.addEventListener('click', ()=>showCardPreview(card, cardImageLarge(card)));
+  document.getElementById('dcImg')?.addEventListener('click', (e)=>{ if(tapByTouch(e)) return; showCardPreview(card, cardImageLarge(card)); });   // 4.150: touch pinches instead
+  cardPinchWire(el);
   csHoldShare(document.getElementById('dcImg'), card, cardCmtFn(d, card));   // 4.45; 4.112: the comments too
   try{ csInfoPanel(el, { card, d, loc }); }catch(e){}
   try{ csFootNav(el); }catch(e){}   // 4.51
@@ -39010,7 +39015,8 @@ function openCardInfo(card, opts){
   </div>`);
   pinSheetToFoot(el);
   requestAnimationFrame(()=>fitSheetTitle(el.querySelector('.topbar .sheet-title')));
-  document.getElementById('ciImg').addEventListener('click', ()=>showCardPreview(card, colIdx!=null ? cardImageLargeRaw(card) : cardImageLarge(card)));
+  document.getElementById('ciImg').addEventListener('click', (e)=>{ if(tapByTouch(e)) return; showCardPreview(card, colIdx!=null ? cardImageLargeRaw(card) : cardImageLarge(card)); });   // 4.150: touch pinches instead
+  cardPinchWire(el);
   csHoldShare(document.getElementById('ciImg'), card);   // 4.45
   if(fbx) colFbCardWire(el, card, fbx);
   wireCombosButton(el, card);
@@ -40200,6 +40206,91 @@ function csShareItems(card){
 function csShareMenuAt(x, y, card, say){
   const w = say ? 220 : 170, l = Math.max(8, Math.min(x - w / 2, window.innerWidth - 8 - w));
   openTileMenu({ getBoundingClientRect: ()=>({ left: l, right: l + w, top: y - 12, bottom: y + 12, width: w, height: 24 }) }, (say ? [{ label: mIco('chat') + (appLang() === 'nl' ? 'Reageer op deze kaart' : 'Comment on this card'), fn: say }] : []).concat(csShareItems(card)));
+}
+/* 4.150: pinch on the card in the card detail view. The card grows under
+   the two fingers in a layer of its own, over the page: one finger moves it,
+   pinching back or a tap lets it go, and so does a back press. The page
+   beneath stands still meanwhile. A tap on the card no longer opens the big
+   card (a mouse click still does: a mouse cannot pinch). */
+let _cz = null, _tchAt = 0;
+document.addEventListener('touchend', ()=>{ _tchAt = Date.now(); }, { capture: true, passive: true });
+function tapByTouch(e){ return e && e.pointerType ? e.pointerType !== 'mouse' : Date.now() - _tchAt < 700; }
+function cardPinchWire(el){
+  if(!el || el._pz) return; el._pz = true;
+  el.addEventListener('touchstart', (e)=>{
+    if(_cz || e.touches.length !== 2) return;
+    const hero = el.querySelector('main.card-detail .cd-hero'); if(!hero) return;
+    if(![...e.touches].some(t=>hero.contains(t.target))) return;   // at least one finger on the card
+    czOpen(hero, e);
+  }, { passive: true });
+}
+function czOpen(hero, e){
+  const img = hero && (hero.tagName === 'IMG' ? hero : dfcImgOf(hero)); if(!img || _cz) return;
+  const r = img.getBoundingClientRect(); if(r.width < 60 || r.height < 60) return;
+  // what the first finger had begun (the card row, the page's drag, a long press) lets go
+  try{ e.touches[0].target.dispatchEvent(new Event('touchcancel', { bubbles: true })); }catch(err){}
+  (hero.tagName === 'IMG' ? [hero] : [...hero.querySelectorAll('img')]).forEach(i=>{ try{ i.dispatchEvent(new Event('pointercancel')); }catch(err){} });
+  const lay = document.createElement('div'); lay.id = 'czLayer';
+  const box = document.createElement('span'); box.className = 'cz-box';
+  box.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;`;
+  const pic = document.createElement('img'); pic.alt = ''; pic.draggable = false; if(img.classList.contains('wb-card')) pic.className = 'wb-card';
+  pic.src = img.currentSrc || img.src;
+  // a turned card keeps its turn; a zoomed page (PC) its size
+  const ow = img.offsetWidth || r.width, oh = img.offsetHeight || r.height, k = Math.sqrt((r.width * r.height) / (ow * oh)) || 1, tf = getComputedStyle(img).transform;
+  pic.style.cssText = `width:${ow * k}px;height:${oh * k}px;transform:translate(-50%,-50%)${tf && tf !== 'none' ? ' ' + tf : ''};`;
+  box.appendChild(pic); lay.appendChild(box); document.body.appendChild(lay);
+  const Z = _cz = { lay, box, s: 1, tx: 0, ty: 0, g: null, tap: false, t0: 0, pushed: false };
+  const apply = ()=>{ box.style.transform = `translate(${Z.tx}px,${Z.ty}px) scale(${Z.s})`; lay.style.backgroundColor = `rgba(0,0,0,${Math.max(0, Math.min(0.8, (Z.s - 1) * 1.2)).toFixed(3)})`; };
+  const lim = (p, size, view)=>size <= view ? Math.max(0, Math.min(view - size, p)) : Math.max(view - size, Math.min(0, p));
+  const clamp = ()=>{   // the grown card never leaves the screen
+    if(Z.s <= 1.001){ Z.tx = Z.ty = 0; return; }
+    Z.tx = lim(r.left + Z.tx, r.width * Z.s, window.innerWidth) - r.left;
+    Z.ty = lim(r.top + Z.ty, r.height * Z.s, window.innerHeight) - r.top;
+  };
+  const base = (ts)=>{
+    if(ts.length >= 2){ const a = ts[0], b = ts[1]; Z.g = { n: 2, d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, mx: (a.clientX + b.clientX) / 2, my: (a.clientY + b.clientY) / 2, s: Z.s, tx: Z.tx, ty: Z.ty }; }
+    else if(ts.length === 1) Z.g = { n: 1, x: ts[0].clientX, y: ts[0].clientY, tx: Z.tx, ty: Z.ty };
+    else Z.g = null;
+  };
+  Z.onStart = (ev)=>{ ev.stopPropagation(); Z.tap = ev.touches.length === 1; Z.t0 = Date.now(); base(ev.touches); };
+  Z.onMove = (ev)=>{
+    ev.stopPropagation(); if(ev.cancelable) ev.preventDefault();
+    const ts = ev.touches, g = Z.g; if(!g) return;
+    if(ts.length >= 2 && g.n === 2){
+      const a = ts[0], b = ts[1], d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), mx = (a.clientX + b.clientX) / 2, my = (a.clientY + b.clientY) / 2;
+      const sc = Math.max(1, Math.min(4, g.s * d / g.d));
+      // the spot of the card between the fingers stays between the fingers
+      const px = (g.mx - r.left - g.tx) / g.s, py = (g.my - r.top - g.ty) / g.s;
+      Z.s = sc; Z.tx = mx - r.left - px * sc; Z.ty = my - r.top - py * sc; Z.tap = false;
+      clamp(); apply();
+    } else if(ts.length === 1 && g.n === 1){
+      const dx = ts[0].clientX - g.x, dy = ts[0].clientY - g.y;
+      if(Math.hypot(dx, dy) > 8) Z.tap = false;
+      if(Z.s > 1){ Z.tx = g.tx + dx; Z.ty = g.ty + dy; clamp(); apply(); }
+    } else base(ts);
+  };
+  Z.onEnd = (ev)=>{
+    ev.stopPropagation(); if(ev.cancelable) ev.preventDefault();   // no click on what lies beneath
+    if(ev.touches.length){ base(ev.touches); return; }
+    Z.g = null;
+    if(Z.s < 1.06 || (Z.tap && ev.type === 'touchend' && Date.now() - Z.t0 < 350)){ czClose(); return; }
+    Z.tap = false;
+    if(!Z.pushed){ Z.pushed = true; pushOverlay('cardzoom', ()=>czClose(true)); }   // a back press lets the card go first
+  };
+  document.addEventListener('touchstart', Z.onStart, { capture: true, passive: true });
+  document.addEventListener('touchmove', Z.onMove, { capture: true, passive: false });
+  document.addEventListener('touchend', Z.onEnd, { capture: true, passive: false });
+  document.addEventListener('touchcancel', Z.onEnd, { capture: true, passive: false });
+  base(e.touches); apply();
+}
+function czClose(fromLadder){
+  const Z = _cz; if(!Z) return; _cz = null;
+  document.removeEventListener('touchstart', Z.onStart, true); document.removeEventListener('touchmove', Z.onMove, true);
+  document.removeEventListener('touchend', Z.onEnd, true); document.removeEventListener('touchcancel', Z.onEnd, true);
+  if(Z.pushed && !fromLadder){ const top = state.overlayStack[state.overlayStack.length - 1]; if(top && top.id === 'cardzoom'){ top.closeFn = ()=>{}; try{ closeTopOverlay(); }catch(e){} } }
+  Z.box.style.transition = 'transform .18s ease-out'; Z.lay.style.transition = 'background-color .18s ease-out';
+  Z.box.style.transform = 'translate(0px,0px) scale(1)'; Z.lay.style.backgroundColor = 'rgba(0,0,0,0)';
+  setTimeout(()=>Z.lay.remove(), 320);   // it stays a moment: the tap that let go reaches nothing beneath
 }
 function csHoldShare(img, card, say){
   if(!img || img.dataset.hold) return;
@@ -60128,10 +60219,11 @@ try{
 function deskAddCross(n){
   try{
     if(!n.matches || !n.matches('.deckpick-scrim, .modal-backdrop, #appointOverlay, #cutWhyOverlay')) return;
-    if(n.id === 'tourScrim') return;   // 1.50: the tour has its own Skip
-    const sheet = n.querySelector('.deckpick, .modal-sheet, .appoint-sheet');
-    if(!sheet || sheet.querySelector('.desk-x, #appointClose, #cwClose, .appoint-head .icon-btn')) return;
-    const x = document.createElement('button');
+    if(n.id === 'tourScrim' || n._dx) return;   // 1.50: the tour has its own Skip
+    const sheetOf = ()=>n.querySelector('.deckpick, .modal-sheet, .appoint-sheet');
+    const s0 = sheetOf();
+    if(!s0 || s0.querySelector('#appointClose, #cwClose, .appoint-head .icon-btn')) return;
+    const x = document.createElement('button'); n._dx = x;
     x.type = 'button'; x.className = 'desk-x'; x.textContent = '✕';
     x.title = appLang() === 'nl' ? 'Sluiten' : 'Close';
     x.addEventListener('click', (e)=>{
@@ -60140,26 +60232,24 @@ function deskAddCross(n){
       try{ n.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); }catch(err){}
       setTimeout(()=>{ if(n.isConnected){ const c = n.querySelector('#iacCancel, #iapCancel, #cancelBtn, .dp-cancel'); if(c) c.click(); } }, 60);
     });
-    sheet.style.position = sheet.style.position || 'relative';
-    sheet.appendChild(x);
-    // 3.23: a sheet that scrolls would carry its cross away -- on the first
-    // scroll it moves onto the backdrop, pinned to the sheet's top-right
+    /* 4.150: the cross sits ON the window's top-right corner, on the backdrop,
+       mostly outside the window. Inside the window it lay over a button or
+       the words of the window's head; a window that was drawn again lost it;
+       a window that scrolled carried it away. */
+    let ro = null, seen = null;
     const pin = ()=>{
-      if(!x.isConnected || !sheet.isConnected){ window.removeEventListener('resize', pin); return; }
+      if(!n.isConnected){ window.removeEventListener('resize', pin); try{ ro && ro.disconnect(); }catch(err){} return; }
+      const sheet = sheetOf(); if(!sheet){ x.remove(); return; }
+      if(x.parentElement !== n) n.appendChild(x);
+      if(sheet !== seen){ seen = sheet; try{ ro && ro.disconnect(); ro = new ResizeObserver(pin); ro.observe(sheet); }catch(err){} }
       const r = sheet.getBoundingClientRect(), b = n.getBoundingClientRect();
-      x.style.position = 'absolute';
-      x.style.top = Math.round(r.top - b.top + 8) + 'px';
-      x.style.left = Math.round(r.right - b.left - 8 - x.offsetWidth) + 'px';
       x.style.right = 'auto';
-      x.style.zIndex = 30;
+      x.style.top = Math.max(4, Math.round(r.top - b.top - 20)) + 'px';
+      x.style.left = Math.min(Math.round(b.width - 38), Math.round(r.right - b.left - 14)) + 'px';
     };
-    const lift = ()=>{
-      if(x.parentElement === n) return;
-      n.appendChild(x); pin(); setTimeout(pin, 400);
-      window.addEventListener('resize', pin);
-      try{ new ResizeObserver(pin).observe(sheet); }catch(err){}
-    };
-    sheet.addEventListener('scroll', lift, { passive: true });
+    pin(); requestAnimationFrame(pin); setTimeout(pin, 260); setTimeout(pin, 520);
+    window.addEventListener('resize', pin);
+    new MutationObserver(()=>{ pin(); setTimeout(pin, 80); }).observe(n, { childList: true });   // drawn again: the cross comes back
   }catch(e){}
 }
 
@@ -60333,6 +60423,7 @@ const cardZoom = (function(){
     box.innerHTML = '<img id="cardZoomImg" alt=""><span class="cz-price" hidden></span>';
     document.body.appendChild(box);
     box.addEventListener('click', (e)=>{ e.stopPropagation(); hide(); });
+    box.addEventListener('touchstart', (e)=>{ if(e.touches.length === 2) czOpen(box.querySelector('img'), e); }, { passive: true });   // 4.150
     return box;
   };
   const show = (src, x, y, card, name)=>{
