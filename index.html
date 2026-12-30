@@ -4487,7 +4487,9 @@ html.desk :is(.sr-tile, .sc-tile, .vg-card, .col-tile) img{cursor:zoom-in;}
 .lset-acts > button .ib{font-size:18px;line-height:1;display:inline-flex;}
 .lset-acts > button .ib svg{width:20px;height:20px;}
 /* 3.15 Basic: whoever begins lights up for a moment */
-.life-card-v2.start-glow{box-shadow:0 0 0 3px var(--gold), 0 0 30px 6px rgba(232,190,88,0.5);filter:brightness(1.25);z-index:4;}
+.life-card-v2.start-glow{filter:brightness(1.25);z-index:4;}
+/* 4.152: the ring sits INSIDE the tile -- the cell cuts off anything outside it, so the old ring never showed */
+.life-card-v2.start-glow::after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:5;box-shadow:inset 0 0 0 4px var(--gold), inset 0 0 34px 6px rgba(232,190,88,0.55);}
 .life-card-v2.bas{transition:filter .6s, box-shadow .6s;}
 /* 3.15 Basic: the − and + look like Advanced's: big, white, centred on each half */
 .life-card-v2.bas .life-face > .tap-zone{justify-content:center;}
@@ -12910,10 +12912,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.151';
+const APP_VERSION = '4.152';
 const CHANGELOG_NOTES = {
-  en: ['Play together: game nights on one page', 'Game night: chat and life counter there', 'Security: shared pages locked down', 'Invite link asks before you are friends', 'Account: secured, how is behind the i'],
-  nl: ['Samen spelen: speelavonden op één pagina', 'Speelavond: chat en life counter erbij', 'Veiligheid: deelpagina’s dichtgezet', 'Uitnodigingslink vraagt eerst om akkoord', 'Account: beveiligd, uitleg achter de i']
+  en: ['Basic: arrow shows who goes first', 'Basic: gold ring on who goes first', 'Basic: mark stays until the first tap', 'New game clears the old mark'],
+  nl: ['Basis: pijl wijst naar wie begint', 'Basis: gouden rand om wie begint', 'Basis: blijft staan tot de eerste tik', 'Nieuw potje wist de oude markering']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -12922,6 +12924,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-30';
 const CHANGELOG_HISTORY = [
+  { v: '4.151', d: '2026-12-30', en: ['Play together: game nights on one page', 'Game night: chat and life counter there', 'Security: shared pages locked down', 'Invite link asks before you are friends', 'Account: secured, how is behind the i'], nl: ['Samen spelen: speelavonden op één pagina', 'Speelavond: chat en life counter erbij', 'Veiligheid: deelpagina’s dichtgezet', 'Uitnodigingslink vraagt eerst om akkoord', 'Account: beveiligd, uitleg achter de i'] },
   { v: '4.150', d: '2026-12-30', en: ['Card page: pinch to zoom the card', 'Card page: a tap no longer zooms', 'PC: close cross sits on the corner', 'PC: cross no longer covers buttons', 'PC: cross stays after a redraw'], nl: ['Kaartpagina: knijp om in te zoomen', 'Kaartpagina: tik zoomt niet meer', 'Pc: sluitkruisje staat op de hoek', 'Pc: kruisje ligt niet meer over knoppen', 'Pc: kruisje blijft na opnieuw tekenen'] },
   { v: '4.149', d: '2026-12-30', en: ['Windows: hints now show in front', 'Game night: missing choice lights up'], nl: ['Vensters: melding staat nu ervoor', 'Speelavond: wat ontbreekt licht op'] },
   { v: '4.148', d: '2026-12-30', en: ['Calendar: + asks game night or days', 'Game night: invite any friend, any day', 'Game night: invite outside the app too', 'Day: Invite is always there'], nl: ['Agenda: + vraagt speelavond of dagen', 'Speelavond: elke vriend, elke dag', 'Speelavond: ook buiten de app uitnodigen', 'Dag: Nodig uit staat er altijd'] },
@@ -54805,13 +54808,14 @@ async function animatedHighRoll(mode){
   if(mode !== 'high' && proStage() === 'spin'){ state.life.pro.stage = 'mull'; state.life.pro.first = winner; }   // 2.89
   renderLifeGrid();
 }
-/* 3.15 Basic: the player who begins lights up -- for a minute, or until the
-   first real input (opening the menu does not count) */
+/* 3.15 Basic: the player who begins lights up -- until the first real input
+   (opening the menu does not count); 4.152: ten minutes at most, not one --
+   mulligans take longer than a minute -- and the hub's arrow points there */
 let _lgT = 0;
 function lifeGlowStart(i){
-  state.life.startGlow = { i, until: Date.now() + 60000 };
+  state.life.startGlow = { i, until: Date.now() + 600000 };
   clearTimeout(_lgT);
-  _lgT = setTimeout(lifeGlowEnd, 60000);
+  _lgT = setTimeout(lifeGlowEnd, 600000);
 }
 function lifeGlowIs(i){
   const g = state.life && state.life.startGlow;
@@ -54821,6 +54825,7 @@ function lifeGlowEnd(){
   if(!state.life || !state.life.startGlow) return;
   state.life.startGlow = null; clearTimeout(_lgT);
   document.querySelectorAll('#lifeGrid .life-card-v2.start-glow').forEach(c=>c.classList.remove('start-glow'));
+  if(!proOn()) document.getElementById('lifeHubArrow')?.remove();
 }
 document.addEventListener('pointerdown', (e)=>{
   if(!state.life || !state.life.startGlow) return;
@@ -54916,6 +54921,7 @@ function doRestartLife(o){
   state.life.turnIdx = null;
   state.life.startIdx = null;
   state.life.turnNum = 1;
+  lifeGlowEnd();   // 4.152: a new game no longer keeps the old game's mark of who begins
   ensureLifePlayers();
   lifeLog('↺ Game restarted.');
   if(o.noSetup) return;
@@ -57344,7 +57350,7 @@ function proHubPlace(){
   const cog = document.getElementById('lifeCogBtn');
   if(!cog) return;
   let el = document.getElementById('lifeProHub');
-  if(proStage() !== 'play' && !(proStage() === 'mull' && state.life.turnIdx != null)){ if(el) el.remove(); document.getElementById('lifeHubArrow')?.remove(); return; }
+  if(proStage() !== 'play' && !(proStage() === 'mull' && state.life.turnIdx != null)){ if(el) el.remove(); basHubArrow(cog); return; }
   const L = state.life, P = L.pro, nl = proNL();
   let fresh = false;
   if(!el){ el = document.createElement('span'); el.id = 'lifeProHub'; el.innerHTML = '<em></em><b></b><i></i>'; el.style.transition = 'none'; el.style.transform = `rotate(${_proHubDeg}deg)`; cog.appendChild(el); fresh = true; }
@@ -57367,6 +57373,19 @@ function proHubPlace(){
     _proArrTo = near(Math.round(ang), _proArrDeg == null ? _proHubDeg : _proArrDeg);
   } else if(fresh){ void el.offsetWidth; el.style.transition = ''; }
   proHubArrow(cog, !!card);
+}
+/* 4.152 Basic: the same arrow, at whoever begins, for as long as that tile
+   lights up */
+function basHubArrow(cog){
+  const g = state.life && state.life.startGlow;
+  const card = g && !proOn() && !state.life.spinning && Date.now() < g.until ? document.querySelector(`#lifeGrid .life-card-v2[data-idx="${g.i}"]`) : null;
+  if(!card){ document.getElementById('lifeHubArrow')?.remove(); return; }
+  const a = cog.getBoundingClientRect(), b = card.getBoundingClientRect();
+  const dx = (b.left + b.width / 2) - (a.left + a.width / 2), dy = (b.top + b.height / 2) - (a.top + a.height / 2);
+  let ang = Math.round(Math.atan2(-dx, dy) * 180 / Math.PI);
+  if(_proArrDeg != null){ while(ang - _proArrDeg > 180) ang -= 360; while(ang - _proArrDeg < -180) ang += 360; }
+  _proArrTo = ang;
+  proHubArrow(cog, true);
 }
 /* 3.0: a small triangle outside the ring, turning with the hub toward the
    player whose turn it is */
