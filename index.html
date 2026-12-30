@@ -2721,7 +2721,7 @@ html.desk .page-cap > .cap-ur{order:8;display:inline-flex !important;align-items
 .cap-ur button{background:none;border:none;color:var(--icon-pl, var(--main-lt));padding:0 10px;display:flex;align-items:center;cursor:pointer;}
 .cap-ur button + button{border-left:2px solid var(--brass);}
 @media (hover:hover){ .cap-ur button:not(:disabled):hover{background:var(--brass-glow);} }
-.toast{position:fixed;bottom:78px;left:50%;transform:translateX(-50%);background:var(--panel-2);border:2px solid var(--brass-dim);color:var(--ink-text);padding:9px 16px;border-radius:20px;font-size:13.5px;z-index:200;box-shadow:0 6px 18px rgba(0,0,0,0.4); opacity:0; pointer-events:none;transition:opacity 0.25s, transform 0.25s;white-space:pre-line;max-width:min(86vw,420px);text-align:left;}
+.toast{position:fixed;bottom:78px;left:50%;transform:translateX(-50%);background:var(--panel-2);border:2px solid var(--brass-dim);color:var(--ink-text);padding:9px 16px;border-radius:20px;font-size:13.5px;z-index:10090;box-shadow:0 6px 18px rgba(0,0,0,0.4); opacity:0; pointer-events:none;transition:opacity 0.25s, transform 0.25s;white-space:pre-line;max-width:min(86vw,420px);text-align:left;}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(-4px);}
 .card-preview-backdrop{position:fixed;inset:0;background:rgba(0,0,0,0.82);z-index:150;display:flex;align-items:center;justify-content:center;padding:10px;}
 /* 1.36: a card opened from the judge page (z 9600) or from a floating
@@ -6524,6 +6524,9 @@ html:not(.desk) .cal-w{flex:1 0 auto;max-height:112px;}
 .cal-time input{width:100%;box-sizing:border-box;height:46px;margin:0;padding:0 12px;border-radius:12px;border:1px solid var(--hair-2);background:var(--field);color:var(--ink-text);font-family:'Inter',sans-serif;font-size:16px;font-weight:600;}
 .cal-fm > button{min-height:40px;}
 .cal-vis > button, .cal-host > button{display:flex;align-items:center;gap:8px;}
+.cal-need > button, .cal-need.cal-pl{animation:calNeed .45s ease-in-out 3;}   /* 4.149: what is still missing lights up */
+@keyframes calNeed{50%{border-color:var(--brass);box-shadow:0 0 0 2px var(--brass);}}
+.cal-pl{border-radius:14px;}
 .cal-vis .ib, .cal-host .ib{flex:none;margin:0;width:20px;height:20px;}
 .cal-vis .ib svg, .cal-host .ib svg{width:20px;height:20px;}
 .cal-pl{gap:6px;}
@@ -12898,10 +12901,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.148';
+const APP_VERSION = '4.149';
 const CHANGELOG_NOTES = {
-  en: ['Calendar: + asks game night or days', 'Game night: invite any friend, any day', 'Game night: invite outside the app too', 'Day: Invite is always there'],
-  nl: ['Agenda: + vraagt speelavond of dagen', 'Speelavond: elke vriend, elke dag', 'Speelavond: ook buiten de app uitnodigen', 'Dag: Nodig uit staat er altijd']
+  en: ['Windows: hints now show in front', 'Game night: missing choice lights up'],
+  nl: ['Vensters: melding staat nu ervoor', 'Speelavond: wat ontbreekt licht op']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -12910,6 +12913,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-30';
 const CHANGELOG_HISTORY = [
+  { v: '4.148', d: '2026-12-30', en: ['Calendar: + asks game night or days', 'Game night: invite any friend, any day', 'Game night: invite outside the app too', 'Day: Invite is always there'], nl: ['Agenda: + vraagt speelavond of dagen', 'Speelavond: elke vriend, elke dag', 'Speelavond: ook buiten de app uitnodigen', 'Dag: Nodig uit staat er altijd'] },
   { v: '4.147', d: '2026-12-30', en: ['Calendar: link for people without app', 'Guests fill in their days on the web', 'Open a game night to your link', 'Guests join and read the results'], nl: ['Agenda: link voor wie geen app heeft', 'Gasten vullen op het web hun dagen in', 'Zet een speelavond open voor je link', 'Gasten doen mee en lezen de uitslagen'] },
   { v: '4.146', d: '2026-12-30', en: ['Friends: My profile no longer floats'], nl: ['Vrienden: Mijn profiel zweeft niet meer'] },
   { v: '4.145', d: '2026-12-30', en: ['Settings: game nights in your calendar', 'Calendar link for iPad, iPhone, Mac, pc'], nl: ['Instellingen: speelavonden in je agenda', 'Agenda-link voor iPad, iPhone, Mac en pc'] },
@@ -26937,8 +26941,9 @@ function openCalInvite(k, opt){
       st.web = !st.web; if(document.getElementById('calInv')) draw(); });
     el.querySelector('#ciGo').addEventListener('click', async (e)=>{
       keep();
-      if(!st.to.size && !st.web){ toast(T('Kies wie je uitnodigt.', 'Choose who to invite.')); return; }
-      if(st.host == null){ toast(T('Kies eerst of je kan hosten.', 'First choose whether you can host.')); return; }
+      const need = (sel, msg)=>{ const x = el.querySelector(sel); if(x){ x.classList.remove('cal-need'); void x.offsetWidth; x.classList.add('cal-need'); x.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } toast(msg); };   // 4.149: show what is missing
+      if(!st.to.size && !st.web){ need('.cal-pl', T('Kies wie je uitnodigt.', 'Choose who to invite.')); return; }
+      if(st.host == null){ need('.cal-host', T('Kies eerst: kan je hosten of niet?', 'First choose: can you host or not?')); return; }
       if(st.f === st.t){ toast(T('Van en tot zijn gelijk.', 'From and until are the same.')); return; }
       if(st.d < calToday()){ toast(T('Die dag is al voorbij.', 'That day has passed.')); return; }
       const bt = e.currentTarget; bt.disabled = true;
