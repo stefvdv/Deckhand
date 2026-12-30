@@ -20,6 +20,7 @@ import { onGameApi, onGamePage, onDeckImport } from './games.js';   // 2.89: sha
 import { onFormat } from './format.js';
 import { onBrackets } from './brackets.js';
 import { onProfileApi, agendaDaily } from './profiles.js';
+import { agendaFeed } from './agenda.js';
 import { onBackupApi } from './backup.js';   // 4.67: only wipes what 4.66 sent (backups stay on the phone now)
 import { onAccountApi } from './accounts.js';   // 4.75: sign in with Google
 import { onWantsApi } from './wants.js';   // 4.8: a shared Wants list
@@ -188,6 +189,13 @@ export default {
       if(path === '/api/maker') return onMaker(req, env, json);   // 4.13: the maker panel follows the maker's profile
       if(path === '/api/release'){ const r = await onRelease(req, env, json); versionKick(env, ctx, true); return r; }
       if(path === '/api/push') return onPushApi(req, env, json, underLimit, await sha(req.headers.get('cf-connecting-ip') || ''));
+      if(path.startsWith('/api/cal/')){   // 4.145: a player's own calendar link, read by their calendar app
+        const m = /^\/api\/cal\/([0-9a-f]{32})\.ics$/.exec(path), no = ()=>new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
+        if(!m || (req.method !== 'GET' && req.method !== 'HEAD')) return no();
+        if(!(await underLimit(env.DB, 'calfeed|' + await sha(req.headers.get('cf-connecting-ip') || ''), 1500))) return new Response('Too many requests', { status: 429 });
+        const ics = await agendaFeed(env.DB, m[1]); if(ics == null) return no();
+        return new Response(req.method === 'HEAD' ? null : ics, { headers: { 'content-type': 'text/calendar; charset=utf-8', 'content-disposition': 'inline; filename="deckhand.ics"', 'cache-control': 'private, max-age=600', 'x-robots-tag': 'noindex' } });
+      }
       if(path.startsWith('/federation/')){ const r = await onFederation(req, env, path, underLimit); fedAfter(env, ctx); pushAfter(env, ctx); return r; }
       if(path === '/api/federation') return onFederationApi(req, env, json, underLimit);
       if(path === '/api/public' || path.startsWith('/api/public/')) return onPublicApi(req, env, path, json, underLimit);

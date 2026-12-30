@@ -15,6 +15,13 @@
    member is told once (they may keep a copy on their own device, or turn the
    group into a playgroup), and a few days later all of it is erased.
 
+   4.145: a calendar link, for devices whose calendar the app cannot reach
+   (iPad, iPhone, Mac, a pc). A player switches it on and gets a secret
+   address; the calendar app asks that address for the game nights that are
+   agreed on (text/calendar). Whoever has the address can read them, so it
+   is long, random, and gone the moment the player switches it off.
+     ag_feed (tok)      the secret of a link -> whose game nights, and in which language
+
    Days are the player's own calendar days (YYYY-MM-DD) and times their own
    clock (HH:MM): players who meet at a table share a clock.
    Read through /api/profile { action: 'cal', op }. */
@@ -37,7 +44,9 @@ export function agendaTables(db){
     db.prepare('CREATE INDEX IF NOT EXISTS ag_slot_d ON ag_slot (d)'),
     db.prepare("CREATE TABLE IF NOT EXISTS ag_ses (id TEXT PRIMARY KEY, own TEXT NOT NULL, d TEXT NOT NULL, doc TEXT NOT NULL, u INTEGER NOT NULL DEFAULT 0)"),
     db.prepare('CREATE TABLE IF NOT EXISTS ag_in (pid TEXT NOT NULL, id TEXT NOT NULL, d TEXT NOT NULL, PRIMARY KEY (pid, id))'),
-    db.prepare("CREATE TABLE IF NOT EXISTS ag_msg (id TEXT NOT NULL, n INTEGER NOT NULL, pid TEXT NOT NULL, t INTEGER NOT NULL, k TEXT NOT NULL DEFAULT 'm', x TEXT NOT NULL, PRIMARY KEY (id, n))")
+    db.prepare("CREATE TABLE IF NOT EXISTS ag_msg (id TEXT NOT NULL, n INTEGER NOT NULL, pid TEXT NOT NULL, t INTEGER NOT NULL, k TEXT NOT NULL DEFAULT 'm', x TEXT NOT NULL, PRIMARY KEY (id, n))"),
+    db.prepare('CREATE TABLE IF NOT EXISTS ag_feed (tok TEXT PRIMARY KEY, pid TEXT NOT NULL, nl INTEGER NOT NULL DEFAULT 0, t INTEGER NOT NULL DEFAULT 0)'),
+    db.prepare('CREATE INDEX IF NOT EXISTS ag_feed_pid ON ag_feed (pid)')
   ]).catch(e=>{ made = null; throw e; }));
 }
 const slotOut = (r)=>({ d: r.d, f: r.f, t: r.t, fmt: r.fmt ? r.fmt.split(',') : [], vis: r.vis === 'f' ? 'f' : r.vis.split(',') });
@@ -121,6 +130,16 @@ export async function agendaOp(db, b, who, api){
     for(const x of Object.keys(inv)) await api.push(x, ps[x], { k: 'play', xid: s.id, d: s.d, f: s.f, host: s.host ? 1 : 0, x: (b.nl ? 'nodigt je uit om te spelen op ' : 'invites you to play on ') + playDay(s.d, b.nl) + ', ' + s.f });
     return { ok: true, ses: sesOut(s, pid) };
   }
+  if(op === 'feed'){   // 4.145: my calendar link; peek only tells whether there is one
+    const r = await db.prepare('SELECT tok FROM ag_feed WHERE pid = ?').bind(pid).first();
+    if(r){ if(!b.peek) await db.prepare('UPDATE ag_feed SET nl = ? WHERE tok = ?').bind(b.nl ? 1 : 0, r.tok).run(); return { ok: true, on: 1, tok: r.tok }; }
+    if(b.peek) return { ok: true, on: 0 };
+    if(!(await api.limit('agfeed|' + pid, 12))) return no('limit');
+    const tok = hex(16);
+    await db.prepare('INSERT INTO ag_feed (tok, pid, nl, t) VALUES (?, ?, ?, ?)').bind(tok, pid, b.nl ? 1 : 0, Date.now()).run();
+    return { ok: true, on: 1, tok, fresh: 1 };
+  }
+  if(op === 'feedoff'){ await db.prepare('DELETE FROM ag_feed WHERE pid = ?').bind(pid).run(); return { ok: true, on: 0 }; }
   const s = await sesGet(db, b.id);
   if(!s || (s.by !== pid && !(s.inv || {})[pid])) return no('gone');
   if(op === 'ses') return { ok: true, ses: sesOut(s, pid) };
@@ -210,6 +229,41 @@ export async function agendaSweep(db, tell){
   await db.batch([db.prepare('DELETE FROM ag_slot WHERE d < ?').bind(dayAt(-2)), db.prepare('DELETE FROM ag_msg WHERE id IN (SELECT id FROM ag_ses WHERE d < ?)').bind(old), db.prepare('DELETE FROM ag_ses WHERE d < ?').bind(old), db.prepare('DELETE FROM ag_in WHERE d < ?').bind(old)]);
 }
 /* an account goes: its days, its own invitations, and its name in those of others */
+/* 4.145: the game nights of one player as a calendar (iCalendar), for the
+   address in their calendar app. Times are the table's own clock, so they are
+   written without a time zone: 20:00 is 20:00 wherever the calendar is read. */
+const FLAB = { commander: 'Commander', admiral: 'Admiral', paupercommander: 'Pauper Commander', predh: 'PreDH', duel: 'Duel Commander', standard: 'Standard', pauper: 'Pauper', modern: 'Modern', legacy: 'Legacy', vintage: 'Vintage', premodern: 'Premodern' };
+const icsText = (v)=>String(v == null ? '' : v).replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([;,])/g, '\\$1').replace(/[\u0000-\u001f\u007f]/g, '');
+function icsFold(line){   // lines of at most 75 bytes, the rest on lines that begin with a space
+  const enc = new TextEncoder(); let out = '', cur = '', n = 0;
+  for(const ch of line){ const k = enc.encode(ch).length; if(n + k > 73){ out += cur + '\r\n '; cur = ''; n = 1; } cur += ch; n += k; }
+  return out + cur;
+}
+const icsAt = (d, hm, plus)=>{ const x = new Date(d + 'T00:00:00Z'); if(plus) x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10).replace(/-/g, '') + 'T' + hm.replace(':', '') + '00'; };
+const icsUtc = (t)=>new Date(t).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+export async function agendaFeed(db, tok){
+  if(!/^[0-9a-f]{32}$/.test(String(tok || ''))) return null;
+  await agendaTables(db);
+  const f = await db.prepare('SELECT pid, nl FROM ag_feed WHERE tok = ?').bind(tok).first(); if(!f) return null;
+  const pid = f.pid, nl = !!f.nl, T = (a, b)=>nl ? a : b;
+  const r = await db.prepare('SELECT s.doc, s.u FROM ag_in i JOIN ag_ses s ON s.id = i.id WHERE i.pid = ? AND i.d >= ? ORDER BY i.d').bind(pid, dayAt(-KEEP)).all();
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Deckhand//Play calendar//' + T('NL', 'EN'), 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:Deckhand', 'NAME:Deckhand', 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H'];
+  for(const x of r.results || []){
+    let s; try{ s = JSON.parse(x.doc); }catch(e){ continue; }
+    const yes = Object.keys(s.inv || {}).filter(p=>s.inv[p].st === 'ok');
+    if(s.off || !(s.by === pid ? yes.length > 0 : yes.includes(pid)) || !real(s.d) || !TIME.test(s.f) || !TIME.test(s.t)) continue;   // only what is agreed on
+    const names = [s.bn].concat(yes.map(p=>s.inv[p].n)).filter(Boolean), fm = (s.fmt || []).map(k=>FLAB[k] || k.charAt(0).toUpperCase() + k.slice(1)).join(', ');
+    const title = 'Magic' + (s.cn ? ': ' + s.cn : fm ? ' \u00b7 ' + fm : ''), where = !s.host ? '' : s.host === pid ? T('Bij mij', 'At mine') : T('Bij ', 'At ') + nameIn(s, s.host);
+    const about = (names.length ? T('Met ', 'With ') + names.join(', ') : '') + (s.note ? '\n' + s.note : '');
+    L.push('BEGIN:VEVENT', 'UID:' + s.id + '@deckhand', 'DTSTAMP:' + icsUtc(x.u || Date.now()), 'LAST-MODIFIED:' + icsUtc(x.u || Date.now()),
+      'DTSTART:' + icsAt(s.d, s.f), 'DTEND:' + icsAt(s.d, s.t, s.t <= s.f), 'SUMMARY:' + icsText(title));
+    if(where) L.push('LOCATION:' + icsText(where));
+    if(about) L.push('DESCRIPTION:' + icsText(about));
+    L.push('STATUS:CONFIRMED', 'TRANSP:OPAQUE', 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsText(title), 'TRIGGER:-PT1H', 'END:VALARM', 'END:VEVENT');
+  }
+  L.push('END:VCALENDAR');
+  return L.map(icsFold).join('\r\n') + '\r\n';
+}
 export async function agendaForget(db, pid){
   await agendaTables(db);
   const mine = (await db.prepare('SELECT id FROM ag_ses WHERE own = ?').bind(pid).all()).results || [], l = [db.prepare('DELETE FROM ag_slot WHERE pid = ?').bind(pid)];
@@ -219,12 +273,13 @@ export async function agendaForget(db, pid){
     delete s.inv[pid]; if(s.host === pid) s.host = ''; if(s.seen) delete s.seen[pid]; l.push(sesPut(db, s));
   }
   l.push(db.prepare('DELETE FROM ag_in WHERE pid = ?').bind(pid), db.prepare('DELETE FROM ag_msg WHERE pid = ?').bind(pid));   // what they wrote in a chat goes too
+  l.push(db.prepare('DELETE FROM ag_feed WHERE pid = ?').bind(pid));   // 4.145: and their calendar link stops
   await db.batch(l);
 }
 /* a profile from before the account moves into it */
 export async function agendaMove(db, from, to){
   await agendaTables(db);
-  const l = [db.prepare('UPDATE OR IGNORE ag_slot SET pid = ? WHERE pid = ?').bind(to, from)];
+  const l = [db.prepare('UPDATE OR IGNORE ag_slot SET pid = ? WHERE pid = ?').bind(to, from), db.prepare('UPDATE ag_feed SET pid = ? WHERE pid = ?').bind(to, from)];
   for(const x of (await db.prepare('SELECT id FROM ag_in WHERE pid = ?').bind(from).all()).results || []){
     const s = await sesGet(db, x.id); if(!s) continue;
     if(s.by === from) s.by = to; if(s.host === from) s.host = to;
