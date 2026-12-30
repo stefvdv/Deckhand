@@ -14,6 +14,7 @@ import { syncHandle } from './sync.js';
 import { kvStore } from './store.js';
 import { sendMail } from './mail.js';
 import { onDeckApi, onDeckPage } from './decks.js';
+import { onGroupApi, groupPage } from './fedgroups.js';   // 4.139: friends from mtgdeckhand.com in a playgroup
 import { onDraftApi, draftPage } from './draft.js';   // 4.127: a draft, live for the whole table
 import { onGameApi, onGamePage, onDeckImport } from './games.js';   // 2.89: shared games, deck import
 import { onFormat } from './format.js';
@@ -196,6 +197,8 @@ export default {
       if(path === '/api/deck' || path.startsWith('/api/deck/')) return onDeckApi(req, env, path, json, underLimit);
       if(path.startsWith('/d/') && (req.method === 'GET' || req.method === 'HEAD')) return onDeckPage(req, env, path, site(env, req));
       if(path === '/api/draft') return onDraftApi(req, env, json, underLimit, await sha(req.headers.get('cf-connecting-ip') || ''));
+      if(path === '/api/group') return onGroupApi(req, env, json, underLimit, await sha(req.headers.get('cf-connecting-ip') || ''));   // 4.139
+      if(path.startsWith('/g/group-') && (req.method === 'GET' || req.method === 'HEAD')) return groupPage(req, path.slice(9));
       if(path.startsWith('/g/draft-') && (req.method === 'GET' || req.method === 'HEAD')) return draftPage(req, path.slice(9));
       if(path === '/api/game') return onGameApi(req, env, json, underLimit);
       if(path.startsWith('/g/') && (req.method === 'GET' || req.method === 'HEAD')) return onGamePage(req, env, path, site(env, req));

@@ -432,11 +432,11 @@ export async function fedSeen(env, pid){
 /* 4.128, invites-v1 (offered to the other side): tell a friend there about a
    draft here. Only who asks and the link of its page go along. Nothing is sent
    until that server says it takes them. '' = try again later, 'no' = never. */
-export async function fedInvite(env, pid, other, inviteId, url){
+export async function fedInvite(env, pid, other, inviteId, url, kind = 'draft'){   // 4.139: or 'playgroup'
   if(!THEIRS.test(other) || Date.now() < hold || !(await usable(env, 'friends-v1')) || !((await peerCaps()) || []).includes('invites-v1')) return '';
   await tables(env.DB);
   const e = await active(env.DB, pid, other); if(!e || e.st !== 'accepted') return 'no';
-  const r = await post(env, '/players/invite', { ...ask3(e), inviteId, kind: 'draft', url }); slow(r);
+  const r = await post(env, '/players/invite', { ...ask3(e), inviteId, kind, url }); slow(r);
   if(r.s === 200 && r.j && only(r.j, ['inviteId']) && r.j.inviteId === inviteId) return 'sent';
   return [400, 403, 404].includes(r.s) ? 'no' : '';
 }

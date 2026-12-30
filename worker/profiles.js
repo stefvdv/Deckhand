@@ -96,9 +96,10 @@ import { whoIs } from './accounts.js';   // 4.75: a key can belong to a signed-i
 import { publicRow, norm } from './public.js';
 import { BIND_OPS, bindGone } from './binders.js';   // 4.115: sharing for a while is gone again
 import { onChatGone } from './chat.js';   // 4.107: the old chat is wiped
-import { farHandle, farQuery, fedFind, fedAct, fedList, fedProfile, fedSeen, fedDecks, fedDeck, fedInvite, CARD_ID } from './fedfriends.js';   // 4.80
+import { farHandle, farQuery, fedFind, fedAct, fedList, fedProfile, fedSeen, fedDecks, fedDeck, fedInvite, active, CARD_ID } from './fedfriends.js';   // 4.80
 import { farSocial, farComment, fedNote, keepCm } from './fedcomments.js';   // 4.116
 import { draftOp } from './draft.js';   // 4.127
+import { farIn, farDrop, farDropAll, newKey } from './fedgroups.js';   // 4.139
 import { wake, wakeClock, pushForget } from './push.js';   // 4.132: a nudge to the phone
 import { webClock } from './webpush.js';   // 4.138
 import { liveVersion } from './release.js';
@@ -728,7 +729,8 @@ export async function onProfileApi(req, env, json, underLimit){
     const members = [];
     for(const m of g.members || []){ const p = m === pid ? me : await getP(m); if(p) members.push({ pid: m, name: p.name || '', n: (p.decks || []).length, t: p.t || 0, me: m === pid }); }
     const asked = Object.keys(g.asked || {}).filter(x=>askedOk(g, x) && !(g.members || []).includes(x));   // 4.133
-    return { gid, name: g.name || '', mine: g.by === pid, members, ...(asked.length ? { asked } : {}) };
+    const far = farIn(g);   // 4.139: friends from the other Deckhand
+    return { gid, name: g.name || '', mine: g.by === pid, members, ...(asked.length ? { asked } : {}), ...(far.length ? { far } : {}) };
   };
   const newInvite = async (gid, g)=>{
     let code = '';
@@ -773,6 +775,18 @@ export async function onProfileApi(req, env, json, underLimit){
   if(a === 'gask'){   // 4.133: ask a friend into the group, without a link
     const gid = String(body.gid || ''), to = String(body.pid || ''), g = await getG(gid);
     if(!g || !(g.members || []).includes(pid)) return json({ ok: false, error: 'group' }, 403);
+    if(farHandle(to)){   // 4.139: a friend on the other server gets a page of their own
+      const e = await active(db, pid, to).catch(()=>null); if(!e || e.st !== 'accepted') return json({ ok: false, error: 'friend' }, 403);
+      g.far = g.far || {}; let x = g.far[to]; const l = farIn(g);
+      if(x && !l.some(y=>y.pid === to)){ await farDrop(st, g, to); x = null; }
+      if(!x && g.members.length + l.length >= MAX_MEMBERS) return json({ ok: false, error: 'full' }, 400);
+      if(!(await underLimit(db, 'pgi|' + pid, 40))) return json({ ok: false, error: 'limit' }, 429);
+      if(!x){ x = g.far[to] = { n: str(e.name || '', 40), by: pid, t: Date.now(), i: crypto.randomUUID(), k: newKey(), s: '' }; await st.setJSON('gf:' + x.k, { gid, h: to }); }
+      const url = new URL(req.url).origin + '/g/group-' + x.k;
+      if(!x.in && x.s !== 'sent') x.s = await fedInvite(env, pid, to, x.i, url, 'playgroup').catch(()=>'');
+      await st.setJSON('g:' + gid, g);
+      return json({ ok: true, sent: x.s === 'sent', member: !!x.in, url, group: await groupOut(gid, g) });
+    }
     if(!((me && me.friends) || []).includes(to)) return json({ ok: false, error: 'friend' }, 403);
     if(g.members.includes(to)) return json({ ok: true, member: true });
     if(g.members.length >= MAX_MEMBERS) return json({ ok: false, error: 'full' }, 400);
@@ -785,6 +799,12 @@ export async function onProfileApi(req, env, json, underLimit){
       await pushEvent(to, p, { k: 'ginv', gid, gn: g.name || '', x: g.name || '' });
     }
     return json({ ok: true });
+  }
+  if(a === 'gfaroff'){   // 4.139: take a friend from the other server out of the group: who asked them, or who made the group
+    const gid = String(body.gid || ''), to = String(body.pid || ''), g = await getG(gid), x = g && (g.far || {})[to];
+    if(!g || !(g.members || []).includes(pid) || (x && x.by !== pid && g.by !== pid)) return json({ ok: false, error: 'group' }, 403);
+    if(await farDrop(st, g, to)) await st.setJSON('g:' + gid, g);
+    return json({ ok: true, group: await groupOut(gid, g) });
   }
   if(a === 'gpeek'){
     if(!(await underLimit(db, 'pgp|' + await sha(ip), 120))) return json({ ok: false, error: 'limit' }, 429);
@@ -818,7 +838,7 @@ export async function onProfileApi(req, env, json, underLimit){
     if(me){ me.groups = (me.groups || []).filter(x=>x !== gid); await putP(pid, me); }
     if(g){
       g.members = (g.members || []).filter(x=>x !== pid);
-      if(!g.members.length){ await st.delete('g:' + gid); if(g.code) await st.delete('gi:' + g.code); }
+      if(!g.members.length){ await farDropAll(st, g); await st.delete('g:' + gid); if(g.code) await st.delete('gi:' + g.code); }
       else { if(g.by === pid) g.by = g.members[0]; await st.setJSON('g:' + gid, g); }
     }
     return json({ ok: true });

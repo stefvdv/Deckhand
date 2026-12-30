@@ -52,6 +52,7 @@ import { kvStore, ensureTables } from './store.js';
 import { idOf } from '../netlify/functions/sync.mjs';
 import { pidOf, wipeSocial } from './profiles.js';
 import { fedForget } from './fedfriends.js';   // 4.80
+import { farDropAll } from './fedgroups.js';   // 4.139
 import { sendMail } from './mail.js';
 import { oldAppsOut } from './release.js';
 
@@ -253,7 +254,7 @@ async function wipeProfile(db, pid){
   for(const gid of p.groups || []){
     const g = await st.get('g:' + gid, { type: 'json' }); if(!g) continue;
     g.members = (g.members || []).filter(x=>x !== pid);
-    if(!g.members.length){ await st.delete('g:' + gid); if(g.code) await st.delete('gi:' + g.code); continue; }
+    if(!g.members.length){ await farDropAll(st, g); await st.delete('g:' + gid); if(g.code) await st.delete('gi:' + g.code); continue; }
     if(g.by === pid) g.by = g.members[0];
     await st.setJSON('g:' + gid, g);
   }
