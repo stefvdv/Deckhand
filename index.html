@@ -2904,6 +2904,13 @@ html:not(.desk) #tourScrim > .tour-bubble{width:min(330px, calc(100vw - 20px)) !
 .dp-row .dp-meta{font-size:11.5px;color:var(--sub-text);font-weight:400;margin-top:1px;}
 .dp-row .dp-txt{flex:1;min-width:0;}
 .dp-row .dp-pips{flex:none;margin-left:auto;}
+/* 4.186: "Add to…" in groups: a bar per group, its rows under it when it is open */
+.dp-grp{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:48px;margin:0;padding:0 14px;background:var(--panel);border:2px solid var(--brass-dim);border-radius:8px;box-shadow:none;color:var(--brass);font-family:'Cinzel',serif;font-size:14px;font-weight:700;letter-spacing:0.5px;text-align:left;cursor:pointer;}
+.dp-grp.open{border-color:var(--brass);}
+.dp-grp .fold-ico{flex:none;color:var(--brass);}
+.dp-grp-body{flex:none;display:flex;flex-direction:column;gap:6px;padding:0 0 4px 10px;}
+.dp-grp-body[hidden]{display:none;}
+.dp-grp-body .dp-none{margin:2px 0 4px;text-align:left;}
 .dp-cancel{margin-top:10px;background:none;border:2px solid var(--line);color:var(--sub-text);border-radius:8px;padding:10px;font-size:14px;cursor:pointer;}
 
 /* ---------- pinned-deck pill (search page) ---------- */
@@ -7086,11 +7093,22 @@ html:not(.desk) .cs-info .csi-chip.csi-cmb{width:72px !important;flex:0 0 72px !
 html:not(.desk) .cs-info .csi-step{gap:0;}
 html:not(.desk) .cs-info .csi-step button{font-size:36px !important;}
 html:not(.desk) .cs-info .csi-step .csi-n{font-size:22px;min-width:26px;}
+/* 4.186: too many buttons for the bar (a card of your collection: combos, tags, recommendations, similar and - 1 +): every
+   button gives up the same share of its width (--csi-k, measured by csiFit), so none lies over its neighbour */
+html:not(.desk) .cs-info :is(.csi-more, .csi-step button){width:calc(50px * var(--csi-k, 1)) !important;}
+html:not(.desk) .cs-info .csi-chip.csi-ico{width:calc(50px * var(--csi-k, 1)) !important;flex:0 0 calc(50px * var(--csi-k, 1)) !important;min-width:0;}
+html:not(.desk) .cs-info .csi-chip.csi-cmb{width:calc(72px * var(--csi-k, 1)) !important;flex:0 0 calc(72px * var(--csi-k, 1)) !important;min-width:0;}
 /* 4.47: the collection's + floats above the search row; Trade sits where the + was */
 /* 4.128: Trade moved to Extras; the + stands in the search row again, as on the Decks page. Reading down the row is at the
    top and the + stays in the corner: the field takes the whole row, and the page ends clear of the + */
 html:not(.desk) .app > main.col-main > .searchbar{padding-right:16px;}
-html:not(.desk) .app > main.col-main:has(> :is(#colFab, #binderFab)) > .searchbar{padding-right:88px;}
+html:not(.desk) .app > main.col-main:has(> :is(#colFab, #binderFab)) > .searchbar{padding-right:68px;}
+/* 4.186: the collection's menu button is three dots in the search row, drawn like the camera on Search (it no longer adds a card) */
+.deck-fab.fab-dots svg{width:22px;height:22px;}
+.app > main .deck-fab.fab-dots{width:44px !important;height:44px !important;border-radius:10px !important;background:transparent !important;background-image:none !important;border:1px solid var(--hair-2) !important;box-shadow:none !important;color:var(--sub-text) !important;-webkit-text-fill-color:currentColor !important;}
+.app > main .deck-fab.fab-dots svg{width:20px;height:20px;}
+html:not(.desk):not(.td) .app > main .deck-fab.fab-dots{right:16px;bottom:calc(var(--nav-h) + 7px + env(safe-area-inset-bottom));}
+html.td:not(.desk) .app > main .deck-fab.fab-dots{background:var(--ink-2) !important;border-color:var(--line) !important;color:var(--ink-text) !important;}   /* reading down it floats in the corner, over the cards: a filled button */
 html:not(.desk):not(.td) .app > main.col-main:has(> #colSelAllFab) > .searchbar{padding-right:150px;}
 html.td:not(.desk) .app > main.col-main > .searchbar, html.td:not(.desk) .app > main.dk-home > div:has(> #deckFilter){padding-right:16px !important;}
 html.td:not(.desk) .app > main:is(.col-main, .dk-home):has(> .deck-fab){padding-bottom:calc(var(--nav-h) + 68px + env(safe-area-inset-bottom));}
@@ -9321,25 +9339,44 @@ function cmdrBanSet(){
    legality snapshots — which slim storage drops anyway — only speak when
    the banlist hasn't loaded yet, and for product-type illegality, which
    never heals with time. No per-deck network, no stale verdicts. */
+/* 4.186: legal or not belongs to the CARD, never to the printing in hand. A gold-bordered, anniversary or other
+   collector's copy reads "not legal" on Scryfall; when the card has a printing that is legal, the phone's card
+   database says so by name, and that counts for every copy of it. */
+function legByName(name, fmt){
+  try{
+    const nm = String(name || '').toLowerCase(), bc = _bulkIdx && _bulkIdx.byName && (_bulkIdx.byName.get(nm) || _bulkIdx.byName.get(nm.split(' // ')[0]));
+    if(!bc) return null;
+    if(fmt === 'commander') return bc.lg || null;
+    const i = LX_FORMATS.indexOf(fmt);
+    return i >= 0 && bc.lx ? (LX_WORD[bc.lx[i]] || 'not_legal') : null;
+  }catch(e){ return null; }
+}
+/* a printing's own word per format, with "not legal" set right by the card's name where the database knows better */
+function legCardWide(name, L){
+  const o = Object.assign({}, L || {});
+  ['commander'].concat(LX_FORMATS).forEach(k=>{ if(!o[k] || o[k] === 'not_legal'){ const v = legByName(name, k); if(v && v !== 'not_legal') o[k] = v; } });
+  return o;
+}
 function commanderVerdict(card){
   if(!card) return 'legal';
   if(isPreviewCard(card)) return 'preview';
   const bans = cmdrBanSet();
   const nm = norm((card.name||'').split(' // ')[0]);
   if(bans.size ? bans.has(nm) : !!(card.legalities && card.legalities.commander === 'banned')) return 'banned';
-  if(['funny','memorabilia','token','minigame','alchemy'].includes(card.set_type)
-     || ['token','art_series','emblem','planar','scheme','vanguard','double_faced_token'].includes(card.layout)
-     || card.digital === true) return 'not_legal';
+  // no card at all (a token, an emblem, an art card): never legal, whatever name it carries
+  if(['token','minigame'].includes(card.set_type) || ['token','art_series','emblem','planar','scheme','vanguard','double_faced_token'].includes(card.layout)) return 'not_legal';
+  // a printing that is not playable by itself (a gold-bordered copy, an un-set, a digital printing): the card decides
+  const odd = ['funny','memorabilia','alchemy'].includes(card.set_type) || card.digital === true;
   // 1.5: "not legal" (a playtest or promo-only card, never a ban) holds also
   // once the ban list is in -- Myntasha showed up as addable in Search
-  if(card.legalities && card.legalities.commander === 'not_legal'){
+  if(odd || (card.legalities && card.legalities.commander === 'not_legal')){
     // 1.100: a card added while its set was still a preview kept Scryfall's
     // "not legal" of that day. The weekly card database is newer: when it
     // says legal, it is legal (Collective Override).
-    try{
-      const bc = _bulkIdx && _bulkIdx.byName && _bulkIdx.byName.get(String(card.name || '').toLowerCase());
-      if(bc && bc.lg === 'legal') return 'legal';
-    }catch(e){}
+    // 4.186: and the card decides, not this printing: Firestorm in gold border is as legal as any Firestorm
+    const byName = legByName(card.name, 'commander');
+    if(byName === 'legal') return 'legal';
+    if(odd && (byName || card.set_type !== 'memorabilia')) return 'not_legal';   // the database knows the card and says no, or it is no card to ask about
     // 1.135: the weekly database can be that old too (a set that just came
     // out). Scryfall is asked once; its answer is kept for a week and the
     // deck redraws -- the red rim goes when the card page says Legal.
@@ -9528,10 +9565,13 @@ function fmtVerdict(card, fmt){
     if(B.banned.has(nm)) return 'banned';
     if(fmt === 'vintage' && B.restricted.has(nm)) return 'restricted';
   }
-  if(['funny','memorabilia','token','minigame','alchemy'].includes(card.set_type)
-     || ['token','art_series','emblem','planar','scheme','vanguard','double_faced_token'].includes(card.layout)
-     || card.digital === true) return 'not_legal';
+  if(['token','minigame'].includes(card.set_type) || ['token','art_series','emblem','planar','scheme','vanguard','double_faced_token'].includes(card.layout)) return 'not_legal';
+  const odd = ['funny','memorabilia','alchemy'].includes(card.set_type) || card.digital === true;
   let v = (card.legalities && card.legalities[fmt]) || bulkLegality(card.name, fmt) || liveLegality(card.name, fmt);
+  if(odd || v === 'not_legal'){   // 4.186: the card decides, not the printing in hand
+    const bn = bulkLegality(card.name, fmt) || liveLegality(card.name, fmt);
+    if(bn && bn !== 'not_legal') v = bn; else if(odd) return 'not_legal';
+  }
   if(!v) return 'unknown';
   // Bans and restrictions are the list's call: a snapshot saying 'banned'
   // for a card the current list no longer carries means it came off.
@@ -12537,13 +12577,9 @@ function deckHoldersOf(name){
   });
   return out;
 }
-function countMarkToast(el){
-  const name = el.dataset.own || '', nl = appLang() === 'nl', h = deckHoldersOf(name);
-  const cur = state.screen === 'decklist' ? getDeck(state.activeDeckId) : null, here = cur && !cur._view ? cur.name : null;
-  const list = h.map(x=>x.name + (x.n > 1 ? ' \u00D7' + x.n : '') + (x.name === here ? (nl ? ' (dit deck)' : ' (this deck)') : '')).join(', ');
-  const tt = String(el.getAttribute('title') || '').replace(/\.$/, '');
-  if(el.classList.contains('col-use') && h.length){ toast(`${name}: ${tt}: ${list}.`, 4500); return; }      // "2 of 3 in your decks: A, B."
-  toast(`${name}: ${tt}. ${h.length ? (nl ? 'In je decks: ' : 'In your decks: ') + list : (nl ? 'In geen van je decks' : 'In none of your decks')}.`, 4500);
+function countMarkToast(el){   // 4.186: the deck names only
+  const h = deckHoldersOf(el.dataset.own || '');
+  toast(h.length ? h.map(x=>x.name).join(', ') : (appLang() === 'nl' ? 'In geen van je decks' : 'In none of your decks'), 4500);
 }
 document.addEventListener('click', (e)=>{
   const m = e.target && e.target.closest ? e.target.closest('.cb-own[data-own]') : null; if(!m) return;
@@ -13243,10 +13279,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.185';
+const APP_VERSION = '4.186';
 const CHANGELOG_NOTES = {
-  en: ['Game night chat: clearer menu words', 'Chat menu: Save as, and Delete', 'Location: house icon, address behind it', 'Location: suggestions while you type', 'Tap an empty location to fill it in', 'Message bar sits at the bottom, one row', 'Deck box icon is a little wider'],
-  nl: ['Speelavond-chat: duidelijker menu', 'Chatmenu: Bewaar als, en Verwijderen', 'Locatie: huisje met het adres erachter', 'Locatie: suggesties terwijl je typt', 'Tik op lege locatie om hem in te vullen', 'Berichtbalk staat onderaan, op een rij', 'Deckbox-icoon is iets breder']
+  en: ['Add to…: four groups that fold open', 'Add to a binder: pick the printing', 'Collection menu is now three dots', 'Legal by card, not by printing', 'Collection search keeps every letter', 'Card bar: buttons no longer overlap', 'Swiping pages starts faster', 'Count mark: only the deck names', 'Rename opens above the chat'],
+  nl: ['Toevoegen aan…: vier uitklapgroepen', 'Toevoegen aan map: kies de versie', 'Collectiemenu is nu drie stippen', 'Legaal per kaart, niet per versie', 'Collectie zoeken mist geen letters', 'Kaartbalk: knoppen overlappen niet', 'Vegen tussen pagina’s start sneller', 'Aantal-teken: alleen de decknamen', 'Naam wijzigen opent boven de chat']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -13255,6 +13291,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-31';
 const CHANGELOG_HISTORY = [
+  { v: '4.185', d: '2026-12-31', en: ['Game night chat: clearer menu words', 'Chat menu: Save as, and Delete', 'Location: house icon, address behind it', 'Location: suggestions while you type', 'Tap an empty location to fill it in', 'Message bar sits at the bottom, one row', 'Deck box icon is a little wider'], nl: ['Speelavond-chat: duidelijker menu', 'Chatmenu: Bewaar als, en Verwijderen', 'Locatie: huisje met het adres erachter', 'Locatie: suggesties terwijl je typt', 'Tik op lege locatie om hem in te vullen', 'Berichtbalk staat onderaan, op een rij', 'Deckbox-icoon is iets breder'] },
   { v: '4.184', d: '2026-12-31', en: ['Scanner: photo only by the camera button', 'Scan preview scrolls to older cards', 'Scan preview: tap a picture for printing', 'Scanner picks the right printing more'], nl: ['Scanner: foto alleen via de cameraknop', 'Scanvoorbeeld scrolt naar oudere kaart', 'Scanvoorbeeld: tik plaatje voor versie', 'Scanner kiest vaker de juiste versie'] },
   { v: '4.183', d: '2026-12-31', en: ['New Decks icon: a deck box', 'Count marks on cards are bigger', 'Tap a count mark: which decks hold it'], nl: ['Nieuw Decks-icoon: een deckbox', 'Aantal-tekens op kaarten zijn groter', 'Tik op een teken: in welke decks'] },
   { v: '4.182', d: '2026-12-31', en: ['Foils get their foil price each day', 'Each printing gets its own price', 'Price crosses a rule: card moves binder', 'Card window: why it is in no binder'], nl: ['Foils krijgen dagelijks de foilprijs', 'Elke versie krijgt haar eigen prijs', 'Prijs over de grens: kaart wisselt map', 'Kaartvenster: waarom in geen map'] },
@@ -14579,8 +14616,8 @@ function tourSteps(){
             : L(['<strong>Stats</strong>: mana curve, card types and the odds of drawing your cards', '<strong>Deck Log</strong>: log games and see what your deck struggles with', dsk ? 'Games from the life counter land here by themselves' : '<strong>Swipe sideways</strong> to move between Decklist, Stats and Deck Log']) }),
     X('collection', { k:'coladd', go:()=>switchPage('collection'), sel:['#colFab'],
       t: NL ? 'Kaarten in je collectie' : 'Cards in your collection',
-      b: NL ? L(['Tik <strong>+</strong> → Kaart toevoegen, <strong>Kaarten scannen</strong> met de camera, of <strong>Importeren</strong> voor een hele lijst', '<strong>Bouwen uit collectie</strong>: welke decks kun je al bijna maken?', 'In je decks telt een <strong>groen rondje</strong> wat je al hebt; rood als ze al in andere decks zitten'])
-            : L(['Tap <strong>+</strong> → Add card, <strong>Scan cards</strong> with the camera, or <strong>Import</strong> for a whole list', '<strong>Build from collection</strong>: which decks can you almost make?', 'In your decks a <strong>green circle</strong> counts what you own; red when other decks already use them']) }),
+      b: NL ? L(['Voeg kaarten toe vanuit <strong>Search</strong>: de groene + of de camera. <strong>\u22ef</strong> → <strong>Importeren</strong> voor een hele lijst', '<strong>Bouwen uit collectie</strong>: welke decks kun je al bijna maken?', 'In je decks telt een <strong>groen rondje</strong> wat je al hebt; rood als ze al in andere decks zitten'])
+            : L(['Add cards from <strong>Search</strong>: the green + or the camera. <strong>\u22ef</strong> → <strong>Import</strong> for a whole list', '<strong>Build from collection</strong>: which decks can you almost make?', 'In your decks a <strong>green circle</strong> counts what you own; red when other decks already use them']) }),
     X('coladd', { k:'coltrade', go:()=>switchPage('collection'), sel:['#colSearchQ'],
       t: NL ? 'Zoeken en ruilen' : 'Search and trade',
       b: NL ? L(['Zoek in je collectie op naam, of met <strong>▾</strong> op kleur, set en prijs', (dsk ? 'Tik <strong>+</strong> → <strong>Ruilen</strong>' : 'Ga naar <strong>Extra\u2019s → Ruilen</strong>') + ': zet kaarten tegen elkaar af en zie of de ruil eerlijk is', 'Ruil je met een vriend? Kies kaarten in diens map en stuur een <strong>verzoek</strong>. Wat jullie afspreken staat bij <strong>Bewaarde ruilen</strong>, tot je elkaar ziet'])
@@ -14645,8 +14682,8 @@ function tourSteps(){
               : L(['<strong>Stats</strong>: mana curve, card types and the odds of drawing your cards', 'Tap a bar of the curve, or a type by the ring: those cards', '<strong>Deck Log</strong>: log games and see what your deck struggles with', dsk ? '' : '<strong>Swipe sideways</strong> to move between Decklist, Stats and Deck Log'].filter(Boolean)) }),
       X('coladd', { k:'coladd2', sel:['#fabMenu', '#colFab'], leave:closeFab, nofx:true,
         t: NL ? 'Kaarten in je collectie' : 'Cards in your collection',
-        b: NL ? L(['<strong>Kaart toevoegen</strong>, <strong>Kaarten scannen</strong> met de camera, of <strong>Importeren</strong> voor een hele lijst', '<strong>Bouwen uit collectie</strong>: welke decks kun je al bijna maken?', 'In je decks telt een <strong>groen rondje</strong> wat je al hebt; rood als ze al in andere decks zitten'])
-              : L(['<strong>Add card</strong>, <strong>Scan cards</strong> with the camera, or <strong>Import</strong> for a whole list', '<strong>Build from collection</strong>: which decks can you almost make?', 'In your decks a <strong>green circle</strong> counts what you own; red when other decks already use them']) }),
+        b: NL ? L(['<strong>Importeren</strong> voor een hele lijst; losse kaarten komen binnen vanuit <strong>Search</strong>', '<strong>Bouwen uit collectie</strong>: welke decks kun je al bijna maken?', 'In je decks telt een <strong>groen rondje</strong> wat je al hebt; rood als ze al in andere decks zitten'])
+              : L(['<strong>Import</strong> for a whole list; single cards come in from <strong>Search</strong>', '<strong>Build from collection</strong>: which decks can you almost make?', 'In your decks a <strong>green circle</strong> counts what you own; red when other decks already use them']) }),
       X('search', { k:'searchadv', sel:['#advSlot > *', '#qChev'], nofx:true,
         leave:()=>{ if(state.advOpen) document.getElementById('qChev')?.click(); },
         t: NL ? 'Alle filters' : 'All filters',
@@ -16828,6 +16865,41 @@ try{
 /* 1.85: two page states as plain classes instead of :has() tests -- those
    made the browser restyle every tile of a long list on each change.
    has-grid: the page shows a card grid; col-selecting: cards are selected. */
+/* 4.186: a page is drawn again around one element that stays in place (a field someone is typing in). Every
+   level between the page and that element keeps its node and takes over the fresh attributes; all else is new.
+   A field that is taken out and put back loses the keyboard's word in progress: letters went missing. */
+function domSwapKeep(liveTop, freshTop, liveKeep, freshKeep){
+  const up = (n, top)=>{ const l = []; for(let x = n; x && x !== top; x = x.parentNode) l.push(x); return l; };
+  const A = up(liveKeep, liveTop), B = up(freshKeep, freshTop);
+  if(!A.length || A.length !== B.length || A.some((x, i)=>x.tagName !== B[i].tagName || (x.id || '') !== (B[i].id || ''))) return false;
+  let lk = liveKeep, fk = freshKeep;
+  for(;;){
+    const lp = lk.parentNode, fp = fk.parentNode; if(!lp || !fp) return false;
+    Array.from(lp.childNodes).forEach(n=>{ if(n !== lk) lp.removeChild(n); });
+    let seen = false;
+    Array.from(fp.childNodes).forEach(n=>{ if(n === fk){ seen = true; return; } if(seen) lp.appendChild(n); else lp.insertBefore(n, lk); });
+    Array.from(lp.attributes).forEach(a=>{ if(!fp.hasAttribute(a.name) && a.name !== 'data-drg') lp.removeAttribute(a.name); });   // data-drg: this panel is wired for dragging already
+    Array.from(fp.attributes).forEach(a=>{ if(lp.getAttribute(a.name) !== a.value) lp.setAttribute(a.name, a.value); });
+    if(lp === liveTop) return true;
+    lk = lp; fk = fp;
+  }
+}
+var _colQT = 0, _colFqT = 0, _colTtT = 0;
+function colSoftRender(id){
+  try{
+    if(state.screen !== 'collection') return false;
+    const main = document.querySelector('#root > .app > main'), inp = document.getElementById(id);
+    if(!main || !inp || !main.contains(inp)) return false;
+    const cap0 = state._capNote; state._capNote = '';
+    const tmp = document.createElement('div'); tmp.innerHTML = pageBodyHtml('collection');
+    const fm = tmp.querySelector(':scope > main'), fi = fm && fm.querySelector('#' + id);
+    if(!fm || !fi || tmp.children.length !== 1){ state._capNote = cap0; return false; }
+    if(!domSwapKeep(main, fm, inp, fi)) return false;
+    const cn = document.getElementById('capNoteBtn'); if(cn && state._capNote) cn.innerHTML = state._capNote;
+    wireCollectionPage(); syncPageFlags();
+    return true;
+  }catch(e){ return false; }
+}
 function syncPageFlags(){
   try{
     const m = document.querySelector('.app > main');
@@ -18620,6 +18692,8 @@ function openInAppPrompt(title, placeholder, initial, onOk){
   document.body.appendChild(el);   // (re)append — a reused overlay must rise above ones opened after it
   el.style.alignItems='center';
   el.style.zIndex = 200;
+  // 4.186: above any window that is open (a chat sits at 9000+): only the keyboard came up
+  try{ const top = Math.max(0, ...Array.from(document.querySelectorAll('.deckpick-scrim, .overlay.trs-pg')).filter(x=>x !== el).map(x=>+getComputedStyle(x).zIndex || 0)); if(top >= 200) el.style.zIndex = top + 1; }catch(e){}
   el.innerHTML = `<div class="deckpick" style="border-radius:16px;margin:auto;max-width:320px;">
     <h4>${escapeHtml(trS(title))}</h4>
     <input id="iapInput" enterkeyhint="done" placeholder="${escapeHtml(trS(placeholder||''))}" value="${escapeHtml(initial||'')}" style="width:100%;box-sizing:border-box;margin:4px 0 14px;background:var(--ink-2);border:2px solid var(--brass-dim);border-radius:8px;color:var(--ink-text);padding:10px;font-size:16px;">
@@ -19576,7 +19650,7 @@ function collectionPageHtml(){
       </div>`;
     })()}</div>
     ${(f.binder || colFilterActive()) ? '' : collectionBindersGridHtml()}
-    ${wantsMode ? colWantRowHtml() : ''}${f.binder && !fbMode && !sellMode ? `<button class="deck-fab" id="binderFab" title="${trS('Add cards to collection…')}">＋</button>` : ''}
+    ${wantsMode ? colWantRowHtml() : ''}${f.binder && !fbMode && !sellMode ? `<button class="deck-fab fab-dots" id="binderFab" title="${appLang() === 'nl' ? 'Meer' : 'More'}" aria-label="${appLang() === 'nl' ? 'Meer' : 'More'}">${ICONS.dots}</button>` : ''}
     ${items.length ? colGridsHtml(items, (it)=> sellMode ? sellTileHtml(it) : fbMode ? colFbTileHtml(it) : wantsMode ? `
       <div class="sr-tile col-tile want-tile" data-wn="${escapeHtml(it.name)}">
         <div class="want-img"><img loading="lazy" class="${it.border_color==='white'?'wb-card':''}" src="${it.img}" alt="${escapeHtml(it.name)}">${it.qty>1?`<span class="vg-qty">×${it.qty}</span>`:''}${pwPillHtml(it.name)}<button type="button" class="want-have" data-wanthave="${escapeHtml(it.name)}" title="${appLang()==='nl' ? 'Ik heb hem' : 'I got it'}" aria-label="${appLang()==='nl' ? 'Ik heb hem' : 'I got it'}">\uFF0B</button></div>
@@ -20586,7 +20660,7 @@ function collectionBindersGridHtml(){
     <div class="section-label">Binders</div>` : ''}
     <div class="${_gc}" style="margin-bottom:12px;">${allTile}${wantsTile}</div>
     <div class="section-label">Automatic folders</div>
-    <button class="deck-fab" id="colFab" title="New binder">＋</button>
+    <button class="deck-fab fab-dots" id="colFab" title="${appLang() === 'nl' ? 'Meer' : 'More'}" aria-label="${appLang() === 'nl' ? 'Meer' : 'More'}">${ICONS.dots}</button>
 `;
 }
 function openBinderIn(id){
@@ -20746,8 +20820,6 @@ function wireCollectionPage(){
     e.stopPropagation();
     const bid = state.colFilter.binder;
     openFabMenu([
-      ['bfAddCard', `<span class="ib">${ICONS.search}</span>${trS('Add card')}`, ()=>openColAddCardSheet()],
-      ['bfScan', mIco('camera') + (appLang() === 'nl' ? 'Kaarten scannen' : 'Scan cards'), ()=>openScanner()],   // 4.19
       ['bfImport', mIco('import') + trS('Import'), ()=>openCollectionImport(bid)],
       ['bfSell', '<span class="ib"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6.5A7 7 0 1 0 18 17.5"/><path d="M4 10h9M4 14h9"/></svg></span>' + (appLang() === 'nl' ? 'Verkooplijst' : 'Sell list'), ()=>openSellList(bid)],
       ...(isDesk() ? [['bfTrade', '<span class="ib"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5v17M7.5 20.5h9M4 7h16M12 4.6l-1.2 2.4h2.4z"/><path d="M6 7l-3 6.5a3 3 0 0 0 6 0z"/><path d="M18 7l-3 6.5a3 3 0 0 0 6 0z"/></svg></span>' + (appLang() === 'nl' ? 'Ruilen' : 'Trade'), ()=>switchPage('trade')]] : []),   // 4.47: the phone has its own Trade button
@@ -20759,8 +20831,6 @@ function wireCollectionPage(){
   document.getElementById('colFab')?.addEventListener('click', (e)=>{
     e.stopPropagation();
     openFabMenu([
-      ['fabAddCard', `<span class="ib">${ICONS.search}</span>${trS('Add card')}`, ()=>openColAddCardSheet()],
-      ['fabScan', mIco('camera') + (appLang() === 'nl' ? 'Kaarten scannen' : 'Scan cards'), ()=>openScanner()],   // 4.19
       ['fabBuild', `<span class="ib">${ICONS.spark || ''}</span>${appLang() === 'nl' ? 'Bouwen uit collectie' : 'Build from collection'}`, ()=>openBuildable()],
       ['fabSell', '<span class="ib"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6.5A7 7 0 1 0 18 17.5"/><path d="M4 10h9M4 14h9"/></svg></span>' + (appLang() === 'nl' ? 'Verkooplijst' : 'Sell list'), ()=>openSellList(null)],
       ...(isDesk() ? [['fabTrade', '<span class="ib"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5v17M7.5 20.5h9M4 7h16M12 4.6l-1.2 2.4h2.4z"/><path d="M6 7l-3 6.5a3 3 0 0 0 6 0z"/><path d="M18 7l-3 6.5a3 3 0 0 0 6 0z"/></svg></span>' + (appLang() === 'nl' ? 'Ruilen' : 'Trade'), ()=>switchPage('trade')]] : []),   // 4.47: the phone has its own Trade button
@@ -20806,22 +20876,25 @@ function wireCollectionPage(){
     state.colFilter.rarity[chk.dataset.colrarity] = chk.checked; csRerender();
   }));
   wirePriceSlider('colPr', (mn, mx)=>{ state.colFilter.eurMin = mn; state.colFilter.eurMax = mx; csRerender(); });
+  // 4.186: the field you type in stays where it is (colSoftRender); only a field that is new gets its listener
   const fq = document.getElementById('colFq');
-  let t=null;
-  fq?.addEventListener('input', ()=>{ clearTimeout(t); t=setTimeout(()=>{
+  if(fq && !fq._cw){ fq._cw = 1; fq.addEventListener('input', ()=>{ clearTimeout(_colFqT); _colFqT = setTimeout(()=>{
     state.colFilter.q = fq.value;
-    const y = window.scrollY; render(); window.scrollTo(0,y);
+    const y = window.scrollY;
+    if(colSoftRender('colFq')){ window.scrollTo(0, y); return; }
+    render(); window.scrollTo(0,y);
     const el = document.getElementById('colFq');
     if(el){ el.focus(); const v=el.value; el.value=''; el.value=v; }
-  }, 380); });
+  }, 380); }); }
   const ftype = document.getElementById('colTypeText');
-  let tt=null;
-  ftype?.addEventListener('input', ()=>{ clearTimeout(tt); tt=setTimeout(()=>{
+  if(ftype && !ftype._cw){ ftype._cw = 1; ftype.addEventListener('input', ()=>{ clearTimeout(_colTtT); _colTtT = setTimeout(()=>{
     state.colFilter.type = ftype.value;
-    const y = window.scrollY; render(); window.scrollTo(0,y);
+    const y = window.scrollY;
+    if(colSoftRender('colTypeText')){ window.scrollTo(0, y); return; }
+    render(); window.scrollTo(0,y);
     const el = document.getElementById('colTypeText');
     if(el){ el.focus(); const v=el.value; el.value=''; el.value=v; }
-  }, 380); });
+  }, 380); }); }
   const wireWantTiles = (root)=>{
   root.querySelectorAll('[data-wantbell]').forEach(btn=>{
     btn.addEventListener('pointerdown', (e)=>e.stopPropagation());
@@ -20851,19 +20924,22 @@ function wireCollectionPage(){
   // typing; adding cards moved to the ＋ button.
   {
     const colQ = document.getElementById('colSearchQ');
-    let cqT = null;
-    const applyColQ = ()=>{
+    const applyColQ = (hard)=>{
       state.colFilter.q = colQ ? colQ.value : '';
-      const y = window.scrollY; render(); window.scrollTo(0, y);
+      const y = window.scrollY;
+      if(hard !== true && colSoftRender('colSearchQ')){ window.scrollTo(0, y); return; }   // 4.186: while typing the field itself is left alone
+      render(); window.scrollTo(0, y);
       const el = document.getElementById('colSearchQ');
       if(el){ el.focus(); const v = el.value; el.value = ''; el.value = v; }
     };
-    colQ?.addEventListener('input', ()=>{ clearTimeout(cqT); cqT = setTimeout(applyColQ, 300); });
-    colQ?.addEventListener('keydown', e=>{ if(e.key === 'Enter'){ clearTimeout(cqT); applyColQ(); if(colFilterActive()) foundToast(state._colFoundN || 0); } });
+    if(colQ && !colQ._cw){ colQ._cw = 1;
+      colQ.addEventListener('input', ()=>{ clearTimeout(_colQT); _colQT = setTimeout(applyColQ, 300); });
+      colQ.addEventListener('keydown', e=>{ if(e.key === 'Enter'){ clearTimeout(_colQT); applyColQ(true); if(colFilterActive()) foundToast(state._colFoundN || 0); } });
+    }
     document.getElementById('colGo')?.addEventListener('click', (e)=>{
       e.preventDefault(); e.stopPropagation();
       // The debounced re-renders would put the cursor (and keyboard) back.
-      clearTimeout(cqT); clearTimeout(t); clearTimeout(tt);
+      clearTimeout(_colQT); clearTimeout(_colFqT); clearTimeout(_colTtT);
       const fqEl = document.getElementById('colFq'), ftEl = document.getElementById('colTypeText');
       if(fqEl && fqEl.value !== (state.colFilter.q || '')) state.colFilter.q = fqEl.value;
       else if(colQ) state.colFilter.q = colQ.value;
@@ -24044,7 +24120,7 @@ function collectionCardStatus(it, legalCodeSet){
   // pillars list. (Sol Ring wore a BANNED pill because an old branch
   // consulted bannedSet first.)
   if(it.legal_cmd === 'banned') return 'banned';
-  if(it.legal_cmd && it.legal_cmd !== 'legal') return 'illegal';   // not_legal (e.g. un-set cards)
+  if(it.legal_cmd && it.legal_cmd !== 'legal') return legByName(it.name, 'commander') === 'legal' ? null : 'illegal';   // not_legal (e.g. un-set cards); 4.186: a copy of a legal card is legal
   if(!it.legal_cmd && cmdrBanSet().has(nm)) return 'banned';       // old items without stored legalities
   return null;
 }
@@ -31341,13 +31417,30 @@ function pgSwipeHtml(key){
   return html;
 }
 /* the neighbours' pages, made in a quiet moment after each drawing of the page */
-var _pgCache = {}, _pgVer = 0, _pgPrepT = 0, _pgBusy = false, _pgLive = null;
+var _pgCache = {}, _pgVer = 0, _pgPrepT = 0, _pgBusy = false, _pgLive = null, _pgAway = null;
 function pgHtmlFor(key){
   const c = _pgCache[key];
   if(c && c.v === _pgVer) return c.h;
   const h = pgSwipeHtml(key);
   if(h) _pgCache[key] = { v: _pgVer, h };
   return h;
+}
+/* 4.186: the neighbour as an element, parsed in a quiet moment: the swipe itself only puts it beside the page */
+function pgElMake(html){
+  const inApp = document.createElement('div'); inApp.className = 'app'; inApp.innerHTML = html;
+  const inn = document.createElement('div'); inn.className = 'pg-ghost'; inn.setAttribute('aria-hidden', 'true'); inn.appendChild(inApp);
+  const im = inApp.querySelector(':scope > main');
+  try{ if(im) im.classList.toggle('has-grid', !!im.querySelector('.sr-grid, .visual-grid, .deck-grid, .sc-grid')); }catch(e){}
+  return inn;
+}
+function pgElFor(key){
+  const c = _pgCache[key];
+  if(c && c.v === _pgVer && c.el){ const el = c.el; c.el = null; return el; }
+  const html = pgHtmlFor(key);
+  return html ? pgElMake(html) : null;
+}
+function pgElPrep(key){
+  try{ const h = pgHtmlFor(key), c = _pgCache[key]; if(h && c && c.v === _pgVer && !c.el && h.length < 600000) c.el = pgElMake(h); }catch(e){}
 }
 function pgPrepSoon(){
   _pgVer++;
@@ -31357,7 +31450,7 @@ function pgPrepSoon(){
     const run = ()=>{ try{
       if(_pgLive || _pgBusy) return;
       const k = pgSwipeKey(); if(!k) return;
-      [1, -1].forEach(d=>{ const n = pgNeighbor(k, d); if(n && n !== 'life') pgHtmlFor(n); });
+      [1, -1].forEach(d=>{ const n = pgNeighbor(k, d); if(n && n !== 'life') pgElPrep(n); });
     }catch(e){} };
     if(window.requestIdleCallback) requestIdleCallback(run, { timeout: 1500 }); else setTimeout(run, 60);
   }, 450);
@@ -31412,11 +31505,8 @@ function pgAttach(g){
       const el = document.getElementById('lifeOverlay'); if(!el) return;
       el.classList.add('pg-peek'); g.inn = el; g.life = true;
     } else {
-      const html = pgHtmlFor(g.to); if(!html) return;
-      const inApp = document.createElement('div'); inApp.className = 'app'; inApp.innerHTML = html;
-      const inn = document.createElement('div'); inn.className = 'pg-ghost'; inn.setAttribute('aria-hidden', 'true'); inn.appendChild(inApp);
-      const im = inApp.querySelector(':scope > main');
-      try{ if(im) im.classList.toggle('has-grid', !!im.querySelector('.sr-grid, .visual-grid, .deck-grid, .sc-grid')); }catch(e){}
+      const inn = pgElFor(g.to); if(!inn) return;
+      const inApp = inn.firstChild;
       document.body.appendChild(inn);
       try{ if(!readsDown()) inApp.scrollTop = inApp.scrollHeight; }catch(e){}
       g.inn = inn;
@@ -31444,7 +31534,7 @@ function pgRelease(g, cancel){
   const ok = go && !!g.inn;
   // it goes on at the speed of the finger, and slows down to a stop
   const x0 = pgX(g), x1 = ok ? -g.dir * g.W : 0, rest = Math.abs(x1 - x0);
-  const ms = !motionOk() || rest < 1 ? 0 : Math.round(Math.max(150, Math.min(340, 3.2 * rest / Math.max(Math.abs(v), 0.9))));
+  const ms = !motionOk() || rest < 1 ? 0 : Math.round(Math.max(130, Math.min(280, 3.2 * rest / Math.max(Math.abs(v), 0.9))));
   const T = (x)=>`translate3d(${x}px,0,0)`;
   const stop = (a)=>{ try{ if(a) a.cancel(); }catch(e){} };
   const run = (el, a, from, to)=>{ let b = null; try{ b = el.animate([{ transform: T(from) }, { transform: T(to) }], { duration: ms, easing: 'cubic-bezier(.22,.8,.26,1)', fill: 'forwards' }); }catch(e){} stop(a); return b; };
@@ -31459,11 +31549,13 @@ function pgRelease(g, cancel){
     if(fin) return; fin = true;
     const root = g.root;
     stop(g.aRoot); stop(g.bRoot); root.classList.remove('pg-live');
-    const clear = ()=>{ try{ if(g.inn && !g.life) g.inn.remove(); }catch(e){} stop(g.aInn); stop(g.bInn); try{ if(g.nav) g.nav.remove(); }catch(e){} _pgBusy = false; if(_pgLive === g) _pgLive = null; };
+    const clear = ()=>{ try{ if(g.inn && !g.life) g.inn.remove(); }catch(e){} stop(g.aInn); stop(g.bInn); try{ if(g.nav) g.nav.remove(); }catch(e){} _pgBusy = false; _pgAway = null; if(_pgLive === g) _pgLive = null; };
     if(!ok){
       if(!g.cover){ try{ window.scrollTo(0, g.y0); }catch(e){} }
       if(g.life && g.inn){ try{ g.inn.remove(); }catch(e){} }
-      clear(); return;
+      clear();
+      if(g.to && g.to !== 'life') setTimeout(()=>{ if(!_pgLive && !_pgBusy) pgElPrep(g.to); }, 300);
+      return;
     }
     if(g.life){
       g.inn.classList.remove('pg-peek');
@@ -31477,12 +31569,15 @@ function pgRelease(g, cancel){
     try{ if(g.to === 'extras'){ state.xtSub = null; switchPage('settings', true); } else switchPage(g.to, true); }catch(e){}
     setTimeout(()=>{ state._pgNoMotion = false; }, 0);
     let gone = false; const away = ()=>{ if(gone) return; gone = true; clear(); };
+    // 4.186: the page is there; a next swipe may start at once (it takes the still picture away itself) and its neighbour is made ready now
+    _pgAway = away; _pgBusy = false;
+    setTimeout(()=>{ try{ if(!_pgLive || _pgLive === g){ const n2 = pgNeighbor(g.to === 'extras' ? 'extras' : g.to, g.dir); if(n2 && n2 !== 'life') pgElPrep(n2); } }catch(e){} }, 40);
     requestAnimationFrame(()=>requestAnimationFrame(()=>{
       let imgs = []; try{ const H = window.innerHeight; imgs = Array.from(document.querySelectorAll('#root > .app > main img')).filter(im=>{ if(im.complete) return false; const r = im.getBoundingClientRect(); return r.bottom > 0 && r.top < H; }).slice(0, 24); }catch(e){}
       if(!imgs.length){ setTimeout(away, 20); return; }
       let left = imgs.length; const one = ()=>{ if(--left <= 0) away(); };
       imgs.forEach(im=>{ im.addEventListener('load', one, { once: true }); im.addEventListener('error', one, { once: true }); });
-      setTimeout(away, 220);
+      setTimeout(away, 140);
     }));
     setTimeout(away, 700);
   };
@@ -31510,13 +31605,14 @@ function pgRelease(g, cancel){
     const dx = e.clientX - g.x, dy = e.clientY - g.y;
     if(!g.on){
       if(Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)){ g = null; return; }   // up or down: the page scrolls
-      if(Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
-      if(_pgBusy) return;   // the page of the last swipe is still landing: this one starts a moment later
+      if(Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
+      if(_pgAway){ try{ _pgAway(); }catch(err){} }   // 4.186: the last page stands: its still picture goes now, this swipe starts
+      if(_pgBusy) return;   // the page of the last swipe is still sliding: this one starts a moment later
       let ok = false; try{ ok = pgBegin(g, dx < 0 ? 1 : -1); }catch(err){ ok = false; }
       if(!ok){ g = null; return; }
       // The page follows from where the finger passed the threshold. A busy phone may hand over a whole
       // quick swipe as one event: what the finger travelled meanwhile counts, and the page catches up.
-      g.x0 = g.x + (dx < 0 ? -10 : 10);
+      g.x0 = g.x + (dx < 0 ? -8 : 8);
       // The finger stays down while the page moves, so a tile under it would take this for a long press
       // (select, menu). Tell it the press is over, the way the browser does when a page starts to scroll.
       try{ if(g.t && g.t.isConnected) g.t.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: e.pointerId, pointerType: 'touch' })); }catch(err){}
@@ -36652,6 +36748,8 @@ function csInfoPanel(el, cfg){
   panel.appendChild(keep);
   grid.replaceWith(panel);
   const host = panel.parentElement; if(host && host !== main) host.style.maxWidth = 'none';
+  csiFit(panel); requestAnimationFrame(()=>csiFit(panel));   // 4.186
+  try{ if(window.ResizeObserver) new ResizeObserver(()=>csiFit(panel)).observe(panel); }catch(e){}
   panel.querySelector('.csi-more').addEventListener('click', (e)=>{ e.stopPropagation(); menu.hidden = !menu.hidden; });
   if(deckStep) csDeckStep(panel.querySelector('.csi-step'), card, d, cfg.refreshFn);
   document.addEventListener('pointerdown', function off(ev){ if(!panel.isConnected){ document.removeEventListener('pointerdown', off, true); return; } if(!menu.hidden && !menu.contains(ev.target) && !ev.target.closest('.csi-more')) menu.hidden = true; }, true);
@@ -36674,6 +36772,21 @@ function csInfoPanel(el, cfg){
     pop.querySelectorAll('button').forEach(b=>b.addEventListener('click', ()=>{ pop.remove(); minusAsk[+b.dataset.k].click(); }));
     setTimeout(()=>document.addEventListener('pointerdown', function off(ev){ if(!pop.contains(ev.target)){ pop.remove(); document.removeEventListener('pointerdown', off, true); } }, true), 0);
   });
+}
+/* 4.186: the buttons of the card detail bar shrink together when they do not all fit (a phone; a PC has room) */
+function csiFit(panel){
+  try{
+    const row = panel && panel.querySelector('.csi-row'), chips = row && row.querySelector('.csi-chips');
+    if(!row || !chips || isDesk()) return;
+    let k = 1; panel.style.setProperty('--csi-k', '1');
+    for(let i = 0; i < 4; i++){
+      const have = row.clientWidth; if(!have) return;
+      const over = Math.max(0, row.scrollWidth - have) + Math.max(0, chips.scrollWidth - chips.clientWidth);
+      if(over < 0.5) break;
+      k = Math.max(0.6, Math.floor(k * have / (have + over) * 1000 - 4) / 1000);
+      panel.style.setProperty('--csi-k', String(k));
+    }
+  }catch(e){}
 }
 /* THE printing chooser: one shared two-wide grid — big art, set line with
    its icon, #number · rarity, and that printing's own Cardmarket trend price
@@ -38973,6 +39086,21 @@ function openFolderPickPopup(d, onPick){
   document.getElementById('fpCancel').addEventListener('click', ()=>done(null));
   el.querySelectorAll('.dp-row').forEach(b=>b.addEventListener('click', ()=>done(b.dataset.fid||null)));
 }
+/* 4.186: a card into the collection straight from "Add to…": the binder is chosen there, the printing on the usual printing page */
+function colQuickAdd(card, binder){
+  if(acctStop('col', ()=>colQuickAdd(card, binder))) return;
+  openPrintingGrid(card, async (ch)=>{
+    const slim = colFoilSlim(slimForCollection(ch), ch, !!(ch._foilPick || ch.foil));
+    let b = binder; if(b === '__auto__') b = await routeBinder({ ...slim, cond: 'NM', qty: 1 }, {});
+    b = b || null;
+    const same = state.collection.items.find(x=>x.name === slim.name && x.set === slim.set && x.cn === slim.cn && x.cond === 'NM' && !!x.foil === !!slim.foil && (x.binder || null) === b && (x.lang || 'en') === (slim.lang || 'en') && String(x.img || '').slice(0, 5) !== 'data:');
+    if(same) same.qty += 1; else state.collection.items.unshift({ ...slim, cond: 'NM', qty: 1, binder: b, addedAt: Date.now() });
+    state.collection.wantsManual = state.collection.wantsManual.filter(w=>w.name !== slim.name);
+    saveCollection();
+    toast(b ? `${slim.name} \u2192 ${brBinderName(b)}` : (appLang() === 'nl' ? `${slim.name} staat in je collectie.` : `${slim.name} added to your collection.`));
+    if(state.screen === 'collection') render();
+  }, { noCustom: true });
+}
 function openDeckPickPopup(card, mode, refreshFn, pairWith, withCollection, pinnedDeck){
   closeDeckPickPopup();
   const nm = pairWith ? `${card.name} & ${pairWith.name}` : card.name;
@@ -38987,6 +39115,28 @@ function openDeckPickPopup(card, mode, refreshFn, pairWith, withCollection, pinn
   // starts a new deck as its commander, or takes command of a deck.
   const nlL = appLang() === 'nl';
   const _canLead = mode === 'main' && !pairWith && canLeadIn(card, pinnedDeck ? deckFormat(pinnedDeck) : ctxFmt()) && !isBanned(card);
+  // 4.186: from Search and the other pages the list comes in four groups that fold open (not inside a deck: there the deck is known)
+  const grouped = mode === 'main' && !pairWith && !pinnedDeck;
+  const _newCmdRow = !_canLead ? '' : `<button class="dp-row" data-newcmd="1"><div class="dp-txt">${swordGlyph()} ${nlL ? 'Nieuw deck als ' + fmtName() : 'New deck as ' + fmtName()}<div class="dp-meta">${nlL ? 'Start een deck met ' + escapeHtml(nm) + ' als ' + fmtName() : 'Start a deck led by ' + escapeHtml(nm)}</div></div></button>`;
+  const _cmdOfRow = !_canLead ? '' : `<button class="dp-row" data-cmdof="1"><div class="dp-txt">${swordGlyph()} ${nlL ? fmtName() + ' van…' : fmtName() + ' of…'}<div class="dp-meta">${nlL ? 'Maak ' + escapeHtml(nm) + ' de ' + fmtName() + ' van een bestaand deck' : 'Make ' + escapeHtml(nm) + ' the ' + fmtName() + ' of a deck you have'}</div></div></button>`;
+  const _newDeckRow = `<button class="dp-row" data-newdeck="1"><div class="dp-txt">＋ New deck<div class="dp-meta">Create a fresh deck and add ${escapeHtml(nm)} to it</div></div></button>`;
+  let _grp = grouped ? (state._dpGrp || '') : '';
+  const _grpHtml = ()=>{
+    const cnt = {}; (state.collection.items || []).forEach(it=>{ const k = it.binder || ''; cnt[k] = (cnt[k] || 0) + (it.qty || 1); });
+    const cards = (n)=>(n || 0) + (nlL ? ' kaarten' : ' cards');
+    const none = (t)=>`<p class="hint dp-none">${t}</p>`;
+    const binders = (ruledBinders().length ? `<button class="dp-row" data-tobinder="__auto__"><div class="dp-txt">\u2726 ${nlL ? 'Automatisch' : 'Automatic'}<div class="dp-meta">${nlL ? 'De mapregels kiezen de map' : 'The binder rules pick the binder'}</div></div></button>` : '')
+      + state.collection.binders.map(b=>`<button class="dp-row" data-tobinder="${escapeHtml(b.id)}"><div class="dp-txt"><span class="ib">${ICONS.collection}</span>${escapeHtml(b.name)}<div class="dp-meta">${cards(cnt[b.id])}</div></div></button>`).join('')
+      + `<button class="dp-row" data-tobinder=""><div class="dp-txt">${nlL ? 'Geen map' : 'No binder'}<div class="dp-meta">${cards(cnt[''])}</div></div></button>`
+      + `<button class="dp-row" data-towants="1"><div class="dp-txt"><span class="ib">${ICONS.wants || ICONS.collection}</span>Wants</div></button>`
+      + `<button class="dp-row" data-colmore="1"><div class="dp-txt">${nlL ? 'Meer opties…' : 'More options…'}<div class="dp-meta">${nlL ? 'Aantal, staat, taal, eigen afbeelding' : 'Amount, condition, language, own image'}</div></div></button>`;
+    const pk = pkgAll().map(p=>`<button class="dp-row" data-topkg="${p.id}"><div class="dp-txt"><span class="ib">${ICONS.collection}</span>${escapeHtml(p.name)}<div class="dp-meta">${nlL ? 'Pakket' : 'Package'}${p.fn ? ' \u00b7 ' + escapeHtml(p.fn) : ''} \u00b7 ${p.cards.length}</div></div></button>`).join('');
+    const G = (k, label, inner)=>`<button type="button" class="dp-grp${_grp === k ? ' open' : ''}" data-grp="${k}" aria-expanded="${_grp === k}"><span>${label}</span>${foldIcoHtml(_grp === k)}</button><div class="dp-grp-body" data-grpbody="${k}"${_grp === k ? '' : ' hidden'}>${inner}</div>`;
+    return G('new', nlL ? 'Nieuw deck' : 'New deck', _newCmdRow + _newDeckRow)
+      + G('deck', nlL ? 'Toevoegen aan deck' : 'Add to deck', _cmdOfRow + (state.decksIndex.length ? deckPickRowsHtml() : none(nlL ? 'Je hebt nog geen decks.' : 'You have no decks yet.')))
+      + G('col', nlL ? 'Toevoegen aan collectie' : 'Add to collection', binders)
+      + G('pkg', nlL ? 'Toevoegen aan pakket' : 'Add to package', pk || none(nlL ? 'Je hebt nog geen pakketten.' : 'You have no packages yet.'));
+  };
   const _leadRows = !_canLead ? '' :
     `<button class="dp-row" data-newcmd="1"><div class="dp-txt">${swordGlyph()} ${nlL ? 'Nieuw deck als ' + fmtName() : 'New deck as ' + fmtName()}<div class="dp-meta">${nlL ? 'Start een deck met ' + escapeHtml(nm) + ' als ' + fmtName() : 'Start a deck led by ' + escapeHtml(nm)}</div></div></button>`
     + (pinnedDeck ? `<button class="dp-row" data-cmdof="1"><div class="dp-txt">${swordGlyph()} ${nlL ? fmtName(pinnedDeck) + ' van ' : fmtName(pinnedDeck) + ' of '}${escapeHtml(pinnedDeck.name)}<div class="dp-meta">${nlL ? 'Maak ' + escapeHtml(nm) + ' de ' + fmtName(pinnedDeck) + ' van dit deck' : 'Make ' + escapeHtml(nm) + ' this deck\u2019s ' + fmtName(pinnedDeck)}</div></div></button>`
@@ -38996,14 +39146,15 @@ function openDeckPickPopup(card, mode, refreshFn, pairWith, withCollection, pinn
   el.innerHTML = `<div class="deckpick">
     <h4>${verb}</h4>
     <p class="dp-sub">${mode==='reco' ? sub : escapeHtml(nm)}</p>
-    <div class="deckpick-list">
+    <div class="deckpick-list${grouped ? ' dp-grouped' : ''}">
+      ${grouped ? _grpHtml() : ''}
       ${mode==='reco' && canLeadIn(card, ctxFmt()) && !isBanned(card) ? `<button class="dp-row" data-asadmiral="1"><div class="dp-txt">${swordGlyph()} As ${fmtName()}<div class="dp-meta">Build around ${escapeHtml(card.name)} — recommendations in its own colors, pick cards, launch a deck</div></div></button>` : ''}
       ${mode==='reco' ? `<button class="dp-row" data-anycolors="1"><div class="dp-txt">Any colors<div class="dp-meta">No color restriction</div></div></button><div id="recoColorPick"></div>` : ''}
-      ${withCollection ? `<button class="dp-row" data-tocollection="1"><div class="dp-txt"><span class="ib">${ICONS.collection}</span>${trS('Collection')}<div class="dp-meta">${trS('Add to collection')}</div></div></button>` : ''}
-      ${_leadRows}
-      ${mode!=='reco' ? `<button class="dp-row" data-newdeck="1"><div class="dp-txt">＋ New deck<div class="dp-meta">Create a fresh deck and add ${escapeHtml(nm)} to it</div></div></button>` : ''}
-      ${mode!=='reco' ? deckPickRowsHtml() : ''}
-      ${mode==='main' && !pairWith ? pkgAll().map(p=>`<button class="dp-row" data-topkg="${p.id}"><div class="dp-txt"><span class="ib">${ICONS.collection}</span>${escapeHtml(p.name)}<div class="dp-meta">${appLang() === 'nl' ? 'Pakket' : 'Package'}${p.fn ? ' \u00b7 ' + escapeHtml(p.fn) : ''} \u00b7 ${p.cards.length}</div></div></button>`).join('') : ''}
+      ${withCollection && !grouped ? `<button class="dp-row" data-tocollection="1"><div class="dp-txt"><span class="ib">${ICONS.collection}</span>${trS('Collection')}<div class="dp-meta">${trS('Add to collection')}</div></div></button>` : ''}
+      ${grouped ? '' : _leadRows}
+      ${mode!=='reco' && !grouped ? _newDeckRow : ''}
+      ${mode!=='reco' && !grouped ? deckPickRowsHtml() : ''}
+      ${mode==='main' && !pairWith && !grouped ? pkgAll().map(p=>`<button class="dp-row" data-topkg="${p.id}"><div class="dp-txt"><span class="ib">${ICONS.collection}</span>${escapeHtml(p.name)}<div class="dp-meta">${appLang() === 'nl' ? 'Pakket' : 'Package'}${p.fn ? ' \u00b7 ' + escapeHtml(p.fn) : ''} \u00b7 ${p.cards.length}</div></div></button>`).join('') : ''}
     </div>
     <button class="dp-cancel" id="dpCancel">Cancel</button>
   </div>`;
@@ -39015,6 +39166,23 @@ function openDeckPickPopup(card, mode, refreshFn, pairWith, withCollection, pinn
     openAddToCollection(card);
   });
   el.querySelectorAll('[data-topkg]').forEach(b=>b.addEventListener('click', ()=>{ closeDeckPickPopup(); pkgAddCard(b.dataset.topkg, card); }));   // 1.42
+  // 4.186: one group open at a time; the one used last opens by itself next time
+  el.querySelectorAll('.dp-grp').forEach(h=>h.addEventListener('click', ()=>{
+    _grp = _grp === h.dataset.grp ? '' : h.dataset.grp; state._dpGrp = _grp;
+    el.querySelectorAll('.dp-grp').forEach(x=>{ const on = x.dataset.grp === _grp; x.classList.toggle('open', on); x.setAttribute('aria-expanded', on); const ic = x.querySelector('.fold-ico'); if(ic) ic.outerHTML = foldIcoHtml(on); });
+    el.querySelectorAll('.dp-grp-body').forEach(x=>{ x.hidden = x.dataset.grpbody !== _grp; });
+    if(_grp){ try{ h.scrollIntoView({ block: 'nearest' }); }catch(e){} }
+  }));
+  el.querySelectorAll('[data-tobinder]').forEach(b=>b.addEventListener('click', ()=>{ closeDeckPickPopup(); colQuickAdd(card, b.dataset.tobinder); }));
+  el.querySelector('[data-colmore]')?.addEventListener('click', ()=>{ closeDeckPickPopup(); openAddToCollection(card); });
+  el.querySelector('[data-towants]')?.addEventListener('click', ()=>{
+    closeDeckPickPopup();
+    const w = slimForCollection(card);
+    state.collection.wantsExclude = state.collection.wantsExclude.filter(n=>n !== w.name);
+    if(!state.collection.wantsManual.some(x=>x.name === w.name)) state.collection.wantsManual.push(w);
+    saveCollection(); toast(w.name + ' added to your Wants list.');
+    if(state.screen === 'collection') render();
+  });
   // Recommendations pick their COLORS here with the Inspiration page's own
   // dropdowns: a count select, then a combination select with the app's mana
   // symbols. Only combinations that can actually HOLD this card are offered —
@@ -43545,6 +43713,7 @@ async function _legBlockRefresh(gid, card){
     const f = await r.json();
     if(!f || !f.legalities) return;
     _legLiveCache.set(card.name, f.legalities);
+    f.legalities = legCardWide(f.name || card.name, f.legalities);   // 4.186: the card's word, not this printing's
     card.legalities = f.legalities;   // in-memory heal for this session
     try{ cmdrNoteLive(f.name || card.name, f.legalities); }catch(e){}   // 1.135: the deck list learns it too
     const el = document.getElementById(gid);
