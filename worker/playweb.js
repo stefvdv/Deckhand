@@ -8,7 +8,7 @@
    The page asks /api/play (profiles.js -> agenda.js); the browser keeps the
    guest's secret, per link. Read from the foot up, like the app. */
 import { PLAY_KEY } from './agenda.js';
-import { nonce, jsOut, pageHeaders, secNote } from './secure.js';   // 4.151
+import { nonce, jsOut, pageHeaders, secNote, acctNote } from './secure.js';   // 4.151
 
 const FLAB = { commander: 'Commander', admiral: 'Admiral', paupercommander: 'Pauper Commander', predh: 'PreDH', duel: 'Duel Commander', standard: 'Standard', pauper: 'Pauper', modern: 'Modern', legacy: 'Legacy', vintage: 'Vintage', premodern: 'Premodern', pioneer: 'Pioneer', draft: 'Draft', sealed: 'Sealed', cube: 'Cube', brawl: 'Brawl', oathbreaker: 'Oathbreaker' };
 
@@ -18,7 +18,7 @@ export function playPage(req, key){
     nights: T('Speelavonden', 'Game nights'), at: T('Bij', 'At'), inn: T('Doen mee', 'In'), you: T('jij', 'you'), You: T('Jij', 'You'), join: T('Doe mee', 'Join'), isin: T('Je doet mee', 'You are in'), no: T('Kan niet', 'Cannot'), isno: T('Je kan niet', 'You cannot'), note: T('Bericht erbij (mag leeg)', 'A message (optional)'), offd: T('Deze speelavond is afgezegd.', 'This game night was called off.'),
     res: T('Uitslagen', 'Results'), wins: T('wint', 'wins'), nowin: T('Geen winnaar', 'No winner'),
     days: T('Wanneer kan jij?', 'When can you play?'), too: T('Ik kan ook', 'Me too'), del: T('Haal weg', 'Remove'), noon: T('Middag', 'Afternoon'), eve: T('Avond', 'Evening'), ican: T('Ik kan', 'I can'), from: T('Van', 'From'), to: T('Tot', 'Until'), date: T('Dag', 'Day'), pick: T('Kies eerst een dag.', 'Pick a day first.'), same: T('Van en tot zijn gelijk.', 'From and until are the same.'), none: T('Nog geen dagen. Kies hieronder wanneer jij kan.', 'No days yet. Choose below when you can.'),
-    app: T('Wil je de Deckhand-app?', 'Want the Deckhand app?'), appSub: T('Decks, je collectie, een life counter en deze agenda. Gratis.', 'Decks, your collection, a life counter and this calendar. Free.'), acct: T('Vraag een account aan', 'Get an account'),
+    app: T('Wil je de Deckhand-app?', 'Want the Deckhand app?'), appSub: T('Decks, je collectie, een life counter en deze agenda. Gratis.', 'Decks, your collection, a life counter and this calendar. Free.'), acct: T('Vraag een account aan', 'Get an account'), acctWhy: acctNote(nl),
     ren: T('Wijzig naam', 'Change name'), bye: T('Verwijder mijn gegevens', 'Delete my data'), sure: T('Tik nog eens om alles te wissen', 'Tap again to delete everything'), byed: T('Je gegevens zijn gewist.', 'Your data has been deleted.'), again: T('Opnieuw meedoen', 'Join again'),
     gone: T('Deze link werkt niet meer.', 'This link no longer works.'), off: T('Geen verbinding. Probeer het zo nog eens.', 'No connection. Try again in a moment.'), limit: T('Te vaak geprobeerd. Probeer het later nog eens.', 'Too many tries. Try again later.'), full: T('Dit zit vol.', 'This is full.'), past: T('Deze speelavond is al voorbij.', 'This game night is over.'), saved: T('Bewaard', 'Saved') };
   const N = nonce();
@@ -50,7 +50,7 @@ j.days.forEach(x=>{if(x.d>=t)(all[x.d]=all[x.d]||{}).o=x});j.mine.forEach(x=>{if
 const rows=Object.keys(all).sort().map(d=>{const a=all[d];return '<div class="row"><span><b>'+e(cap(day(d)))+'</b>'+(a.o?'<small>'+e(j.by)+' '+a.o.f+'\\u2013'+a.o.t+(a.o.fmt.length?' \\u00b7 '+e(fm(a.o.fmt)):'')+'</small>':'')+(a.m?'<small class="me">'+W.You+' '+a.m.f+'\\u2013'+a.m.t+'</small>':'')+'</span>'+(!me?'':a.m?'<button class="x" data-del="'+d+'" aria-label="'+W.del+'">\\u00d7</button>':'<button data-too="'+d+'">'+W.too+'</button>')+'</div>'}).join('');
 const nights=ns.length?'<div class="nts">'+ns.map(s=>night(s,t,me)).join('')+'</div>':'';
 const days=rows||me?'<section><h2>'+(me?W.days:e(j.by))+'</h2>'+(rows||'<p class="who" style="margin:0">'+W.none+'</p>')+(me?'<div class="add"><label>'+W.date+'<input type="date" id="ad" min="'+t+'" value="'+D.d+'"></label><label>'+W.from+'<input type="time" id="af" value="'+D.f+'"></label><label>'+W.to+'<input type="time" id="at" value="'+D.t+'"></label></div><div class="g3"><button data-pre="13:00,17:30">'+W.noon+'</button><button data-pre="19:00,23:00">'+W.eve+'</button><button class="on" data-add="1">'+W.ican+'</button></div>':'')+'</section>':'';
-const acc='<section class="acc"><b>'+W.app+'</b><small>'+W.appSub+'</small><a class="b on" href="/d/'+e(j.pid)+'">'+W.acct+'</a></section>';
+const acc='<section class="acc"><b>'+W.app+'</b><small>'+W.appSub+'</small><a class="b on" href="/d/'+e(j.pid)+'">'+W.acct+'</a>'+W.acctWhy+'</section>';
 const ask='<section><h2>'+W.who+'</h2><div class="nm"><input id="nn" maxlength="30" autocomplete="given-name" placeholder="'+W.name+'" value="'+e((j.me&&j.me.n)||S.n||'')+'"><button class="on" data-hello="1">'+W.go+'</button></div></section>';
 $.innerHTML=me?nights+days+acc+'<div class="lk"><button class="t" data-ren="1">'+W.ren+'</button><button class="t" data-bye="1">'+(sure?W.sure:W.bye)+'</button></div><p class="sub">'+W.hi+' '+e(me.n)+'</p><h1>'+W.with+' '+e(j.by)+'</h1>'
 :ask+nights+days+acc+'<p class="sub">'+W.whoSub+'</p><h1>'+W.with+' '+e(j.by)+'</h1>';

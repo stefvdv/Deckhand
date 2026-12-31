@@ -8,7 +8,7 @@
 import { INVITE_RE, onInvitePage } from './invite.js';
 import { onWantsPage } from './wants.js';
 import { kvStore } from './store.js';
-import { nonce, jsOut, pageHeaders, secNote } from './secure.js';   // 4.151
+import { nonce, jsOut, pageHeaders, secNote, acctNote } from './secure.js';   // 4.151
 import { oldAppsOut } from './release.js';
 import { fedCaps, player, farDeckUrl } from './fedfriends.js';
 
@@ -274,6 +274,7 @@ ${o.friend ? `<div class="ask"><span>${T('Gedeeld door', 'Shared by')} <b>${esc(
 ${ask ? `<div class="ask" id="ask"><span>${T('Nog geen Deckhand? Deckhand is op uitnodiging.', 'No Deckhand yet? Deckhand is by invitation.')}</span> <button class="btn" id="askBtn" style="padding:6px 12px;margin-left:6px">${d.by ? T('Vraag ' + esc(d.by) + ' om een uitnodiging', 'Ask ' + esc(d.by) + ' for an invite') : T('Vraag een uitnodiging', 'Ask for an invite')}</button>
 <form id="askF"><input id="askN" maxlength="60" placeholder="${T('Je naam', 'Your name')}" autocomplete="name"><input id="askM" maxlength="200" placeholder="${T('Bericht (optioneel)', 'Message (optional)')}"><button class="btn main" type="submit">${T('Versturen', 'Send')}</button></form>
 <div class="st" id="askS"></div></div>` : `<div class="ask"><span>${T('Nog geen Deckhand? Maak een gratis account.', 'No Deckhand yet? Make a free account.')}</span> <a class="btn" style="padding:6px 12px;margin-left:6px" href="${esc(site)}/">${T('Begin', 'Start')}</a></div>`}
+${acctNote(nl)}
 <div class="cols"><aside>${leaders}
 <section class="box"><h2>Stats</h2><div class="kpis">
 <span><b>${num(st.cards)}</b> ${T('kaarten', 'cards')}</span><span><b>${num(st.lands)}</b> lands</span><span><b>${typeof st.avg === 'number' ? st.avg.toFixed(2) : '–'}</b> ${T('gem. MV', 'avg MV')}</span>${num(st.price) ? `<span><b>${eur(num(st.price))}</b></span>` : ''}${num(st.bracket) ? `<span>Bracket <b>~${num(st.bracket)}</b></span>` : ''}<span><b>${num(st.gc)}</b> GC</span></div>

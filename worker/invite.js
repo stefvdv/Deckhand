@@ -9,7 +9,7 @@
    /d/<16 hex> for a player here, /d/mage-<12 hex> for one on mtgdeckhand.com.
    Whoever uses that app gets a button to it, with the ID of who invites. */
 import { kvStore } from './store.js';
-import { nonce, pageHeaders, secNote } from './secure.js';   // 4.151
+import { nonce, pageHeaders, secNote, acctNote } from './secure.js';   // 4.151
 import { fedCaps, player, farFriendUrl } from './fedfriends.js';
 export const INVITE_RE = /^(?:[PG][A-Z0-9]{8}|[0-9a-f]{16}|mage-?[0-9a-f]{12})$/;
 const DAY = 86400000, KEEP = { P: 14 * DAY, G: 60 * DAY };   // the same as in profiles.js
@@ -63,6 +63,7 @@ h1{font:600 27px/1.25 Georgia,serif;color:#e8be58;margin:18px 0 6px;overflow-wra
 <h1>${esc(title)}</h1><p>${esc(sub)}</p>
 ${v ? `<div class="c"><small>${T('Heb je Deckhand al? Tik daar op Vrienden → Vriend zoeken en vul in:', 'Already have Deckhand? Tap Friends there → Find a friend, and enter:')}</small><button type="button" id="k" title="${T('Kopieer', 'Copy')}">${code}</button><small id="s">${T('Tik om te kopiëren', 'Tap to copy')}</small></div>` : ''}
 <a class="b" href="${v ? go : '/'}">${T('Open Deckhand', 'Open Deckhand')}</a>
+${acctNote(nl)}
 ${far ? `<a class="b r" id="r" target="_blank" rel="noopener" href="${esc(farFriendUrl(far))}">${T('Ik gebruik mtgdeckhand.com', 'I use mtgdeckhand.com')}</a><p class="h" id="h" hidden><span id="hc"></span> <b>${far}</b><br>${T('Plak het daar in Playgroup bij Add friends en tik op Find.', 'Paste it there in Playgroup under Add friends and tap Find.')}</p>` : ''}
 </main><script nonce="${N}">(function(){var i=document.getElementById('f'),b=function(){i.src='/icon-192.png'};if(i.complete&&!i.naturalWidth)b();else i.addEventListener('error',b,{once:true})})()</script>${v ? `<script nonce="${N}">document.getElementById('k').onclick=function(){var s=document.getElementById('s');navigator.clipboard.writeText('${code}').then(function(){s.textContent=${JSON.stringify(T('Gekopieerd', 'Copied'))}},function(){})}</script>` : ''}${far ? `<script nonce="${N}">document.getElementById('r').addEventListener('click',function(){var h=document.getElementById('h'),c=document.getElementById('hc');h.hidden=false;c.textContent=${js(T('Het ID van ' + who + ':', 'The ID of ' + who + ':'))};try{navigator.clipboard.writeText('${far}').then(function(){c.textContent=${js(T('Gekopieerd, het ID van ' + who + ':', 'Copied, the ID of ' + who + ':'))}},function(){})}catch(e){}})</script>` : ''}</body></html>`;
   return new Response(html, { status: v ? 200 : 404, headers: pageHeaders(N, { 'cache-control': 'no-store' }) });
