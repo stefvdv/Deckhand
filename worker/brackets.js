@@ -3,6 +3,7 @@
    stored here, every app uses that instead. Only the maker's device may
    change it; anyone may read it. */
 import { kvStore } from './store.js';
+import { makerWhy } from './maker.js';
 
 const cleanDev = (v)=>String(v || '').replace(/[^a-z0-9]/gi, '').slice(0, 40);
 const int = (v, lo, hi)=>{ const n = Math.round(+v); return Number.isFinite(n) && n >= lo && n <= hi ? n : null; };
@@ -26,9 +27,8 @@ export async function onBrackets(req, env, json){
   }
   if(req.method !== 'POST') return json({ ok: false }, 405);
   let body; try{ body = await req.json(); }catch(e){ return json({ ok: false, error: 'json' }, 400); }
-  const dev = cleanDev(body && body.device);
-  const owner = dev.length >= 6 ? await kvStore(env.DB, 'share-gate').get('dev:' + dev, { type: 'json' }) : null;
-  if(!owner || !owner.owner) return json({ ok: false, error: 'owner' }, 403);
+  const why = await makerWhy(env, body);   // 4.173: the maker's account, not only the device
+  if(why) return json({ ok: false, error: why }, 403);
   if(body.reset){ await st.delete('live'); return json({ ok: true, rules: null, t: 0 }); }
   const rules = cleanRules(body.rules || {});
   if(!rules) return json({ ok: false, error: 'rules' }, 400);

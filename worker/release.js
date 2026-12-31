@@ -6,6 +6,7 @@
    an earlier release. Anything that goes wrong here falls back to the
    current files: this can hold a version back, never break the site. */
 import { kvStore } from './store.js';
+import { makerWhy } from './maker.js';
 
 const REPO_RAW = 'https://raw.githubusercontent.com/stefvdv/Deckhand/';
 const PINNED = { '/': 'index.html', '/index.html': 'index.html', '/sw.js': 'sw.js', '/version.json': 'version.json' };
@@ -44,6 +45,10 @@ export async function oldAppsOut(env){
   if(!st || !st.hold || !st.stable) return false;
   const [a, b] = String(st.stable.v || '0.0').split('.').map(Number);
   return !(a > 4 || (a === 4 && b >= 81));
+}
+/* 4.173: a rule that older apps cannot follow yet starts once everyone has the version that can */
+export async function allHave(env, maj, min){
+  try{ const [a, b] = String((await liveVersions(env)).all.v || '0.0').split('.').map(Number); return a > maj || (a === maj && b >= min); }catch(e){ return false; }
 }
 const isCanary = (req)=>new RegExp('(?:^|;\\s*)' + COOKIE + '=1').test(req.headers.get('cookie') || '');
 
@@ -98,9 +103,8 @@ export async function releaseServe(req, env, ctx){
 export async function onRelease(req, env, json){
   if(req.method !== 'POST' || !env.DB) return json({ ok: false }, 405);
   let body; try{ body = await req.json(); }catch(e){ return json({ ok: false, error: 'json' }, 400); }
-  const dev = cleanDev(body && body.device);
-  const owner = dev.length >= 6 ? await kvStore(env.DB, 'share-gate').get('dev:' + dev, { type: 'json' }) : null;
-  if(!owner || !owner.owner) return json({ ok: false, error: 'owner' }, 403);
+  const why = await makerWhy(env, body);   // 4.173: the maker's account, not only the device
+  if(why) return json({ ok: false, error: why }, 403);
   const store = kvStore(env.DB, 'rel');
   const b = await buildInfo(env);
   let st = (await relState(env, true)) || { hold: false, stable: null, hist: [] };

@@ -160,7 +160,11 @@ export async function handle(body, deps){
   const c = clean(body);
   if(c.q.length < 4) return { status: 400, json: { ok: false, error: 'empty' } };
   const dev = sha(String(body && body.device || '') + '|' + (deps.ip || '')).slice(0, 24);
-  const cacheKey = sha(JSON.stringify(['v3', c.fmt, sha(c.fmtRules || '').slice(0, 12), c.lang, c.q.toLowerCase().replace(/\s+/g, ' '), c.cards.map(k=>k.name.toLowerCase()).sort()]));
+  // 4.173: the kept answer belongs to exactly what the judge was shown: the card texts, rulings and
+  // rule excerpts count too (before, a made-up card text could leave a wrong answer behind for the same question)
+  const cacheKey = sha(JSON.stringify(['v4', c.fmt, sha(c.fmtRules || '').slice(0, 12), c.lang, c.q.toLowerCase().replace(/\s+/g, ' '),
+    c.cards.map(k=>k.name.toLowerCase() + '|' + sha([k.type || '', k.oracle || '', (k.rulings || []).join('\n')].join('\n')).slice(0, 16)).sort(),
+    sha(c.rules.map(r=>r.n + ' ' + r.t).sort().join('\n')).slice(0, 16)]));
   const cache = deps.store ? deps.store('judge-cache') : null;
   const count = deps.store ? deps.store('judge-count') : null;
   // 1. asked before: free and instant

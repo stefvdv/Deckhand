@@ -20,6 +20,7 @@
    4.103: the decks friends share, too. Wants, comments and trades are not agreed yet. */
 import { kvStore } from './store.js';
 import { fedCaps, onFedPost, fedCheck } from './fedfriends.js';
+import { makerWhy } from './maker.js';
 
 const PEERS = [{
   host: 'mtgdeckhand.com', name: 'mtgdeckhand.com',
@@ -195,8 +196,8 @@ export async function onFederationApi(req, env, json, underLimit){
   const t = await req.text(); if(t.length > 3000) return json({ ok: false, error: 'link' }, 413);
   let b; try{ b = JSON.parse(t) || {}; }catch(e){ return json({ ok: false, error: 'json' }, 400); }
   if(b.check){   // 4.80: only on the maker's own device
-    const rec = /^[a-z0-9]{6,40}$/i.test(String(b.device || '')) ? await kvStore(env.DB, 'share-gate').get('dev:' + b.device, { type: 'json' }) : null;
-    if(!rec || !rec.owner) return json({ ok: false, error: 'owner' }, 403);
+    const why = await makerWhy(env, b);   // 4.173
+    if(why) return json({ ok: false, error: why }, 403);
     return json({ ok: true, fed: await fedCheck(env) });
   }
   if(!peerLink(b.link)) return json({ ok: false, error: 'link' }, 400);

@@ -5,6 +5,7 @@
    together. Only the maker's own device (marked in the share gate) reads
    them, in the maker panel. */
 import { kvStore, ensureTables } from './store.js';
+import { makerWhy } from './maker.js';
 import { unpack } from './pack.js';
 
 const clean = (v, n)=>String(v == null ? '' : v).slice(0, n);
@@ -33,9 +34,8 @@ export async function onErr(req, env, json, underLimit, sha){
 export async function onErrs(req, env, json){
   if(req.method !== 'POST' || !env.DB) return json({ ok: false }, 405);
   let body; try{ body = await req.json(); }catch(e){ return json({ ok: false }, 400); }
-  const dev = cleanDev(body && body.device);
-  const owner = dev.length >= 6 ? await kvStore(env.DB, 'share-gate').get('dev:' + dev, { type: 'json' }) : null;
-  if(!owner || !owner.owner) return json({ ok: false, error: 'owner' }, 403);
+  const why = await makerWhy(env, body);   // 4.173: the maker's account, not only the device
+  if(why) return json({ ok: false, error: why }, 403);
   await ensureTables(env.DB);
   if(body.clear){
     if(body.key && /^[0-9a-f]{24}$/.test(String(body.key))) await env.DB.prepare("DELETE FROM kv WHERE ns = 'err' AND k = ?").bind(String(body.key)).run();

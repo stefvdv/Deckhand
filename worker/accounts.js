@@ -55,7 +55,7 @@ import { fedForget } from './fedfriends.js';   // 4.80
 import { farDropAll } from './fedgroups.js';   // 4.139
 import { agendaForget, agendaMove } from './agenda.js';   // 4.141
 import { sendMail } from './mail.js';
-import { oldAppsOut } from './release.js';
+import { oldAppsOut, allHave } from './release.js';
 
 const CLIENT_ID = '85355038810-lde1019h4tvctrkrklksq4dh7ad8s8e1.apps.googleusercontent.com';   // <number>-<letters>.apps.googleusercontent.com
 const CALLBACK = '/api/account/google';
@@ -395,6 +395,16 @@ export async function onAccountApi(req, env, path, json, underLimit){
     if(normalizeEmail(body.email) !== email) return json({ ok: false, error: 'email', email }, 400);   // the app salted with another address
     if(!HEX64.test(pass)) return json({ ok: false, error: 'pass' }, 400);
     if(!(await underLimit(db, 'aq|' + w.acct.id, 20))) return json({ ok: false, error: 'limit' }, 429);
+    // 4.173: changing a password asks for the current one, so a device left unlocked cannot take the account.
+    // An account that also signs in with Google may leave it out (a forgotten password must stay fixable).
+    // Apps before 4.173 cannot send it: for them the rule starts once that version is released to everyone.
+    if(had && !a.sub){
+      const old = String(body.old || '');
+      if(old || await allHave(env, 4, 173)){
+        const row = await db.prepare('SELECT salt, hash FROM acct_pw WHERE id = ?').bind(a.id).first();
+        if(!HEX64.test(old) || !row || !same(await pwHash(row.salt, old), row.hash)) return json({ ok: false, error: 'old' }, 403);
+      }
+    }
     const other = await db.prepare('SELECT id FROM acct_pw WHERE login = ?').bind(email).first();
     if(other && other.id !== a.id) return json({ ok: false, error: 'exists' }, 409);
     const salt = rand(16);

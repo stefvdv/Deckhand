@@ -209,7 +209,7 @@ export default {
       if(path === '/api/profile'){ const probe = req.clone(); const r = await onProfileApi(req, env, json, underLimit); fedAfter(env, ctx); pushAfter(env, ctx); return makerCookieFor(probe, env, r); }
       if(path === '/api/privacy') return privacyPage(req);   // 4.77
       if(path === '/api/account' || path === '/api/account/google') return onAccountApi(req, env, path, json, underLimit);
-      if(path === '/api/maker') return onMaker(req, env, json);   // 4.13: the maker panel follows the maker's profile
+      if(path === '/api/maker') return onMaker(req, env, json, underLimit);   // 4.13: the maker panel follows the maker's profile
       if(path === '/api/release'){ const r = await onRelease(req, env, json); versionKick(env, ctx, true); return r; }
       if(path === '/api/push') return onPushApi(req, env, json, underLimit, await sha(req.headers.get('cf-connecting-ip') || ''));
       if(path.startsWith('/api/cal/')){   // 4.145: a player's own calendar link, read by their calendar app

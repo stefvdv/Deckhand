@@ -19,12 +19,32 @@ export async function onSeen(req, env, json){
   return json({ ok: true });
 }
 
+/* 4.173: the maker's doors (numbers, releases, format text, brackets, error
+   list, the link with the other server) open for the maker's ACCOUNT. The
+   device number alone was enough before; a number can leak. Now a request
+   must also carry the key of a signed-in device of the account that was
+   marked as the maker's ('p:<player>' in the maker store).
+   Answers: '' = the maker; 'owner' = this device is not a maker device;
+   'signin' = no (valid) sign-in came along; 'account' = signed in, but not
+   as the maker. */
+export async function makerWhy(env, body){
+  try{
+    const dev = cleanDev(body && body.device), prof = String(body && body.prof || '');
+    const rec = dev.length >= 6 ? await kvStore(env.DB, 'share-gate').get('dev:' + dev, { type: 'json' }) : null;
+    if(!rec || !rec.owner) return 'owner';
+    if(!okProf(prof)) return 'signin';
+    const pid = (await whoIs(env.DB, prof)).pid;
+    if(!pid) return 'signin';
+    return (await kvStore(env.DB, 'maker').get('p:' + pid, { type: 'json' })) ? '' : 'account';
+  }catch(e){ return 'owner'; }
+}
+const sameTxt = (a, b)=>{ a = String(a); b = String(b); let d = a.length ^ b.length; for(let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ (b.charCodeAt(i) || 0); return d === 0; };
+
 export async function onStats(req, env, json){
   if(req.method !== 'POST' || !env.DB) return json({ ok: false }, 405);
   let body; try{ body = await req.json(); }catch(e){ return json({ ok: false }, 400); }
-  const dev = cleanDev(body && body.device);
-  const rec = dev.length >= 6 ? await kvStore(env.DB, 'share-gate').get('dev:' + dev, { type: 'json' }) : null;
-  if(!rec || !rec.owner) return json({ ok: false, error: 'owner' }, 403);
+  const why = await makerWhy(env, body);
+  if(why) return json({ ok: false, error: why }, 403);
   const db = env.DB, now = Date.now();
   if(body.max != null) await setAcctMax(db, body.max);   // 4.81: how many accounts fit
   await ensureTables(db);
@@ -54,7 +74,7 @@ const MAKER_COOKIE = 'dh_canary=1; Path=/; Max-Age=31536000; Secure; SameSite=La
 const withCookie = (res)=>{ const r = new Response(res.body, res); r.headers.append('set-cookie', MAKER_COOKIE); return r; };
 const okProf = (v)=>/^[0-9a-f]{32}$/.test(String(v || ''));
 
-export async function onMaker(req, env, json){
+export async function onMaker(req, env, json, underLimit){
   if(req.method !== 'POST' || !env.DB) return json({ ok: false }, 405);
   let body; try{ body = await req.json(); }catch(e){ return json({ ok: false }, 400); }
   const dev = cleanDev(body && body.device), prof = String(body && body.prof || '');
@@ -66,7 +86,18 @@ export async function onMaker(req, env, json){
   if(body.action === 'link'){
     if(!rec.owner) return json({ ok: false, error: 'owner' }, 403);
     const had = await ms.get('p:' + pid, { type: 'json' });
-    if(!had) await ms.setJSON('p:' + pid, { t: Date.now() });
+    if(!had){
+      // 4.173: a second account becomes the maker's only with the maker code itself.
+      // The very first one (nobody marked yet) still follows the maker's device.
+      const any = await env.DB.prepare("SELECT 1 AS n FROM kv WHERE ns = 'maker' AND k LIKE 'p:%' LIMIT 1").first();
+      if(any){
+        const code = String(body.code || '').trim();
+        if(!code) return json({ ok: false, error: 'code' }, 403);
+        if(underLimit && !(await underLimit(env.DB, 'mk|' + dev, 5))) return json({ ok: false, error: 'tries' }, 429);
+        if(!env.SHARE_OWNER_KEY || !sameTxt(code, env.SHARE_OWNER_KEY)) return json({ ok: false, error: 'code' }, 403);
+      }
+      await ms.setJSON('p:' + pid, { t: Date.now() });
+    }
     return withCookie(json({ ok: true, owner: true }));
   }
   if(body.action === 'claim'){
