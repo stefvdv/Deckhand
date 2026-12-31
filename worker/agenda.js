@@ -396,7 +396,8 @@ export async function agendaFeed(db, tok){
     const yes = Object.keys(s.inv || {}).filter(p=>s.inv[p].st === 'ok');
     if(s.off || !(s.by === pid ? yes.length > 0 : yes.includes(pid)) || !real(s.d) || !TIME.test(s.f) || !TIME.test(s.t)) continue;   // only what is agreed on
     const names = [s.bn].concat(yes.map(p=>s.inv[p].n)).filter(Boolean), fm = (s.fmt || []).map(k=>FLAB[k] || k.charAt(0).toUpperCase() + k.slice(1)).join(', ');
-    const title = 'Magic' + (s.cn ? ': ' + s.cn : fm ? ' \u00b7 ' + fm : ''), where = !s.host ? '' : s.host === pid ? T('Bij mij', 'At mine') : T('Bij ', 'At ') + nameIn(s, s.host);
+    const where = !s.host ? '' : s.host === pid ? T('Bij mij', 'At mine') : T('Bij ', 'At ') + nameIn(s, s.host);
+    const title = 'Magic' + (where ? ' ' + where.charAt(0).toLowerCase() + where.slice(1) : '') + (s.cn ? ': ' + s.cn : fm ? ' \u00b7 ' + fm : '');   // 4.167: the name says at whose place
     const about = (names.length ? T('Met ', 'With ') + names.join(', ') : '') + (s.note ? '\n' + s.note : '');
     L.push('BEGIN:VEVENT', 'UID:' + s.id + '@deckhand', 'DTSTAMP:' + icsUtc(x.u || Date.now()), 'LAST-MODIFIED:' + icsUtc(x.u || Date.now()),
       'DTSTART:' + icsAt(s.d, s.f), 'DTEND:' + icsAt(s.d, s.t, s.t <= s.f), 'SUMMARY:' + icsText(title));
