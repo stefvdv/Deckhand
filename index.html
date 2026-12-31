@@ -6447,6 +6447,12 @@ html:not(.desk) #cardSheetOverlay{animation:dhRise .22s cubic-bezier(.2,.8,.2,1)
 .col-use{gap:3px;background:linear-gradient(135deg, var(--gold), color-mix(in srgb, var(--gold) 58%, #000));color:#241A04;}
 .col-use.all{background:linear-gradient(135deg, var(--danger), color-mix(in srgb, var(--danger) 55%, #000));color:#fff;}
 .col-use svg{width:12px;height:12px;flex:none;}
+/* 4.183: the count marks a size up, and a tap on one tells which decks hold the card */
+.cb-own{height:26px;min-width:26px;padding:0 8px;border-radius:13px;font-size:14.5px;position:relative;pointer-events:auto;cursor:pointer;-webkit-tap-highlight-color:transparent;}
+.cb-own::after{content:"";position:absolute;inset:-8px;}
+.cb-own.cb-miss{width:26px;}
+.col-use svg{width:14px;height:14px;}
+.vg-qty{font-size:15.5px;padding:3px 9px;}
 /* 4.182: why a card is in no binder */
 .bw-list{display:flex;flex-direction:column;gap:8px;max-height:56vh;overflow-y:auto;}
 .bw-b{border:1px solid var(--field-line);border-radius:10px;padding:9px 11px;text-align:left;}
@@ -12480,12 +12486,35 @@ function ownBadgeHtml(c){
   }
   if(!n){
     if(!mine || cur.collected || /\bBasic\b/.test(String(c.type_line || ''))) return '';
-    return `<i class="cb cb-own cb-miss" title="${nl ? 'Niet in je collectie' : 'Not in your collection'}">0</i>`;
+    return `<i class="cb cb-own cb-miss" data-own="${escapeHtml(c.name)}" title="${nl ? 'Niet in je collectie' : 'Not in your collection'}">0</i>`;
   }
   const free = Math.max(0, n - Math.max(0, used)), cap = (v)=>v > 99 ? '99+' : v;
   const tt = free ? (nl ? `${free} vrij van de ${n} in je collectie` : `${free} free of the ${n} in your collection`) : (nl ? `${n} in je collectie, allemaal in andere decks` : `${n} in your collection, all in other decks`);
-  return `<i class="cb cb-own${free ? '' : ' cb-used'}" title="${tt}">${cap(free)}/${cap(n)}</i>`;
+  return `<i class="cb cb-own${free ? '' : ' cb-used'}" data-own="${escapeHtml(c.name)}" title="${tt}">${cap(free)}/${cap(n)}</i>`;
 }
+/* 4.183: a tap on a count mark says which of your decks hold the card
+   (main deck and commander; a saved deck of someone else does not count) */
+function deckHoldersOf(name){
+  const out = [];
+  (state.decksIndex || []).forEach(d=>{
+    if(!d || d._view) return; const dd = getDeck(d.id) || d; if(dd.collected || d.collected) return;
+    let n = 0; try{ n = copiesIn(dd.cards, name) + copiesIn(deckLeaders(dd), name); }catch(e){}
+    if(n) out.push({ name: dd.name || d.name || 'Deck', n });
+  });
+  return out;
+}
+function countMarkToast(el){
+  const name = el.dataset.own || '', nl = appLang() === 'nl', h = deckHoldersOf(name);
+  const cur = state.screen === 'decklist' ? getDeck(state.activeDeckId) : null, here = cur && !cur._view ? cur.name : null;
+  const list = h.map(x=>x.name + (x.n > 1 ? ' \u00D7' + x.n : '') + (x.name === here ? (nl ? ' (dit deck)' : ' (this deck)') : '')).join(', ');
+  const tt = String(el.getAttribute('title') || '').replace(/\.$/, '');
+  if(el.classList.contains('col-use') && h.length){ toast(`${name}: ${tt}: ${list}.`, 4500); return; }      // "2 of 3 in your decks: A, B."
+  toast(`${name}: ${tt}. ${h.length ? (nl ? 'In je decks: ' : 'In your decks: ') + list : (nl ? 'In geen van je decks' : 'In none of your decks')}.`, 4500);
+}
+document.addEventListener('click', (e)=>{
+  const m = e.target && e.target.closest ? e.target.closest('.cb-own[data-own]') : null; if(!m) return;
+  e.preventDefault(); e.stopPropagation(); countMarkToast(m);
+}, true);
 function ownedNames(){
   if(!state._ownedSet) state._ownedSet = new Set((state.collection.items||[]).map(it=>it.name));
   return state._ownedSet;
@@ -13180,10 +13209,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.182';
+const APP_VERSION = '4.183';
 const CHANGELOG_NOTES = {
-  en: ['Foils get their foil price each day', 'Each printing gets its own price', 'Price crosses a rule: card moves binder', 'Card window: why it is in no binder'],
-  nl: ['Foils krijgen dagelijks de foilprijs', 'Elke versie krijgt haar eigen prijs', 'Prijs over de grens: kaart wisselt map', 'Kaartvenster: waarom in geen map']
+  en: ['New Decks icon: a deck box', 'Count marks on cards are bigger', 'Tap a count mark: which decks hold it'],
+  nl: ['Nieuw Decks-icoon: een deckbox', 'Aantal-tekens op kaarten zijn groter', 'Tik op een teken: in welke decks']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -13192,6 +13221,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-31';
 const CHANGELOG_HISTORY = [
+  { v: '4.182', d: '2026-12-31', en: ['Foils get their foil price each day', 'Each printing gets its own price', 'Price crosses a rule: card moves binder', 'Card window: why it is in no binder'], nl: ['Foils krijgen dagelijks de foilprijs', 'Elke versie krijgt haar eigen prijs', 'Prijs over de grens: kaart wisselt map', 'Kaartvenster: waarom in geen map'] },
   { v: '4.181', d: '2026-12-31', en: ['Scanner: foil only via the foil button', 'Scan rows show the set symbol', 'Add a card: live list with prices', 'Add a card: language and own picture', 'Tap a chart for a large sideways view', 'Collection chart: price changes only', 'Card marks: free copies of what you own', 'Collection: how many copies are in decks'], nl: ['Scanner: foil alleen via de foil-knop', 'Scanrijen tonen het set-symbool', 'Kaart toevoegen: live lijst met prijzen', 'Kaart toevoegen: taal en eigen foto', 'Tik op een grafiek voor groot en liggend', 'Collectiegrafiek: alleen prijswijziging', 'Kaartteken: vrij van wat je hebt', 'Collectie: hoeveel er in decks zitten'] },
   { v: '4.180', d: '2026-12-31', en: ['Dice really roll: bounce off the edges', 'Coin: Deckhand logo and a Phyrexian 1', 'Scanner shows your last two cards', 'Scan row: picture next to the foil key', 'Binder rules: one row may be enough', 'Friends only see cards not in decks'], nl: ['Dobbelstenen rollen echt, met stuiteren', 'Munt: Deckhand-logo en Phyrexian 1', 'Scanner toont je laatste twee kaarten', 'Scanrij: plaatje naast de foil-knop', 'Mapregels: één rij mag genoeg zijn', 'Vrienden zien alleen vrije kaarten'] },
   { v: '4.179', d: '2026-12-31', en: ['Scan list: no stray scrolling', 'Scan list stays put when a card goes', 'Swipe down folds the scan list away', 'Swipe up while scanning opens the list', 'Proxy photo: slower, not of your hand'], nl: ['Scanlijst: geen los scrollen meer', 'Scanlijst blijft staan bij weghalen', 'Veeg omlaag klapt de scanlijst in', 'Veeg omhoog tijdens scannen opent hem', 'Proxy-foto: trager, niet van je hand'] },
@@ -15729,7 +15759,7 @@ const ICONS = {
   ban: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/></svg>`,
   info: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><circle cx="12" cy="7.8" r="0.7" fill="currentColor"/></svg>`,
   tag: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="8" cy="8" r="1.6"/></svg>`,
-  decks: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10.5" width="16" height="9.5" rx="1.6"/><path d="M7 10.5V6.5h5v4"/><path d="M11 10.5V8.2h5.5v2.3"/></svg>`,
+  decks: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="3" width="12" height="18" rx="2"/><path d="M6 9.5h12"/><path d="M10 9.5a2 2 0 0 0 4 0"/></svg>`,
   binder: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3.5" width="14" height="17" rx="1.8"/><path d="M8.6 3.5v17"/><circle cx="6.8" cy="8" r="0.9"/><circle cx="6.8" cy="12" r="0.9"/><circle cx="6.8" cy="16" r="0.9"/><rect x="11.2" y="7" width="5.2" height="4.6" rx="0.8"/></svg>`,
   collection: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="7" width="13" height="14" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-1"/></svg>`,
   coins: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="6.5" rx="7" ry="3"/><path d="M5 6.5v5c0 1.7 3.1 3 7 3s7-1.3 7-3v-5M5 11.5v5c0 1.7 3.1 3 7 3s7-1.3 7-3v-5"/></svg>`,
@@ -25428,13 +25458,13 @@ function colDeckKeep(){
 }
 /* 4.181: the mark on a collection tile: copies in decks / copies you have.
    Gold while one is still free, red when the decks hold them all. The sign
-   is a deck: two cards, one behind the other. */
-const DECK_MARK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9.5" y="2" width="11" height="15.5" rx="2.2" fill="none" stroke="currentColor" stroke-width="2.2"/><rect x="3.5" y="6.5" width="11" height="15.5" rx="2.2" fill="currentColor"/></svg>';
+   is a deck box (4.183), the same as the Decks icon in the nav bar. */
+const DECK_MARK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="3" width="12" height="18" rx="2"/><path d="M6 9.5h12"/><path d="M10 9.5a2 2 0 0 0 4 0"/></svg>';
 function colUseMarkHtml(it){
   let k = 0; try{ k = colDeckKeep().get(it) || 0; }catch(e){}
   if(!k) return '';
   const q = it.qty || 1, nl = appLang() === 'nl'; k = Math.min(k, q);
-  return `<span class="card-badges"><i class="cb cb-own col-use${k >= q ? ' all' : ''}" title="${nl ? `${k} van ${q} in je decks` : `${k} of ${q} in your decks`}">${DECK_MARK_SVG}${k}/${q}</i></span>`;
+  return `<span class="card-badges"><i class="cb cb-own col-use${k >= q ? ' all' : ''}" data-own="${escapeHtml(it.name)}" title="${nl ? `${k} van ${q} in je decks` : `${k} of ${q} in your decks`}">${DECK_MARK_SVG}${k}/${q}</i></span>`;
 }
 /* a friend sees what is free in a binder: what you have, less what your decks use */
 function binderShareItems(bid){
