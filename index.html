@@ -1040,7 +1040,9 @@ html.scan-on .overlay.sc-under{visibility:hidden !important;}
 #scanScreen .sc-panel{flex:0 0 auto;min-height:0;display:flex;flex-direction:column-reverse;background:var(--ink-2);border-top:1px solid color-mix(in srgb, var(--brass) 45%, transparent);padding:8px 12px calc(10px + env(safe-area-inset-bottom));gap:8px;}
 #scanScreen .sc-foot{display:flex;gap:8px;}
 #scanScreen .sc-foot > *{flex:1;margin:0;}
-#scanScreen .sc-list{flex:0 0 auto;height:61px;min-height:0;overflow:hidden;display:flex;flex-direction:column-reverse;gap:6px;}
+#scanScreen .sc-list{flex:0 0 auto;height:128px;min-height:0;overflow:hidden;display:flex;flex-direction:column-reverse;gap:6px;}   /* 4.180: the two newest cards */
+#scanScreen .sc-row{flex:0 0 auto;}
+#scanScreen .sc-row .sc-tx{order:1;} #scanScreen .sc-row > img, #scanScreen .sc-row > .sc-ph{order:2;} #scanScreen .sc-row .sc-q{order:3;}   /* 4.180: the name first, the picture by the foil button */
 #scanScreen .sc-list .sc-empty{padding:0 6px;line-height:61px;}
 /* 4.21: the list folds to one row (the newest card); the arrow opens it over the whole screen */
 #scanScreen.sc-open .sc-panel{position:absolute;inset:0;z-index:3;padding-top:calc(10px + env(safe-area-inset-top));}
@@ -13145,10 +13147,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.179';
+const APP_VERSION = '4.180';
 const CHANGELOG_NOTES = {
-  en: ['Scan list: no stray scrolling', 'Scan list stays put when a card goes', 'Swipe down folds the scan list away', 'Swipe up while scanning opens the list', 'Proxy photo: slower, not of your hand'],
-  nl: ['Scanlijst: geen los scrollen meer', 'Scanlijst blijft staan bij weghalen', 'Veeg omlaag klapt de scanlijst in', 'Veeg omhoog tijdens scannen opent hem', 'Proxy-foto: trager, niet van je hand']
+  en: ['Dice really roll: bounce off the edges', 'Coin: Deckhand logo and a Phyrexian 1', 'Scanner shows your last two cards', 'Scan row: picture next to the foil key', 'Binder rules: one row may be enough', 'Friends only see cards not in decks'],
+  nl: ['Dobbelstenen rollen echt, met stuiteren', 'Munt: Deckhand-logo en Phyrexian 1', 'Scanner toont je laatste twee kaarten', 'Scanrij: plaatje naast de foil-knop', 'Mapregels: één rij mag genoeg zijn', 'Vrienden zien alleen vrije kaarten']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -13157,6 +13159,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-31';
 const CHANGELOG_HISTORY = [
+  { v: '4.179', d: '2026-12-31', en: ['Scan list: no stray scrolling', 'Scan list stays put when a card goes', 'Swipe down folds the scan list away', 'Swipe up while scanning opens the list', 'Proxy photo: slower, not of your hand'], nl: ['Scanlijst: geen los scrollen meer', 'Scanlijst blijft staan bij weghalen', 'Veeg omlaag klapt de scanlijst in', 'Veeg omhoog tijdens scannen opent hem', 'Proxy-foto: trager, niet van je hand'] },
   { v: '4.178', d: '2026-12-31', en: ['Life counter: dice roll over the table', 'Pick which dice, how many, and a bonus', 'Coins: several, until fail or success', 'The total shows big; a tap clears it', 'Rolls land in the history'], nl: ['Life counter: stenen rollen over tafel', 'Kies welke stenen, hoeveel en een bonus', 'Munten: meerdere, tot mis of tot raak', 'Het totaal groot in beeld; tik sluit', 'Worpen komen in de historie'] },
   { v: '4.177', d: '2026-12-31', en: ['Swiping between pages: smooth and fast', 'Extras far left, life counter far right', 'News: swipe right for Extras', 'Forgot password? A code by email', 'New account: confirm your email', 'Sign-in remembers your email address', 'Collection page opens faster'], nl: ['Vegen tussen pagina’s: soepel en snel', 'Links Extra’s, rechts de life counter', 'Nieuws: veeg naar rechts voor Extra’s', 'Wachtwoord vergeten? Code per e-mail', 'Nieuw account: bevestig je e-mailadres', 'Inloggen onthoudt je e-mailadres', 'Collectie-pagina opent sneller'] },
   { v: '4.176', d: '2026-12-31', en: ['Scan list: pick a printing from cards', 'A binder that got cards shows New', 'New cards inside a binder show New', 'Infect: new number shows by the chip'], nl: ['Scanlijst: kies versie uit hele kaarten', 'Binder met nieuwe kaarten toont Nieuw', 'Nieuwe kaarten in de binder tonen Nieuw', 'Infect: nieuw getal naast het rondje'] },
@@ -15381,7 +15384,7 @@ async function persistDeck(d){
   if(d && d._view){ dvGuard(d); return; }   // 3.43: a friend's deck is never stored or changed here
   state._useQty = null;   // 4.45: the owned badges recount
   try{ syncTouchDeck(d && d.id, false); }catch(e){}
-  try{ if(d && profKey(false) && (deckIsPublic(d) || d.pub === false || _profSentHas(d.id))) profPublishSoon(); }catch(e){}   // 3.38: friends see the new version (3.42: also when it left a public folder)
+  try{ if(d && profKey(false) && (deckIsPublic(d) || d.pub === false || _profSentHas(d.id))) profPublishSoon(); else if(d && profKey(false) && (state.collection.binders || []).some(b=>b.pub)) profPublishSoon(60000); }catch(e){}   // 3.38: friends see the new version (3.42: also when it left a public folder)
   try{ linkGamesSoon(d); }catch(e){}   // 4.86
   const clean = {}; Object.keys(d).forEach(k=>{ if(k!=='_saveStatus') clean[k]=d[k]; });
   const payload = JSON.stringify(slimDeckForSave(clean));
@@ -19734,6 +19737,15 @@ function brPriceFits(price, eur){
 function binderRuleMatch(b, it){
   if(!binderHasRules(b) || !it) return false;
   const r = b.rules;
+  if(r.any){   // 4.180: one row that fits is enough (a binder for "colorless, lands and foils")
+    if((r.rarity || []).length && r.rarity.indexOf(String(it.rarity || '').toLowerCase()) >= 0) return true;
+    if((r.color || []).length){ const a = brColorAtom(it); if(r.color.some(v=>(BR_COLOR_ATOMS[v] || []).indexOf(a) >= 0)) return true; }
+    if((r.type || []).length){ const tl = String(it.type_line || '').split('//')[0]; if(r.type.some(t=>new RegExp('\\b' + t + '\\b').test(tl))) return true; }
+    if((r.finish || []).length && r.finish.indexOf(it.foil ? 'foil' : 'nonfoil') >= 0) return true;
+    if(r.set && String(it.set || '').toLowerCase() === r.set) return true;
+    if(r.price && brPriceFits(r.price, brItemEur(it))) return true;
+    return false;
+  }
   if((r.rarity || []).length && r.rarity.indexOf(String(it.rarity || '').toLowerCase()) < 0) return false;
   if((r.color || []).length){ const a = brColorAtom(it); if(!r.color.some(v=>(BR_COLOR_ATOMS[v] || []).indexOf(a) >= 0)) return false; }
   if((r.type || []).length){
@@ -19757,6 +19769,7 @@ function brItemEur(it){
 // Can no card ever meet both rule sets (price aside)? Rarity and colour can
 // rule each other out; card types never do (an Artifact Creature is both).
 function binderRulesDisjoint(r1, r2){
+  if(r1.any || r2.any) return false;   // 4.180: "one row is enough" can meet anything
   const a1 = r1.rarity || [], a2 = r2.rarity || [];
   if(a1.length && a2.length && !a1.some(x=>a2.indexOf(x) >= 0)) return true;
   const atoms = (v)=>[].concat.apply([], (v || []).map(x=>BR_COLOR_ATOMS[x] || []));
@@ -19794,7 +19807,7 @@ function binderRulesSummary(b){
   if((r.type || []).length) bits.push(r.type.join('/'));
   if((r.finish || []).length) bits.push(r.finish.map(f=>f === 'foil' ? 'foil' : (nl ? 'geen foil' : 'non-foil')).join('/'));
   if(r.price) bits.push(brPriceLabel(r.price));
-  return 'auto · ' + bits.join(' · ');
+  return 'auto · ' + bits.join(r.any ? (nl ? ' of ' : ' or ') : ' · ');
 }
 // The i-button's toast: the name, then "Settings" and one line per kind of
 // rule. A kind with every option ticked just says "all".
@@ -20184,6 +20197,7 @@ function openBinderRules(b, isNew){
     <div class="br-sec"><div class="br-h">${nl ? 'Kaarttype' : 'Card type'}</div><div class="br-chips">${BR_TYPES.map(t=>chip('type', t, t)).join('')}</div></div>
     <div class="br-sec"><div class="br-h">${nl ? 'Kleur' : 'Color'}</div><div class="br-chips">${BR_COLORS.map(c=>chip('color', c, 'WUBRG'.indexOf(c) >= 0 ? manaIconSvg(c, 20) : (c === 'C' ? manaIconSvg('C', 20) + ' ' + CL.C : CL[c]))).join('')}</div></div>
     <div class="br-sec"><div class="br-h">Rarity</div><div class="br-chips">${BR_RARITIES.map(v=>chip('rarity', v, v[0].toUpperCase() + v.slice(1))).join('')}</div></div>
+    <div class="br-sec"><div class="br-h">${nl ? 'Een kaart past als' : 'A card fits when'} ${infoBtnHtml(nl ? 'Alle rijen kloppen: een kaart moet in elke rij passen die je invult (bijvoorbeeld zeldzaam én blauw). Eén rij klopt: één passende rij is genoeg (bijvoorbeeld kleurloos, of een land, of foil).' : 'All rows fit: a card must fit every row you fill in (say rare and blue). One row fits: one fitting row is enough (say colorless, or a land, or foil).')}</div><div class="seg br-any" role="radiogroup">${[0, 1].map(v=>`<button type="button" role="radio" data-brany="${v}" aria-checked="${!!r.any === !!v}" class="${!!r.any === !!v ? 'active' : ''}">${v ? (nl ? 'Eén rij klopt' : 'One row fits') : (nl ? 'Alle rijen kloppen' : 'All rows fit')}</button>`).join('')}</div></div>
     <div class="br-h br-h2">${nl ? 'Automatisch vullen' : 'Auto-fill'}</div>
     <div class="br-sec"><div class="br-h">${nl ? 'Iconen op de tegel' : 'Icons on the tile'}</div><div class="br-chips">${BR_GLYPHS.map(k=>`<button type="button" class="chip br-chip br-gl${glyphs.indexOf(k) >= 0 ? ' active' : ''}" data-brg="${k}" aria-label="${k}">${brGlyphHtml(k, 20)}</button>`).join('')}</div></div>
     <div class="br-sec"><div class="br-h">${nl ? 'Naam' : 'Name'}</div><input id="brName" class="br-name" maxlength="60" value="${escapeHtml(b.name || '')}" autocomplete="off"></div>
@@ -20221,7 +20235,7 @@ function openBinderRules(b, isNew){
   const err = el.querySelector('#brErr');
   const showErr = (m)=>{ err.textContent = m || ''; err.hidden = !m; };
   const check = ()=>{
-    const rr = { rarity:r.rarity, color:r.color, type:r.type, finish:r.finish, price: el.querySelector('#brPriceOn').checked ? pr : null };
+    const rr = { rarity:r.rarity, color:r.color, type:r.type, finish:r.finish, price: el.querySelector('#brPriceOn').checked ? pr : null, any: !!r.any };
     const clash = binderPriceClash(rr, b.id, state.collection.binders);
     showErr(clash ? (nl ? `Prijs overlapt met "${clash.name}" (${brPriceLabel(clash.rules.price)}). Kies een prijs die daar niet in valt.` : `Price overlaps "${clash.name}" (${brPriceLabel(clash.rules.price)}). Pick a range outside it.`) : '');
     return !clash;
@@ -20232,6 +20246,7 @@ function openBinderRules(b, isNew){
     c.classList.toggle('active', i < 0);
     check();
   }));
+  el.querySelectorAll('[data-brany]').forEach(c=>c.addEventListener('click', ()=>{ r.any = c.dataset.brany === '1'; el.querySelectorAll('[data-brany]').forEach(x=>{ const on = x === c; x.classList.toggle('active', on); x.setAttribute('aria-checked', String(on)); }); check(); }));
   el.querySelector('#brPriceOn').addEventListener('change', (e)=>{ el.querySelector('#brPriceBox').hidden = !e.target.checked; check(); });
   wirePriceSlider('brPr', (mn, mx)=>{ pr.min = mn || 0; pr.max = mx; el.querySelector('#brPriceLab').textContent = brPriceLabel(pr); check(); });
   const close = ()=>brSheetClose('binderRulesSheet');
@@ -20242,6 +20257,7 @@ function openBinderRules(b, isNew){
     if(!check()) return;
     keepGlyphs(); keepName();
     const rules = { rarity:r.rarity.slice(), color:r.color.slice(), type:r.type.slice(), finish:r.finish.slice() };
+    if(r.any) rules.any = true;   // 4.180
     { const sv = el.querySelector('#brSet')?.value; if(sv) rules.set = sv; }   // 1.63
     if(el.querySelector('#brPriceOn').checked) rules.price = { min: pr.min || 0, max: pr.max == null ? null : pr.max };
     if(binderHasRules({ rules })) b.rules = rules; else delete b.rules;
@@ -25075,10 +25091,10 @@ async function profPublish(){
       if(sh) binders.push({ id: '__wants__', n: 'Wants', c: wc.length, eur: Math.round(wc.reduce((a, c)=>a + (c.eur || 0), 0) * 100) / 100, wid: sh.id });
     }
     for(const b of (state.collection.binders || []).filter(x=>x.pub)){
-      const items = state.collection.items.filter(it=>it.binder === b.id);
+      const items = state.collection.items.filter(it=>it.binder === b.id), free = binderShareItems(b.id);   // 4.180: the count and the value are of what is free too
       const cards = binderShareCards(b.id);
       const h = profHash(JSON.stringify(cards));
-      const e = { id: b.id, n: b.name || '', c: items.reduce((a, it)=>a + (it.qty || 1), 0), eur: Math.round(items.reduce((a, it)=>a + (it.eur != null ? it.eur : 0) * (it.qty || 1), 0) * 100) / 100, img: (()=>{ const u = binderCoverUrl(b, items); return u && /^https:/.test(u) ? u : ''; })(), h };
+      const e = { id: b.id, n: b.name || '', c: free.reduce((a, x)=>a + x.q, 0), eur: Math.round(free.reduce((a, x)=>a + (x.it.eur != null ? x.it.eur : 0) * x.q, 0) * 100) / 100, img: (()=>{ const u = binderCoverUrl(b, items); return u && /^https:/.test(u) ? u : ''; })(), h };
       if(bsent[b.id] !== h){ if(bsnaps < 2 && snaps < 3){ e.snap = cards; bsnaps++; } else more = true; }
       binders.push(e);
     }
@@ -25228,7 +25244,7 @@ async function binderSetPublic(id, on){
 /* 4.115: a binder says who sees it as a deck does -- Private or for Friends;
    never Public, and Private until its owner chooses otherwise */
 function binderVis(id){ return binderIsPublic(id) ? 'friends' : 'private'; }
-function binderVisInfo(){ return appLang() === 'nl' ? 'Privé: alleen jij. Vrienden: je vrienden en speelgroepen zien per kaart de versie, foil, het aantal en de marktprijs, nooit wat je betaald hebt.' : 'Private: only you. Friends: your friends and playgroups see each card’s printing, foil, amount and market price, never what you paid.'; }
+function binderVisInfo(){ return appLang() === 'nl' ? 'Privé: alleen jij. Vrienden: je vrienden en speelgroepen zien per kaart de versie, foil, het aantal en de marktprijs, nooit wat je betaald hebt. Ze zien alleen de exemplaren die niet in je decks zitten.' : 'Private: only you. Friends: your friends and playgroups see each card’s printing, foil, amount and market price, never what you paid. They only see the copies your decks do not use.'; }
 function binderVisTileHtml(id){ const v = binderVis(id), n = deckVisName(v); return `<button type="button" class="tile-vis" data-visbinder="${escapeHtml(id)}" title="${n}" aria-label="${n}">${visIco(v)}</button>`; }
 function binderVisSegHtml(id){ const v = binderVis(id); return `<div class="seg vis-seg" role="radiogroup">${['private', 'friends'].map(k=>`<button type="button" role="radio" data-bvis="${k}" aria-checked="${v === k}" class="${v === k ? 'active' : ''}">${visIco(k)}${deckVisName(k)}</button>`).join('')}</div>`; }
 function binderVisSegWire(root, id){
@@ -25246,10 +25262,36 @@ function openBinderVis(id){
   binderVisSegWire(el, id);
 }
 /* a binder's cards as friends get them: every printing apart, no price paid, no notes, no condition */
+/* 4.180: the copies your main decks use (the commander with them; not the maybeboard, not a deck saved from
+   someone else): per stack of the collection, how many. A pinned printing takes that printing first, the rest
+   the cheapest copies -- the same count as the sell list. */
+let _colKeepC = null;
+function colDeckKeep(){
+  if(_colKeepC && Date.now() - _colKeepC.t < 400) return _colKeepC.m;
+  const keep = new Map(), by = new Map();
+  (state.collection.items || []).forEach(it=>{ if(!it || !it.name) return; const l = by.get(it.name); if(l) l.push(it); else by.set(it.name, [it]); });
+  const left = (it)=>(it.qty || 1) - (keep.get(it) || 0), hold = (name, n, fits)=>{
+    const l = by.get(name); if(!l || !(n > 0)) return;
+    const take = (a)=>a.forEach(it=>{ const k = Math.min(n, left(it)); if(k > 0){ keep.set(it, (keep.get(it) || 0) + k); n -= k; } });
+    if(fits) take(l.filter(fits)); if(n > 0) take(l.slice().sort((a, b)=>(brItemEur(a) || 0) - (brItemEur(b) || 0)));
+  };
+  const pins = new Map(), rest = new Map();
+  (state.decksIndex || []).forEach(d=>{ const dd = getDeck(d.id) || d; if(dd.collected || d.collected) return; deckLeaders(dd).concat(dd.cards || []).forEach(c=>{ if(!c || !c.name || !by.has(c.name)) return;
+    if(c.pin && c.set){ const k = c.name + '|' + c.set + '|' + (c.collector_number || ''), p = pins.get(k); if(p) p.n++; else pins.set(k, { c, n: 1 }); } else rest.set(c.name, (rest.get(c.name) || 0) + 1); }); });
+  pins.forEach(p=>hold(p.c.name, p.n, it=>it.set === p.c.set && String(it.cn || '') === String(p.c.collector_number || '')));
+  rest.forEach((n, name)=>hold(name, n));
+  _colKeepC = { t: Date.now(), m: keep };
+  return keep;
+}
+/* a friend sees what is free in a binder: what you have, less what your decks use */
+function binderShareItems(bid){
+  const keep = colDeckKeep();
+  return (state.collection.items || []).filter(it=>it.binder === bid).map(it=>({ it, q: (it.qty || 1) - (keep.get(it) || 0) })).filter(x=>x.q > 0);
+}
 function binderShareCards(bid){
   const m = new Map();
-  (state.collection.items || []).filter(it=>it.binder === bid).forEach(it=>{
-    const k = [it.name, it.set || '', it.cn || '', it.foil ? 1 : 0].join('|'), x = m.get(k), q = it.qty || 1;
+  binderShareItems(bid).forEach(({ it, q })=>{
+    const k = [it.name, it.set || '', it.cn || '', it.foil ? 1 : 0].join('|'), x = m.get(k);
     if(x) x.q += q; else m.set(k, { n: it.name, q, s: it.set || '', cn: it.cn || '', ...(it.foil ? { f: 1 } : {}), img: String(it.img || '').split('?')[0], eur: it.eur != null && isFinite(it.eur) ? Number(it.eur) : null });
   });
   return [...m.values()].sort((a, b)=>a.n.localeCompare(b.n)).slice(0, 2000);
@@ -55970,8 +56012,8 @@ function showDiceResult(title, big, sub, small, o){
 }
 /* ===== 4.178: dice and coins that really roll over the table =====
    The menu picks what is thrown (which dice, how many, a number on top; or a coin: a number of flips, until
-   the first miss, until the first hit). The throw is decided at once; the dice then tumble over the life
-   totals and come to rest on what was thrown. Own small renderer on one canvas: the six solids, a top view,
+   the first miss, until the first hit). The throw is decided at once; the dice are then really thrown over the
+   table (4.180: dcSim) and come to rest showing what was thrown. Own small renderer on one canvas: the six solids, a top view,
    flat shading. No library. */
 const DC_DICE = [4, 6, 8, 10, 12, 20], DC_MAX = 12;
 let _dcSel = { tab: 'dice', n: {}, mod: 0, coins: 1, cmode: 'n' }, _dcSolids = {}, _dcRun = null;
@@ -56003,8 +56045,8 @@ function dcSolid(s){
     for(let k = 0; k < N; k++){ const a = k * 2 * Math.PI / N; V.push([Math.cos(a), Math.sin(a), th]); }
     for(let k = 0; k < N; k++){ const a = k * 2 * Math.PI / N; V.push([Math.cos(a), Math.sin(a), -th]); }
     const top = [], bot = []; for(let k = 0; k < N; k++){ top.push(k); bot.push(N + (N - 1 - k)); }
-    F.push({ idx: top, n: [0, 0, 1], c: [0, 0, th], lab: [{ t: 'H', c: [0, 0, th], u: [1, 0, 0], v: [0, 1, 0], fs: 92, ring: 80 }], num: 1 });
-    F.push({ idx: bot, n: [0, 0, -1], c: [0, 0, -th], lab: [{ t: 'T', c: [0, 0, -th], u: [1, 0, 0], v: [0, -1, 0], fs: 92, ring: 80 }], num: 0 });
+    F.push({ idx: top, n: [0, 0, 1], c: [0, 0, th], lab: [{ logo: 1, c: [0, 0, th], u: [1, 0, 0], v: [0, 1, 0], fs: 92, ring: 80 }], num: 1 });   // 4.180: heads = the Deckhand logo, struck in the coin
+    F.push({ idx: bot, n: [0, 0, -1], c: [0, 0, -th], lab: [{ one: 1, c: [0, 0, -th], u: [1, 0, 0], v: [0, -1, 0], fs: 92, ring: 80 }], num: 0 });   // tails = a 1 and the Phyrexian sign
     for(let k = 0; k < N; k++){ const k2 = (k + 1) % N, a = (k + 0.5) * 2 * Math.PI / N; F.push({ idx: [k, N + k, N + k2, k2], n: [Math.cos(a), Math.sin(a), 0], c: [Math.cos(a), Math.sin(a), 0], lab: null, rim: true }); }
     return (_dcSolids[s] = { s, V, F, size: 1 });
   }
@@ -56089,6 +56131,24 @@ function dcColors(){
 }
 const dcShade = (c, b)=>{ const f = (x)=>Math.round(Math.max(0, Math.min(255, b <= 1 ? x * b : x + (255 - x) * (b - 1)))); return 'rgb(' + f(c[0]) + ',' + f(c[1]) + ',' + f(c[2]) + ')'; };
 const DC_LIGHT = dcV.nrm([-0.38, 0.5, 0.8]), DC_INK = '#241A04';
+/* 4.180: the logo for the coin: its white lines become dark ink, its black becomes the coin's own gold */
+let _dcLogo = null;
+function dcLogo(){
+  if(_dcLogo) return _dcLogo.cv;
+  _dcLogo = { cv: null };
+  try{
+    const im = new Image();
+    im.onload = ()=>{ try{
+      const n = 192, c = document.createElement('canvas'); c.width = c.height = n;
+      const g = c.getContext('2d'); g.drawImage(im, 0, 0, n, n);
+      const d = g.getImageData(0, 0, n, n), p = d.data;
+      for(let i = 0; i < p.length; i += 4){ const lum = p[i] * 0.3 + p[i + 1] * 0.59 + p[i + 2] * 0.11; p[i] = 0x24; p[i + 1] = 0x1A; p[i + 2] = 0x04; p[i + 3] = Math.round(Math.min(255, lum * 1.15)); }
+      g.putImageData(d, 0, 0); _dcLogo.cv = c;
+    }catch(e){} };
+    im.src = NAV_LOGO;
+  }catch(e){}
+  return null;
+}
 function dcDrawSolid(ctx, so, q, cx, cy, S, col, dpr){
   const m = dcQ.mat(q), rot = (v)=>[m[0][0] * v[0] + m[0][1] * v[1] + m[0][2] * v[2], m[1][0] * v[0] + m[1][1] * v[1] + m[1][2] * v[2], m[2][0] * v[0] + m[2][1] * v[1] + m[2][2] * v[2]];
   const tv = so.V.map(rot);
@@ -56106,7 +56166,9 @@ function dcDrawSolid(ctx, so, q, cx, cy, S, col, dpr){
       const u = rot(l.u), v = rot(l.v), c = rot(l.c), k = S / 100, ky = k * (l.sy || 1);
       ctx.setTransform(dpr * k * u[0], -dpr * k * u[1], -dpr * ky * v[0], dpr * ky * v[1], dpr * (cx + S * c[0]), dpr * (cy - S * c[1]));
       ctx.fillStyle = DC_INK; ctx.font = '700 ' + l.fs + 'px Cinzel, Georgia, serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(l.t, 0, l.fs * 0.05);
+      if(l.logo){ const im = dcLogo(); if(im) ctx.drawImage(im, -74, -74, 148, 148); }
+      else if(l.one){ ctx.fillText('1', -27, l.fs * 0.05); ctx.lineWidth = 8; ctx.strokeStyle = DC_INK; ctx.beginPath(); ctx.arc(30, 2, 19, 0, Math.PI * 2); ctx.stroke(); ctx.fillRect(26, -37, 8, 78); }
+      else ctx.fillText(l.t, 0, l.fs * 0.05);
       if(l.ul) ctx.fillRect(-l.fs * 0.27, l.fs * 0.5, l.fs * 0.54, l.fs * 0.075);
       if(l.ring){ ctx.beginPath(); ctx.arc(0, 0, l.ring, 0, Math.PI * 2); ctx.lineWidth = 5; ctx.strokeStyle = DC_INK; ctx.globalAlpha *= 0.55; ctx.stroke(); }
     }
@@ -56119,20 +56181,155 @@ function dcShadow(ctx, x, y, R, h){
   g.addColorStop(0, 'rgba(0,0,0,' + (0.5 / (1 + h * 0.9)).toFixed(3) + ')'); g.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x + ox, y + oy, r * 1.1, 0, Math.PI * 2); ctx.fill();
 }
-/* where one die or coin is at s (0 = thrown, 1 = at rest) */
-function dcPose(it, s){
-  const e = 1 - Math.pow(1 - s, 3), sw = Math.sin(Math.PI * e);
-  const x = it.sx + (it.ex - it.sx) * e + it.wx * sw, y = it.sy + (it.ey - it.sy) * e + it.wy * sw;
-  let h, q;
-  if(it.so.s === 2){
-    const a = Math.min(1, s / 0.84);
-    h = s < 0.84 ? it.hop * Math.sin(Math.PI * a) : it.hop * 0.1 * Math.sin(Math.PI * (s - 0.84) / 0.16);
-    q = dcQ.mul(it.q1, dcQ.axis(it.a1, it.t1 * Math.pow(1 - a, 1.25)));
-  } else {
-    h = it.hop * Math.pow(1 - s, 1.5) * Math.abs(Math.sin(Math.PI * it.nb * s));
-    q = dcQ.mul(dcQ.mul(it.q1, dcQ.axis(it.a1, it.t1 * Math.pow(1 - s, 2))), dcQ.axis(it.a2, it.t2 * Math.pow(1 - s, 3)));
+/* 4.180: the rotations that turn a solid onto itself (a die may be picked up and put down any of these ways and
+   look the same but for its numbers). Used to write the thrown number on the face that ended on top. */
+function dcSyms(so){
+  if(so.syms) return so.syms;
+  const V = so.V, out = [];
+  if(so.s === 2) return (so.syms = [[1, 0, 0, 0], dcQ.axis([1, 0, 0], Math.PI)]);
+  const len = (v)=>Math.hypot(v[0], v[1], v[2]);
+  const frame = (a, b)=>{ const e1 = dcV.nrm(a), e2 = dcV.nrm(dcV.sub(b, dcV.mul(e1, dcV.dot(b, e1)))); return [e1, e2, dcV.cross(e1, e2)]; };
+  const a = V[0]; let b = null, bd = 9;
+  V.forEach((v, i)=>{ if(!i) return; const d = len(dcV.sub(v, a)); if(d < bd - 1e-6){ bd = d; b = v; } });
+  const F1 = frame(a, b);
+  for(const c of V) for(const d of V){
+    if(c === d || Math.abs(len(c) - len(a)) > 1e-5 || Math.abs(len(d) - len(b)) > 1e-5 || Math.abs(len(dcV.sub(d, c)) - bd) > 1e-5) continue;
+    const F2 = frame(c, d);
+    const R = (x)=>{ let o = [0, 0, 0]; for(let k = 0; k < 3; k++) o = dcV.add(o, dcV.mul(F2[k], dcV.dot(F1[k], x))); return o; };
+    if(!V.every(v=>{ const w = R(v); return V.some(u=>Math.abs(u[0] - w[0]) + Math.abs(u[1] - w[1]) + Math.abs(u[2] - w[2]) < 1e-4); })) continue;
+    const ex = R([1, 0, 0]), ey = R([0, 1, 0]), ez = R([0, 0, 1]);
+    const q = dcQ.fromRows([[ex[0], ey[0], ez[0]], [ex[1], ey[1], ez[1]], [ex[2], ey[2], ez[2]]]);
+    if(!out.some(o=>Math.abs(o[0] * q[0] + o[1] * q[1] + o[2] * q[2] + o[3] * q[3]) > 0.9999)) out.push(q);
   }
-  return { it, x, y, h, q };
+  if(!out.length) out.push([1, 0, 0, 0]);
+  return (so.syms = out);
+}
+/* which way is up, in the solid's own frame, when it shows value v (a d4: that corner; the coin: 1 = heads) */
+function dcUps(so){
+  if(so.ups) return so.ups;
+  const ups = {};
+  if(so.s === 2){ ups[1] = [0, 0, 1]; ups[0] = [0, 0, -1]; }
+  else if(so.s === 4) so.V.forEach((v, i)=>{ ups[i + 1] = dcV.nrm(v); });
+  else so.F.forEach(f=>{ if(f.num) ups[f.num] = f.n; });
+  return (so.ups = ups);
+}
+const dcRotV = (m, v)=>[m[0][0] * v[0] + m[0][1] * v[1] + m[0][2] * v[2], m[1][0] * v[0] + m[1][1] * v[1] + m[1][2] * v[2], m[2][0] * v[0] + m[2][1] * v[1] + m[2][2] * v[2]];
+const dcQn = (q)=>{ const l = Math.hypot(q[0], q[1], q[2], q[3]) || 1; return [q[0] / l, q[1] / l, q[2] / l, q[3] / l]; };
+/* THE THROW, AS IT WOULD REALLY GO. The screen is the table: z = 0 is its top, the four edges of the screen are
+   its walls, gravity pulls into the screen. Every die is a stiff body with its real corners; a corner that
+   touches the table or a wall gets a push back (it bounces a little and grips), and two dice push each other
+   away. The whole throw is worked out first, sixty pictures a second, and then played. Which face ends on top
+   is left to the throw; the numbers are then written on the die so that the thrown number is on that face.
+   Units: screen pixels, seconds. x to the right, y up the screen, z toward you. */
+function dcSim(things, W, H, R0, rnd){
+  const G = 120 * R0, DT = 1 / 240, EVERY = 4, TMAX = 6;
+  const INERT = { 2: [0.25, 0.25, 0.5], 4: 0.14, 6: 0.22, 8: 0.2, 10: 0.25, 12: 0.3, 20: 0.32 }, BALL = { 2: 1, 4: 0.9, 6: 0.8, 8: 0.82, 10: 0.85, 12: 0.9, 20: 0.9 };
+  // the walls lean in a little toward the top, like the rim of a dice tray: nothing can stay standing against them
+  const LN = 0.28, LL = Math.hypot(1, LN), wa = 1 / LL, wz = -LN / LL;
+  const planes = [[0, 0, 1, 0, 0.55, 0.25], [wa, 0, wz, 0, 0.7, 0.3], [-wa, 0, wz, -W * wa, 0.7, 0.3], [0, -wa, wz, 0, 0.7, 0.3], [0, wa, wz, -H * wa, 0.7, 0.3]];   // n, d (n.x >= d), bounce, grip
+  const n = things.length;
+  const B = things.map((th, i)=>{
+    const so = dcSolid(th.s), R = R0 * so.size, k = INERT[th.s] || 0.3, kk = Array.isArray(k) ? k : [k, k, k];
+    const cv = (th.s === 2 ? so.V.filter((v, j)=>j % 2 === 0) : so.V).map(v=>dcV.mul(v, R));
+    const zr = th.s === 2 ? so.V[0][2] * R : Math.min.apply(null, so.F.map(f=>dcV.dot(f.n, f.c))) * R;
+    const a = rnd() * Math.PI * 2, c = Math.acos(2 * rnd() - 1), ax = [Math.sin(c) * Math.cos(a), Math.sin(c) * Math.sin(a), Math.cos(c)];
+    const dir = (rnd() - 0.5) * 1.5, v0 = H * (0.55 + rnd() * 1.1), sa = rnd() * Math.PI * 2, sw = 9 + rnd() * 12;
+    const slot = ((i * 5) % n + 0.5) / n;   // spread over the width, neighbours not one after the other
+    return { th, so, R, cv, zr, D: kk.map(x=>1 / (x * R * R)), rb: R * (BALL[th.s] || 0.85), t0: i * 0.055 + rnd() * 0.05, on: false,
+      p: [W * (0.18 + 0.64 * slot) + (rnd() - 0.5) * R, -H + R * 1.25 + rnd() * R * 0.6, R * (2.3 + rnd() * 1.6)],
+      v: [Math.sin(dir) * v0, Math.cos(dir) * v0, R * (1 + rnd() * 3)],
+      q: dcQ.axis(ax, rnd() * Math.PI * 2),
+      w: th.s === 2 ? [Math.cos(sa) * sw * 1.6, Math.sin(sa) * sw * 1.6, (rnd() - 0.5) * 6] : dcV.mul(dcV.nrm([rnd() - 0.5, rnd() - 0.5, rnd() - 0.5]), sw),
+      calm: 0, fr: [] };
+  });
+  const invI = (b, m, a)=>{   // the world's answer of the body to a turning push a
+    const l = [m[0][0] * a[0] + m[1][0] * a[1] + m[2][0] * a[2], m[0][1] * a[0] + m[1][1] * a[1] + m[2][1] * a[2], m[0][2] * a[0] + m[1][2] * a[1] + m[2][2] * a[2]];
+    return dcRotV(m, [l[0] * b.D[0], l[1] * b.D[1], l[2] * b.D[2]]);
+  };
+  const push = (b, m, r, nrm, e, mu)=>{   // one touching point r (from the middle), against something that does not move
+    const u = dcV.add(b.v, dcV.cross(b.w, r)), vn = dcV.dot(u, nrm); if(vn >= 0) return;
+    const rn = dcV.cross(r, nrm), j = -(1 + (vn < -G * DT * 5 ? e : 0)) * vn / (1 + dcV.dot(nrm, dcV.cross(invI(b, m, rn), r)));
+    b.v = dcV.add(b.v, dcV.mul(nrm, j)); b.w = dcV.add(b.w, invI(b, m, dcV.mul(rn, j)));
+    const u2 = dcV.add(b.v, dcV.cross(b.w, r)), ut = dcV.sub(u2, dcV.mul(nrm, dcV.dot(u2, nrm))), sl = Math.hypot(ut[0], ut[1], ut[2]); if(sl < 1e-6) return;
+    const t = dcV.mul(ut, 1 / sl), rt = dcV.cross(r, t), jt = Math.max(-mu * j, -sl / (1 + dcV.dot(t, dcV.cross(invI(b, m, rt), r))));
+    b.v = dcV.add(b.v, dcV.mul(t, jt)); b.w = dcV.add(b.w, invI(b, m, dcV.mul(rt, jt)));
+  };
+  const flat = (b, m)=>{ let best = -2; const ups = dcUps(b.so), up = [m[2][0], m[2][1], m[2][2]]; for(const k in ups){ const d = dcV.dot(ups[k], up); if(d > best) best = d; } return best; };
+  let t = 0, step = 0, quiet = 0;
+  while(t < TMAX){
+    const late = Math.max(0, t - 2.4);
+    for(const b of B){
+      if(!b.on){ if(t >= b.t0) b.on = true; else continue; }
+      if(b.sleep) continue;
+      b.v[2] -= G * DT;
+      const ld = 1 - (0.15 + late * 1.6) * DT, ad = 1 - (0.5 + late * 3.2) * DT;
+      b.v = dcV.mul(b.v, ld); b.w = dcV.mul(b.w, ad);
+      if(b.th.s === 2 && t - b.t0 > 1){ const mm = dcQ.mat(b.q), nz = mm[2][2]; if(Math.abs(nz) < 0.4) b.w = dcV.add(b.w, dcV.mul(dcV.cross([mm[0][2], mm[1][2], nz], [0, 0, 1]), (nz >= 0 ? 1 : -1) * 90 * DT)); }   // a coin does not stay on its edge
+      b.p = dcV.add(b.p, dcV.mul(b.v, DT));
+      const w = b.w, q = b.q, h = DT / 2;
+      b.q = dcQn([q[0] - h * (w[0] * q[1] + w[1] * q[2] + w[2] * q[3]), q[1] + h * (w[0] * q[0] + w[1] * q[3] - w[2] * q[2]), q[2] + h * (w[1] * q[0] + w[2] * q[1] - w[0] * q[3]), q[3] + h * (w[2] * q[0] + w[0] * q[2] - w[1] * q[1])]);
+    }
+    // dice against dice: as balls
+    for(let i = 0; i < n; i++) for(let j = i + 1; j < n; j++){
+      const a = B[i], b = B[j]; if(!a.on || !b.on) continue;
+      const d = dcV.sub(b.p, a.p); if(a.th.s === 2 && b.th.s === 2){ if(Math.abs(d[2]) > a.R * 0.7) continue; d[2] = 0; }   // two coins: flat discs, side by side
+      const dl = Math.hypot(d[0], d[1], d[2]), lim = a.rb + b.rb; if(dl >= lim) continue;
+      const nr = dl < 1e-6 ? [1, 0, 0] : dcV.mul(d, 1 / dl), ra = dcV.mul(nr, a.rb), rb = dcV.mul(nr, -b.rb);
+      const ua = dcV.add(a.v, dcV.cross(a.w, ra)), ub = dcV.add(b.v, dcV.cross(b.w, rb)), rel = dcV.sub(ub, ua), vn = dcV.dot(rel, nr);
+      const fix = (lim - dl) / 2; a.p = dcV.sub(a.p, dcV.mul(nr, fix)); b.p = dcV.add(b.p, dcV.mul(nr, fix));
+      if(vn >= 0) continue;
+      if(-vn > a.R * 0.3){ a.sleep = b.sleep = false; a.calm = b.calm = 0; } else if(a.sleep && b.sleep) continue;
+      const jn = -(1.45) * vn / 2;
+      a.v = dcV.sub(a.v, dcV.mul(nr, jn)); b.v = dcV.add(b.v, dcV.mul(nr, jn));
+      const tv = dcV.sub(rel, dcV.mul(nr, vn)), tl = Math.hypot(tv[0], tv[1], tv[2]);
+      if(tl > 1e-6){   // they grip each other a little: that is what makes them spin off
+        const tt = dcV.mul(tv, 1 / tl), jt = Math.min(0.3 * jn, tl / 7), ma = dcQ.mat(a.q), mb = dcQ.mat(b.q);
+        a.v = dcV.add(a.v, dcV.mul(tt, jt)); b.v = dcV.sub(b.v, dcV.mul(tt, jt));
+        a.w = dcV.add(a.w, invI(a, ma, dcV.cross(ra, dcV.mul(tt, jt)))); b.w = dcV.add(b.w, invI(b, mb, dcV.cross(rb, dcV.mul(tt, -jt))));
+      }
+    }
+    // corners against the table and the edges of the screen
+    let allCalm = true;
+    for(const b of B){
+      if(!b.on){ allCalm = false; continue; }
+      if(b.sleep) continue;
+      let m = dcQ.mat(b.q); const rs = b.cv.map(v=>dcRotV(m, v));
+      for(let it = 0; it < 3; it++) for(const pl of planes){
+        const nrm = pl, d = pl[3];
+        for(const r of rs){ if(nrm[0] * (b.p[0] + r[0]) + nrm[1] * (b.p[1] + r[1]) + nrm[2] * (b.p[2] + r[2]) < d) push(b, m, r, nrm, pl[4], pl[5]); }
+      }
+      for(const pl of planes){ let pen = 0; for(const r of rs){ const e = pl[3] - (pl[0] * (b.p[0] + r[0]) + pl[1] * (b.p[1] + r[1]) + pl[2] * (b.p[2] + r[2])); if(e > pen) pen = e; } if(pen > 0) b.p = dcV.add(b.p, dcV.mul(pl, pen)); }
+      const sv = Math.hypot(b.v[0], b.v[1], b.v[2]), sw = Math.hypot(b.w[0], b.w[1], b.w[2]);
+      if(sv < b.R * 0.3 && sw < 0.7 && b.p[2] < b.zr + b.R * 0.06 && flat(b, m) > 0.996) b.calm += DT; else b.calm = 0;
+      if(b.calm > DT * 5){ b.sleep = true; b.v = [0, 0, 0]; b.w = [0, 0, 0]; } else allCalm = false;
+    }
+    if(step % EVERY === 0) for(const b of B) b.fr.push(b.on ? [b.p[0], b.p[1], b.p[2], b.q[0], b.q[1], b.q[2], b.q[3]] : null);
+    step++; t += DT;
+    if(allCalm){ quiet += DT; if(quiet > 0.1) break; } else quiet = 0;
+  }
+  // lay each one flat on the face nearest the top (a last small settle), then write the thrown number there
+  for(const b of B){
+    const ups = dcUps(b.so), m = dcQ.mat(b.q), up = [m[2][0], m[2][1], m[2][2]];
+    let land = null, best = -2; for(const k in ups){ const d = dcV.dot(ups[k], up); if(d > best){ best = d; land = k; } }
+    const wu = dcRotV(m, ups[land]), ax = dcV.cross(wu, [0, 0, 1]), al = Math.hypot(ax[0], ax[1], ax[2]);
+    const qf = al < 1e-6 ? b.q : dcQn(dcQ.mul(dcQ.axis(dcV.mul(ax, 1 / al), Math.atan2(al, wu[2])), b.q));
+    const last = b.fr[b.fr.length - 1] || [b.p[0], b.p[1], b.p[2], b.q[0], b.q[1], b.q[2], b.q[3]], N = 9;
+    for(let k = 1; k <= N; k++){ const s = k / N, e = s * s * (3 - 2 * s), sg = (last[3] * qf[0] + last[4] * qf[1] + last[5] * qf[2] + last[6] * qf[3]) < 0 ? -1 : 1;
+      const q = dcQn([last[3] + (sg * qf[0] - last[3]) * e, last[4] + (sg * qf[1] - last[4]) * e, last[5] + (sg * qf[2] - last[5]) * e, last[6] + (sg * qf[3] - last[6]) * e]);
+      b.fr.push([last[0], last[1], last[2] + (b.zr - last[2]) * e, q[0], q[1], q[2], q[3]]); }
+    // the same die, picked up and put down another way: the thrown number comes on top, as upright as it can
+    const want = ups[b.th.v], have = ups[land], mf = dcQ.mat(qf); let pick = [1, 0, 0, 0], score = -9;
+    for(const S of dcSyms(b.so)){
+      const ms = dcQ.mat(S), wv = dcRotV(ms, want); if(dcV.dot(wv, have) < 0.999) continue;
+      let sc = 0; if(b.so.s !== 4 && b.so.s !== 2){ const f = b.so.F.find(g=>g.num === b.th.v && !g.rim); if(f && f.lab) sc = dcRotV(mf, dcRotV(ms, f.lab[0].v))[1]; }
+      if(sc > score){ score = sc; pick = S; }
+    }
+    b.fr = b.fr.map(f=>{ if(!f) return null; const q = dcQ.mul([f[3], f[4], f[5], f[6]], pick); return [f[0], f[1], f[2], q[0], q[1], q[2], q[3]]; });
+    b.land = +land; b.flat = best;
+  }
+  const frames = Math.max.apply(null, B.map(b=>b.fr.length));
+  for(const b of B){ const l = b.fr[b.fr.length - 1]; while(b.fr.length < frames) b.fr.push(l); }
+  return { B, frames, T: frames / 60 };
 }
 function dcStop(){
   const run = _dcRun; _dcRun = null;
@@ -56148,7 +56345,7 @@ function dcThrow(spec){
   const res = { spec };
   let title, big, sub = '', small = false;
   if(spec.coin){
-    const cs = dcSolid(2); cs.F[0].lab[0].t = hl; cs.F[1].lab[0].t = tl;
+    dcLogo();
     const mode = spec.coin.mode || 'n';
     if(mode === 'n'){
       const n = Math.max(1, Math.min(DC_MAX, spec.coin.n || 1));
@@ -56190,26 +56387,9 @@ function dcThrow(spec){
   const things = res.seq ? [] : spec.coin ? res.faces.map(f=>({ s: 2, v: f ? 1 : 0 })) : (spec.dice || []).slice(0, DC_MAX).map((s, i)=>({ s, v: res.rolls[i] }));
   const cnt = Math.max(1, things.length), base = Math.min(W, H);
   const R = Math.max(26, Math.min(84, base * (cnt <= 2 ? 0.135 : cnt <= 5 ? 0.11 : cnt <= 8 ? 0.094 : 0.082)));
-  // places to come to rest: apart from each other, away from the edges, and clear of the middle where the total shows
-  const spots = [], mid = 80 + R * 1.1, mg = R * 1.35;
-  things.forEach(()=>{
-    let best = null, bestD = -1;
-    for(let k = 0; k < 90; k++){
-      const x = mg + rnd() * (W - 2 * mg); let y = mg + rnd() * (H - 2 * mg);
-      if(Math.abs(y - H / 2) < mid) y = H / 2 + (y < H / 2 ? -1 : 1) * (mid + rnd() * Math.max(0, H / 2 - mid - mg));
-      let d = 1e9; spots.forEach(p=>{ d = Math.min(d, Math.hypot(p[0] - x, p[1] - y)); });
-      if(d > bestD){ bestD = d; best = [x, y]; if(d > R * 2.7) break; }
-    }
-    spots.push(best);
-  });
-  things.forEach((th, i)=>{
-    const so = dcSolid(th.s), a = rnd() * Math.PI * 2, b = rnd() * Math.PI * 2, sp = spots[i];
-    const sx = W / 2 + (rnd() - 0.5) * W * 0.3, sy = H + R * 1.6, dx = sp[0] - sx, dy = sp[1] - sy, dl = Math.hypot(dx, dy) || 1, wob = (rnd() - 0.5) * 0.22 * dl;
-    run.items.push({ so, sx, sy, ex: sp[0], ey: sp[1], wx: -dy / dl * wob, wy: dx / dl * wob, d0: i * 0.07 + rnd() * 0.08, T: (th.s === 2 ? 1.25 : 1.55) + rnd() * 0.5,
-      q1: th.s === 2 ? dcQ.mul(dcQ.axis([0, 0, 1], (rnd() - 0.5) * 0.7), th.v ? [1, 0, 0, 0] : dcQ.axis([1, 0, 0], Math.PI)) : dcRest(so, th.v),
-      a1: th.s === 2 ? [Math.cos(a), Math.sin(a), 0] : dcV.nrm([Math.cos(a), Math.sin(a), rnd() - 0.5]), t1: (th.s === 2 ? 22 + rnd() * 12 : 10 + rnd() * 6) * (rnd() < 0.5 ? -1 : 1),
-      a2: dcV.nrm([Math.sin(b), rnd() - 0.5, Math.cos(b)]), t2: (6 + rnd() * 5) * (rnd() < 0.5 ? -1 : 1), nb: 3 + rnd() * 1.4, hop: th.s === 2 ? 1.5 + rnd() * 0.5 : 0.9 + rnd() * 0.5, R: R * so.size });
-  });
+  // 4.180: the throw is worked out first, as it would really go over the table, and then played
+  const sim = things.length ? dcSim(things, W, H, R, rnd) : null;
+  if(sim) sim.B.forEach(b=>{ const f = b.fr[b.fr.length - 1]; run.items.push({ so: b.so, R: b.R, zr: b.zr, fr: b.fr, ex: f[0], ey: -f[1], q1: [f[3], f[4], f[5], f[6]] }); });
   // one coin, flipped again and again, with the row of what fell above it
   if(res.seq){
     const so = dcSolid(2); let t = 0.05; const at = [];
@@ -56221,15 +56401,30 @@ function dcThrow(spec){
     if(run.done) return; run.done = true;
     try{ if(!still && navigator.vibrate) navigator.vibrate(18); }catch(e){}
     const pop = document.getElementById('diceResultPop'); if(pop) pop.hidden = false;
+    // 4.180: the dice lie where they fell; the total moves up or down to a place where none lies under it
+    if(pop && run.items.length){
+      const r = pop.getBoundingClientRect(), hh = r.height / 2 + 4, hw = r.width / 2 + 4; let best = [0, 0], bestN = 1e9;
+      for(const kx of [0, -0.28, 0.28]) for(const k of [0, -0.13, 0.13, -0.24, 0.24, -0.34, 0.34]){   // up or down first; on a wide screen also to a side
+        const cx = W / 2 + kx * W, cy = H / 2 + k * H; if(cy - hh < 8 || cy + hh > H - 8 || cx - hw < 8 || cx + hw > W - 8) continue;
+        const nn = run.items.filter(it=>Math.abs(it.ex - cx) < hw + it.R * 0.8 && Math.abs(it.ey - cy) < hh + it.R * 0.8).length; if(nn < bestN){ bestN = nn; best = [kx * W, k * H]; } }
+      if(best[0] || best[1]) pop.style.transform = 'translate(' + Math.round(best[0]) + 'px,' + Math.round(best[1]) + 'px)';
+    }
   };
   const frame = (now)=>{
     if(_dcRun !== run) return;
     const t = run.skip ? 1e6 : (now - run.t0) / 1000; let all = true;
     ctx.clearRect(0, 0, W, H);
-    const ps = run.items.map(it=>{ const s = Math.max(0, Math.min(1, (t - it.d0) / it.T)); if(s < 1) all = false; return dcPose(it, s); });
+    const fi = run.skip ? 1e9 : t * 60;
+    const ps = run.items.map(it=>{
+      const n = it.fr.length - 1, i0 = Math.min(n, Math.floor(fi)), a = it.fr[i0], b = it.fr[Math.min(n, i0 + 1)] || a, s = i0 < n ? fi - i0 : 0;
+      if(i0 < n) all = false; if(!a) return null;
+      const sg = a[3] * b[3] + a[4] * b[4] + a[5] * b[5] + a[6] * b[6] < 0 ? -1 : 1;
+      return { it, x: a[0] + (b[0] - a[0]) * s, y: -(a[1] + (b[1] - a[1]) * s), h: Math.max(0, (a[2] + (b[2] - a[2]) * s - it.zr) / it.R),
+        q: dcQn([a[3] + (sg * b[3] - a[3]) * s, a[4] + (sg * b[4] - a[4]) * s, a[5] + (sg * b[5] - a[5]) * s, a[6] + (sg * b[6] - a[6]) * s]) };
+    }).filter(Boolean);
     ps.sort((a, b)=>a.h - b.h || a.y - b.y);
-    ps.forEach(p=>dcShadow(ctx, p.x, p.y, p.it.R, p.h));
-    ps.forEach(p=>dcDrawSolid(ctx, p.it.so, p.q, p.x, p.y, p.it.R * (1 + 0.2 * p.h), col, dpr));
+    ps.forEach(p=>dcShadow(ctx, p.x, p.y, p.it.R, p.h * 0.45));
+    ps.forEach(p=>dcDrawSolid(ctx, p.it.so, p.q, p.x, p.y, p.it.R * (1 + 0.075 * p.h), col, dpr));   // higher above the table = nearer to you = a little bigger
     if(run.seq){
       const q = run.seq, fs = res.faces; let i = 0; while(i < fs.length - 1 && t >= q.at[i][0] + q.at[i][1] + 0.12) i++;
       const s = Math.max(0, Math.min(1, (t - q.at[i][0]) / q.at[i][1])), a = Math.min(1, s / 0.84), prev = i ? fs[i - 1] : true;
