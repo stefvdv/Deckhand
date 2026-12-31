@@ -5988,6 +5988,22 @@ html.desk .deckpick-scrim > .deckpick.trs{max-width:680px;}
 .trs-steps{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;}
 .trs-st{display:flex;align-items:center;gap:7px;min-width:0;padding:7px 8px;border:none;border-bottom:3px solid var(--field-line);background:none;color:var(--sub-text);text-align:left;cursor:pointer;}
 .trs-st.on{border-bottom-color:var(--gold);color:var(--ink-text);}
+/* 4.165 phone: the step you are on takes the room, the other two are just their number */
+html:not(.desk) .trs-steps{display:flex;}
+html:not(.desk) .trs-st{flex:0 0 auto;}
+html:not(.desk) .trs-st.on{flex:1 1 0;}
+html:not(.desk) .trs-st:not(.on) > span{display:none;}
+html:not(.desk) .trs-st:not(.on){padding-left:12px;padding-right:12px;}
+/* while typing on a phone: all the room for the results */
+html:not(.desk) .deckpick.trs.typing{height:100% !important;max-height:none !important;border-radius:0;}
+html:not(.desk) .trs.typing .trs-steps, html:not(.desk) .trs.typing .trs-foot, html:not(.desk) .trs.typing .trs-tabs, html:not(.desk) .trs.typing .trs-chips{display:none;}
+html:not(.desk) .trs.typing .trs-top{padding-bottom:8px;}
+.trf-list{display:flex;flex-direction:column-reverse;}   /* the best match sits by the zoekbalk */
+html:is(.td, .desk) .trf-list{flex-direction:column;}
+.trf-row{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;margin:0;padding:12px 4px;border:none;border-bottom:1px solid var(--field-line);border-radius:0;background:none;color:var(--ink-text);font-size:15px;text-align:left;cursor:pointer;}
+.trf-row > span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.trf-row > b{flex:none;font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:500;color:var(--brass);}
+.trf-row.sel{background:var(--field-line);}
 .trs-st i{flex:none;width:22px;height:22px;border-radius:50%;border:1.5px solid currentColor;font-style:normal;font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center;}
 .trs-st.on i{border-color:var(--gold);color:var(--gold);}
 .trs-st span{display:flex;flex-direction:column;min-width:0;}
@@ -13011,10 +13027,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.164';
+const APP_VERSION = '4.165';
 const CHANGELOG_NOTES = {
-  en: ['Trade: names instead of You and Me', 'Trade table: tap a name to change it', 'Account: what it is for, and your data', 'Settings: install the app, step by step'],
-  nl: ['Ruilen: namen in plaats van Jij en Ik', 'Ruiltafel: tik op een naam om te kiezen', 'Account: waarvoor het is, en je data', 'Instellingen: app installeren in stappen']
+  en: ['Deck: set Private inside a shared folder', 'Friend trade: search list, then printing', 'Friend trade: picked cards stay in view', 'Friend trade: room above the keyboard', 'Trade steps: the current one is wide', 'Read on one device, read on all'],
+  nl: ['Deck: Privé kan ook in een gedeelde map', 'Ruil met vriend: zoeklijst, dan versie', 'Ruil met vriend: gekozen kaart blijft', 'Ruil met vriend: ruimte boven toetsen', 'Ruilstappen: de huidige is breed', 'Gelezen op één toestel is overal gelezen']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -13023,6 +13039,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-31';
 const CHANGELOG_HISTORY = [
+  { v: '4.164', d: '2026-12-31', en: ['Trade: names instead of You and Me', 'Trade table: tap a name to change it', 'Account: what it is for, and your data', 'Settings: install the app, step by step'], nl: ['Ruilen: namen in plaats van Jij en Ik', 'Ruiltafel: tik op een naam om te kiezen', 'Account: waarvoor het is, en je data', 'Instellingen: app installeren in stappen'] },
   { v: '4.163', d: '2026-12-31', en: ['Profile: decks grouped by format', 'Profile: tap a format to fold it', 'Friend trade: search any card', 'Friend trade: pick the printing'], nl: ['Profiel: decks per format gegroepeerd', 'Profiel: tik op een format, klapt in', 'Ruil met vriend: zoek elke kaart', 'Ruil met vriend: kies de versie'] },
   { v: '4.162', d: '2026-12-30', en: ['Trade: save the trade on the table', 'Saved trades: tap to put it back', 'Confirmed? Then the saved one goes'], nl: ['Ruilen: bewaar de ruil op tafel', 'Bewaarde ruilen: tik legt hem terug', 'Bevestigd? Dan is de bewaarde weg'] },
   { v: '4.161', d: '2026-12-30', en: ['Add a card: camera opens the scanner', 'Scan into a deck, binder or trade', 'Packages: scan cards into a package'], nl: ['Kaart toevoegen: camera opent scanner', 'Scan naar deck, map of ruiltafel', 'Packages: scan kaarten in een pakket'] },
@@ -25304,7 +25321,9 @@ async function openDeckLikers(o){
   };
   paint();
 }
-function deckIsPublic(d){ return !!(d && !d.collected && (d.pub || folderPubOn(d.folderId || fmtFolderId(deckFormat(d))))); }
+function deckFolderPub(d){ return !!d && folderPubOn(d.folderId || fmtFolderId(deckFormat(d))); }
+/* 4.165: d.priv = set to Private by hand inside a shared folder: that one deck stays out, the folder keeps deciding for the others */
+function deckIsPublic(d){ return !!(d && !d.collected && !d.priv && (d.pub || deckFolderPub(d))); }
 async function profSetFolderPublic(id, on){
   const nl = appLang() === 'nl';
   if(!on && !folderPubOwn(id) && folderPubOn(id)){ toast(nl ? 'Een map hierboven staat op je profiel. Zet die uit om deze map weer privé te maken.' : 'A folder above this one is on your profile. Switch that off to make this folder private.', 4500); render(); return; }
@@ -25383,7 +25402,7 @@ async function deckSetVis(d, v){
       return;
     }
     await profEnsureName();
-    d.pub = true; d.all = true; persistDeck(d);
+    delete d.priv; d.pub = true; d.all = true; persistDeck(d);
     await profPublish();
     toast(T('Iedereen met Deckhand kan dit deck nu vinden, met jouw naam erbij.', 'Everyone with Deckhand can now find this deck, with your name.'), 4000);
   } else {
@@ -25399,7 +25418,7 @@ function deckVisSegHtml(d){ const v = deckVis(d); return `<div class="seg vis-se
 function ndVisHtml(){
   const fp = state.screen === 'decks' && state.folderNav && state.folderNav !== SHARED_NAV && folderPubOn(state.folderNav);
   const v = fp || profKey(false) ? 'friends' : 'private';
-  return `<div class="hint" style="margin:0 0 6px;">${appLang() === 'nl' ? 'Zichtbaar voor' : 'Visible to'} ${infoBtnHtml(deckVisInfo())}</div><div class="seg vis-seg" id="ndVis" role="radiogroup" style="margin-bottom:12px;">${['private', 'friends', 'public'].map(k=>`<button type="button" role="radio" data-vis="${k}" aria-checked="${v === k}" class="${v === k ? 'active' : ''}"${fp && k === 'private' ? ' disabled style="opacity:.4;"' : ''}>${visIco(k)}${deckVisName(k)}</button>`).join('')}</div>`;
+  return `<div class="hint" style="margin:0 0 6px;">${appLang() === 'nl' ? 'Zichtbaar voor' : 'Visible to'} ${infoBtnHtml(deckVisInfo())}</div><div class="seg vis-seg" id="ndVis" role="radiogroup" style="margin-bottom:12px;">${['private', 'friends', 'public'].map(k=>`<button type="button" role="radio" data-vis="${k}" aria-checked="${v === k}" class="${v === k ? 'active' : ''}">${visIco(k)}${deckVisName(k)}</button>`).join('')}</div>`;
 }
 function deckVisSegWire(root, d){
   root.querySelectorAll('[data-vis]').forEach(b=>b.addEventListener('click', async ()=>{
@@ -25417,10 +25436,10 @@ function openDeckVis(d){
 async function profSetPublic(d, on){
   const nl = appLang() === 'nl';
   if(on && !(await acctGate())){ render(); return; }   // 4.75
-  if(on){ await profEnsureName(); const had = profKey(false); profKey(true); d.pub = true; if(!had) setTimeout(profStartPolling, 2000); }
+  if(on){ await profEnsureName(); const had = profKey(false); profKey(true); delete d.priv; d.pub = true; if(!had) setTimeout(profStartPolling, 2000); }
   else{
     delete d.pub; delete d.all;
-    if(deckIsPublic(d)){ persistDeck(d); toast(nl ? 'Dit deck staat in een map die op je profiel staat. Zet die map uit, of verplaats het deck.' : 'This deck is in a folder on your profile. Switch that folder off, or move the deck.', 4500); return; }
+    if(deckFolderPub(d)) d.priv = true; else delete d.priv;   // 4.165: by hand, this deck only
   }
   persistDeck(d);
   await profPublish();
@@ -26343,7 +26362,7 @@ function openTradePlan(pid, at){
     const pic = `${im ? `<img loading="lazy" src="${escapeHtml(im)}" alt="">` : `<i>${nm}</i>`}`;
     const ub = o.act ? `<button type="button" class="trp-i" ${o.act} aria-pressed="${!!o.on}" aria-label="${nm}">${pic}</button>` : `<button type="button" class="trp-i" data-trbig="${escapeHtml(im)}" aria-label="${nm}">${pic}</button>`;
     return `<div class="trp${o.on ? ' on' : ''}" title="${nm}">${ub}${o.on ? '<span class="trp-ck">\u2713</span>' : ''}${!o.step && q > 1 ? `<span class="trp-n">${q}\u00d7</span>` : ''}${o.x ? `<button type="button" class="trp-x" ${o.x} aria-label="${T('Weghalen', 'Remove')}">\u00d7</button>` : ''}${
-      o.step ? `<span class="trp-q"><button type="button" data-trq="${o.step}:-1"${q <= 1 ? ' disabled' : ''} aria-label="${T('Minder', 'Fewer')}">\u2212</button><b>${q}</b><button type="button" data-trq="${o.step}:1"${q >= (c.max || 99) ? ' disabled' : ''} aria-label="${T('Meer', 'More')}">+</button></span>` : ''}
+      o.step ? `<span class="trp-q"><button type="button" ${o.fq ? 'data-fq' : 'data-trq'}="${o.step}:-1"${q <= 1 ? ' disabled' : ''} aria-label="${T('Minder', 'Fewer')}">\u2212</button><b>${q}</b><button type="button" ${o.fq ? 'data-fq' : 'data-trq'}="${o.step}:1"${q >= (c.max || 99) ? ' disabled' : ''} aria-label="${T('Meer', 'More')}">+</button></span>` : ''}
       <b class="trp-t">${nm}</b><span class="trp-p">${e != null ? eur(e * (o.step || !o.act ? q : 1)) : '\u2014'}${c.f ? '<em>Foil</em>' : ''}${c.at || els ? `<em class="trp-at">${escapeHtml(T('bij ', 'at ') + (c.at || trAskedBy(els)))}</em>` : w && !o.noW ? `<i class="trp-w" title="${o.side === 'get' ? T('Op je Wants', 'On your Wants') : T('Op hun Wants', 'On their Wants')}">${ICONS.wants}</i>` : ''}</span></div>`; };
   const diff = (get, give)=>{ const d = trSum(get) - trSum(give), nm = escapeHtml(who()), v = `<b>${eur(Math.abs(d))}</b>`; return `<div class="tr-d">${Math.abs(d) < 0.005 ? (get.concat(give).some(c=>trEur(c) == null) ? T('Prijs niet bekend', 'Price not known') : T('Even duur', 'Even trade')) : d > 0 ? (proMyName() ? T(`${escapeHtml(proMyName())} legt ${v} bij`, `${escapeHtml(proMyName())} adds ${v}`) : T(`Jij legt ${v} bij`, `You add ${v}`)) : T(`${nm} legt ${v} bij`, `${nm} adds ${v}`)}</div>`; };
   /* what you get beside what you give */
@@ -26381,7 +26400,16 @@ function openTradePlan(pid, at){
     const seen = new Set(), l = []; (state.collection.items || []).forEach(x=>{ if(!x.name || !hit(x.name) || (S.ob && x.binder !== S.ob)) return; const c = trOwn(x), y = trKey(c); if(seen.has(y)){ const h = l.find(z=>trKey(z) === y); h.max += x.qty || 1; return; } seen.add(y); l.push(Object.assign(c, { q: 1, max: x.qty || 1 })); });
     return { l: l.sort((a, b)=>a.n.localeCompare(b.n)), bs: state.collection.binders || [], own: 1 }; };
   const pickTile = (k, i)=>{ const c = items[i], h = lst(plan(), k), fnd = tabNow(k) === 'find', j = h.findIndex(y=>fnd ? y.n === c.n : trKey(y) === trKey(c)), on = j >= 0, mx = Math.max(c.max || 1, on ? h[j].max || 1 : 1); return tile(on ? Object.assign({}, c, fnd ? h[j] : {}, { q: h[j].q || 1, max: fnd ? 99 : mx }) : c, { act: `data-trp="${i}"`, on, step: on && (mx > 1 || tabNow(k) === 'find') ? k + ':' + j : '', side: k === 'w' ? 'get' : 'give', noW: tabNow(k) === 'wants' }); };
-  const pickBody = (k)=>{ const nm = escapeHtml(who()), tab = tabNow(k), r = pool(k, tab); items = r.l || [];
+  /* 4.165: Search. While you type: a live list of names with the price; two hits
+     or fewer show the card itself. A tap opens the printings. With the field
+     empty you see what is on this side already, so nothing seems to vanish. */
+  const findBody = (k)=>{ const l = lst(plan(), k), q = S.q.trim(), side = k === 'w' ? 'get' : 'give', say = (t)=>`<p class="hint trs-empty">${t}</p>`; items = [];
+    if(q.length >= 2){ items = pool(k, 'find').l || [];
+      if(!items.length) return say(T('Niets gevonden.', 'Nothing found.'));
+      if(items.length <= 2) return `<div class="trs-grid">${items.map((c, i)=>tile(c, { act: `data-trp="${i}"`, side, noW: 1 })).join('')}</div>`;
+      return `<div class="trf-list">${items.map((c, i)=>`<button type="button" class="trf-row" data-trp="${i}"><span>${escapeHtml(c.n)}</span><b>${c.eur != null ? eur(c.eur) : '\u2014'}</b></button>`).join('')}</div>`; }
+    return l.length ? `<div class="trs-grid">${l.map((c, i)=>tile(c, { side, x: `data-tpdel="${k}:${i}"`, step: k + ':' + i, fq: 1 })).join('')}</div>` : say(T('Typ een kaartnaam. Daarna kies je de versie.', 'Type a card name. Then you pick the printing.')); };
+  const pickBody = (k)=>{ const nm = escapeHtml(who()), tab = tabNow(k); if(tab === 'find') return findBody(k); const r = pool(k, tab); items = r.l || [];
     const say = (t)=>`<p class="hint trs-empty">${t}</p>`;
     if(!r.l) return say(T('Even kijken\u2026', 'Looking\u2026'));
     if(!items.length) return say(r.err ? T('Laden lukte niet. Tik nog eens op de map.', 'Could not load. Tap the binder again.') : r.ask ? T('Typ een kaartnaam.', 'Type a card name.') : S.q.trim() ? T('Niets gevonden.', 'Nothing found.')
@@ -26393,7 +26421,7 @@ function openTradePlan(pid, at){
     const chips = tab === 'bind' && r.bs.length ? r.bs.map(b=>chip(`data-trb="${escapeHtml(b.id)}"`, r.b && b.id === r.b.id, b.n || T('Map', 'Binder'))).join('') : tab === 'col' && r.bs.length ? chip('data-trob=""', !S.ob, T('Alles', 'All')) + r.bs.map(b=>chip(`data-trob="${escapeHtml(b.id)}"`, S.ob === b.id, b.name)).join('') : '';
     return `<div class="seg trs-tabs">${tabsOf(k).map(([v, t, n])=>`<button type="button" class="${tab === v ? 'active' : ''}" data-trtab="${v}" aria-pressed="${tab === v}">${t}${n ? ` <b>${n}</b>` : ''}</button>`).join('')}</div>${chips ? `<div class="trs-chips">${chips}${tab === 'bind' ? `<button type="button" class="trs-chip trs-full" id="tpGet" title="${T('Open als pagina, met filters', 'Open as a page, with filters')}" aria-label="${T('Open als pagina, met filters', 'Open as a page, with filters')}">${mIco('collection')}</button>` : ''}</div>` : ''}${tab === 'wants' ? '' : `<div class="searchbar wo-q"><input id="trpQ" placeholder="${T('Zoek een kaart\u2026', 'Find a card\u2026')}" value="${escapeHtml(S.q)}" autocomplete="off" enterkeyhint="search"></div>`}`; };
 
-  const stepsHtml = ()=>{ const p = plan(), sub = (l)=>l.length ? `${tpQty(l)} \u00b7 ${eur(trSum(l))}` : '\u2014', b = (v, i, t, s)=>`<button type="button" class="trs-st${S.v === v ? ' on' : ''}" data-trgo="${v}"${S.v === v ? ' aria-current="step"' : ''}><i>${i}</i><span><b>${t}</b><small>${s}</small></span></button>`;
+  const stepsHtml = ()=>{ const p = plan(), sub = (l)=>l.length ? `${tpQty(l)} \u00b7 ${eur(trSum(l))}` : '\u2014', b = (v, i, t, s)=>`<button type="button" class="trs-st${S.v === v ? ' on' : ''}" data-trgo="${v}" title="${t}" aria-label="${t}"${S.v === v ? ' aria-current="step"' : ''}><i>${i}</i><span><b>${t}</b><small>${s}</small></span></button>`;
     return `<div class="trs-steps">${b('w', 1, escapeHtml(meGets()), sub(p.want))}${b('g', 2, escapeHtml(theyGet()), sub(p.give))}${b('ok', 3, trOffline(pid) ? T('Afronden', 'Finish') : T('Versturen', 'Send'), p.want.length + p.give.length ? T('controleer', 'check') : '\u2014')}</div>`; };
   const okHtml = (off, per)=>{ const p = plan(), n = p.want.length + p.give.length, site = escapeHtml((per && per.far) || 'mtgdeckhand.com');
     return `<div class="tr-sec now" id="trDraft">${cols(p.want, p.give, { edit: 1 })}${n ? diff(p.want, p.give) : ''}</div>${n ? (off ? `<p class="hint" style="margin:0;">${T(`Verzoeken naar ${site} kunnen nog niet. Deze ruil blijft bewaard tot jullie elkaar zien.`, `Requests to ${site} are not possible yet. This trade is kept until you see each other.`)}</p>`
@@ -26455,6 +26483,16 @@ function openTradePlan(pid, at){
       if(tabNow(k) === 'find'){ const q = S.q.trim().toLowerCase(), l = q.length > 1 ? await allCardNamesFor(q) : []; if(my !== seq || !here() || S.v !== k) return; S.names = (l || []).filter(x=>x.toLowerCase().includes(q)).sort((a, b)=>(b.toLowerCase().startsWith(q) - a.toLowerCase().startsWith(q)) || a.length - b.length).slice(0, 24); }
       const bd = el.querySelector('.trs-body'); if(bd){ bd.innerHTML = pickBody(k); bd.scrollTop = 0; } });
     el.addEventListener('change', (e)=>{ if(e.target.id === 'trNote') noteKeep(); });
+    /* 4.165 phone: while you type, the steps, tabs and buttons step aside and the window takes the whole height, so the results stay in view above the keyboard */
+    let tyT = 0; const typing = (on)=>{ clearTimeout(tyT); const ph = el.firstElementChild; if(!ph) return; if(on) ph.classList.add('typing'); else tyT = setTimeout(()=>ph.classList.remove('typing'), 260); };
+    el.addEventListener('focusin', (e)=>{ if(e.target.id === 'trpQ' && !isDesk()) typing(true); });
+    el.addEventListener('focusout', (e)=>{ if(e.target.id === 'trpQ') typing(false); });
+    el.addEventListener('keydown', (e)=>{   // the live list on a PC: arrows, Enter and Escape
+      if(e.target.id !== 'trpQ') return; const rows = [...el.querySelectorAll('.trf-row')], cur = rows.findIndex(r=>r.classList.contains('sel'));
+      if((e.key === 'ArrowDown' || e.key === 'ArrowUp') && rows.length){ e.preventDefault(); const up = e.key === 'ArrowUp', nx = cur < 0 ? (up ? rows.length - 1 : 0) : (cur + (up ? -1 : 1) + rows.length) % rows.length; rows.forEach((r, i)=>r.classList.toggle('sel', i === nx)); rows[nx].scrollIntoView({ block: 'nearest' }); }
+      else if(e.key === 'Enter' && cur >= 0){ e.preventDefault(); e.stopImmediatePropagation(); rows[cur].click(); }
+      else if(e.key === 'Escape' && e.target.value){ e.preventDefault(); e.stopPropagation(); e.target.value = ''; e.target.dispatchEvent(new Event('input', { bubbles: true })); }
+    });
     el.addEventListener('keydown', (e)=>{ if(e.key === 'Enter' && e.target.id === 'trpQ'){ e.preventDefault(); if(items.length === 1) el.querySelector('[data-trp="0"]')?.click(); else e.target.blur(); } });
     el.addEventListener('click', async (e)=>{
       if(e.target === el){ if(S.v === 'home') close(); return; }   // while picking, a tap beside it closes nothing
@@ -26470,15 +26508,14 @@ function openTradePlan(pid, at){
       if('trmore' in d){ S.n += MAXN; return paint(); }
       if('trbig' in d){ if(d.trbig) showPreview(d.trbig); return; }
       if('trp' in d && tabNow(S.v) === 'find'){   // 4.163: found by name -- its printing is chosen as on the trade table
-        const k = S.v, i = +d.trp, c = items[i]; if(!c) return; const pl = plan(), l = lst(pl, k), j = l.findIndex(y=>y.n === c.n);
-        if(j >= 0){ l.splice(j, 1); save(pl); return touch(k, i); }
+        const k = S.v, i = +d.trp, c = items[i]; if(!c) return; const l = lst(plan(), k);
         if(l.length >= 60){ toast(trErr('many')); return; }
         try{ document.activeElement && document.activeElement.blur(); }catch(_){}
         openPrintingGrid(Object.assign({ name: c.n }, sugCardish(c.n) || {}), (ch)=>{
           const p2 = plan(), l2 = lst(p2, k), im = (cardImageMedRaw(ch) || cardImage(ch) || '').replace('/normal/', '/small/');
           const it = { n: ch.name || c.n, q: 1, s: ch.set || '', cn: ch.collector_number || '', f: ch._foilPick ? 1 : 0, id: CARD_UUID.test(ch.id || '') ? ch.id : '', img: im, eur: printEur(ch) };
-          if(!l2.some(y=>y.n === it.n)) l2.push(it);
-          save(p2); if(here()) paint();
+          const same = l2.find(y=>trKey(y) === trKey(it)); if(same) same.q = Math.min(99, (same.q || 1) + 1); else l2.push(it);   // the same printing again: one more
+          save(p2); S.q = ''; S.names = []; if(here()) paint(true);
           toast(T(`${it.n} toegevoegd.`, `${it.n} added.`), 1500);
         }, { noCustom: true, noOwned: k === 'w' });
         { const po = document.getElementById('printOverlay'); if(po) po.style.zIndex = 9350; }   // above this window
@@ -26486,6 +26523,7 @@ function openTradePlan(pid, at){
       }
       if('trp' in d){ const k = S.v, i = +d.trp, c = items[i], pl = plan(), l = lst(pl, k), j = l.findIndex(y=>trKey(y) === trKey(c)); if(j >= 0) l.splice(j, 1); else { if(l.length >= 60){ toast(trErr('many')); return; } l.push(Object.assign({}, c, { q: 1, eur: trEur(c) })); } save(pl); return touch(k, i); }
       if(d.trq){ const [k, j, by] = d.trq.split(':'), pl = plan(), c = lst(pl, k)[+j], t = b.closest('.trp').querySelector('[data-trp]'); if(!c) return; const mx = tabNow(k) === 'find' ? 99 : Math.max(c.max || 1, (items[+t.dataset.trp] || {}).max || 1); c.q = Math.max(1, Math.min(mx, (c.q || 1) + (+by))); save(pl); return touch(k, +t.dataset.trp); }
+      if(d.fq){ const [k, j, by] = d.fq.split(':'), pl = plan(), c = lst(pl, k)[+j]; if(!c) return; c.q = Math.max(1, Math.min(c.max || 99, (c.q || 1) + (+by))); save(pl); return paint(); }
       if(d.tpdel){ noteKeep(); const [k, i] = d.tpdel.split(':'), pl = plan(); lst(pl, k).splice(+i, 1); save(pl); return paint(); }
       if(d.trback) return counter(d.trback, wantOf(st.inc.find(z=>z.xid === d.trback) || {})[+d.i]);
       if(d.trcounter) return counter(d.trcounter);
@@ -28134,7 +28172,7 @@ function profSeen(){ try{ return +localStorage.getItem(LS_PREFIX + PROF_SEEN_LS)
 /* 4.133: a message opened from a friend's row is read on its own; the page Messages reads them all */
 const PROF_READ_LS = 'profRead';
 function profReadGet(){ try{ const a = JSON.parse(localStorage.getItem(LS_PREFIX + PROF_READ_LS) || '[]'); return Array.isArray(a) ? a : []; }catch(e){ return []; } }
-function profReadPut(n){ const s = profSeen(), a = profReadGet().filter(x=>x > s && x !== n).concat([n]).slice(-60); try{ localStorage.setItem(LS_PREFIX + PROF_READ_LS, JSON.stringify(a)); }catch(e){} }
+function profReadPut(n){ const s = profSeen(), a = profReadGet().filter(x=>x > s && x !== n).concat([n]).slice(-60); try{ localStorage.setItem(LS_PREFIX + PROF_READ_LS, JSON.stringify(a)); }catch(e){} profReadSend(); }
 function profUnreadList(){ const s = profSeen(), rd = profReadGet(); return profEvents().filter(e=>e.n > s && !rd.includes(e.n)); }
 function profMsgsOf(pid){ return pid ? profUnreadList().filter(e=>e.from === pid) : []; }
 function profMsgOpen(pid){   // the newest one from this friend; the next tap opens the one before it
@@ -28142,7 +28180,17 @@ function profMsgOpen(pid){   // the newest one from this friend; the next tap op
   profReadPut(e.n); capSocPaint(); if(state.folderNav === SHARED_NAV) keepFoot(render);
   profEventOpen(e);
 }
-function profMarkSeen(){ const ev = profEvents(); if(!ev.length) return; const n = ev[ev.length - 1].n; if(n > profSeen()){ try{ localStorage.setItem(LS_PREFIX + PROF_SEEN_LS, String(n)); }catch(e){} } }
+function profMarkSeen(){ const ev = profEvents(); if(!ev.length) return; const n = ev[ev.length - 1].n; if(n > profSeen()){ try{ localStorage.setItem(LS_PREFIX + PROF_SEEN_LS, String(n)); }catch(e){} profReadSend(); } }
+/* 4.165: what is read goes to the account, so no other device shows it as new */
+let _profReadT = 0;
+function profReadSend(){ if(!profKey(false)) return; clearTimeout(_profReadT); _profReadT = setTimeout(()=>{ profCall({ action: 'read', s: profSeen(), r: profReadGet() }, false).catch(()=>{}); }, 900); }
+function profReadApply(rs){   // the account's word, from the inbox: true if this device learned something
+  if(!rs) return false; const s0 = profSeen(), r0 = profReadGet(), s = Math.max(s0, +rs.s || 0), r = [...new Set(r0.concat(Array.isArray(rs.r) ? rs.r : []))].filter(x=>x > s).sort((a, b)=>a - b).slice(-60);
+  const was = profUnreadList().length;
+  try{ if(s !== s0) localStorage.setItem(LS_PREFIX + PROF_SEEN_LS, String(s)); if(r.join() !== r0.join()) localStorage.setItem(LS_PREFIX + PROF_READ_LS, JSON.stringify(r)); }catch(e){}
+  if(s0 > (+rs.s || 0) || r0.some(x=>x > s && !(rs.r || []).includes(x))) profReadSend();   // this device knew more: tell the account
+  return profUnreadList().length !== was;
+}
 function profAgo(t){
   const nl = appLang() === 'nl', m = Math.max(0, Math.round((Date.now() - (t || 0)) / 60000));
   if(m < 1) return nl ? 'nu' : 'now';
@@ -28400,6 +28448,7 @@ async function profPollInbox(){
     if(!j || !j.ok) return;
     profPidSave(j.pid);
     const fresh = (j.events || []).filter(e=>e && e.n > since);
+    if(profReadApply(j.rs) && !fresh.length){ capSocPaint(); try{ if(state.screen === 'decks' && (!state.folderNav || state.folderNav === SHARED_NAV)) render(); }catch(e){} }   // 4.165: read elsewhere
     if(j.now) state._srvSkew = j.now - Date.now();
     if(j.on) profSeenPut(j.on, j.act);
     profFarSeen();   // 4.79: who is here, a light look; 4.89: on the other Deckhand too
@@ -52297,7 +52346,7 @@ const ACCT_PEND_MS = 30 * 60000;
 function acctPend(){ const p = acctRead(ACCT_PEND_LS); return p && /^[0-9a-f]{64}$/.test(p.v || '') && Date.now() - p.t < ACCT_PEND_MS ? p : null; }
 /* what this device remembered about the profile it had */
 function acctForgetProfile(){
-  [PROF_SENT_LS, 'profSentB', 'colPicSent', PROF_FRIENDS_LS, PROF_CNT_LS, PROF_PID_LS, PROF_EV_LS, PROF_SINCE_LS, PROF_SEEN_LS, PROF_GROUPS_LS, PROF_GSENT_LS, PROF_X_LS, 'profXFar', 'tradeLate', LINK_G_LS, 'profReqs', 'makerClaim', 'makerLinked']
+  [PROF_SENT_LS, 'profSentB', 'colPicSent', PROF_FRIENDS_LS, PROF_CNT_LS, PROF_PID_LS, PROF_EV_LS, PROF_SINCE_LS, PROF_SEEN_LS, PROF_READ_LS, PROF_GROUPS_LS, PROF_GSENT_LS, PROF_X_LS, 'profXFar', 'tradeLate', LINK_G_LS, 'profReqs', 'makerClaim', 'makerLinked']
     .forEach(k=>{ try{ localStorage.removeItem(LS_PREFIX + k); }catch(e){} });
   try{ _profGamesMem.clear(); farForget(); }catch(e){}
 }
@@ -59884,6 +59933,7 @@ ${FMT_ORDER.map(f=>`<button type="button" data-ndfmt="${f}">${FMT_LABELS[f]}${f 
       closeModal(); const nd = createNewDeck(name, fmt, cmd, p2);
       if(nd && vis === 'friends' && profKey(false)){ if(!deckIsPublic(nd)){ nd.pub = true; persistDeck(nd); } profPublishSoon(); }   // 4.79: no fuss
       else if(nd && vis !== 'private') deckSetVis(nd, vis);
+      else if(nd && deckFolderPub(nd)){ nd.priv = true; persistDeck(nd); if(profKey(false)) profPublishSoon(); }   // 4.165: private by hand in a shared folder
     });
   } else if(m.type==='delete'){
     const d = getDeck(state.activeDeckId);

@@ -756,8 +756,16 @@ export async function onProfileApi(req, env, json, underLimit){
       const m = await seenOf(db, (me && me.friends) || [], act); on = {}; for(const f of (me && me.friends) || []) on[f] = m[f] || 0;
     }
     const box = (await st.get('pn:' + pid, { type: 'json' })) || { seq: 0, ev: [] };
-    return json({ ok: true, pid, now: Date.now(), ...('fg' in body ? {} : { rv: await liveVersion(req, env) }), on, act, last: box.seq || 0, events: (box.ev || []).filter(e=>e.n > since && e.k !== 'msg' && (e.k !== 'bnew' || body.bn || !('fg' in body)) && (e.k !== 'ginv' || body.gv || !('fg' in body)) && (!/^play/.test(e.k) || body.pl || !('fg' in body)))   /* 4.141: an older app has no words for a play invitation */
+    const rs = box.rs || { s: 0, r: [] }, isRead = (e)=>e.n <= (+rs.s || 0) || (rs.r || []).includes(e.n);   // 4.165: read on another device: no notice here
+    return json({ ok: true, pid, now: Date.now(), ...('fg' in body ? {} : { rv: await liveVersion(req, env) }), on, act, rs, last: box.seq || 0, events: (box.ev || []).filter(e=>e.n > since && ('fg' in body || !isRead(e)) && e.k !== 'msg' && (e.k !== 'bnew' || body.bn || !('fg' in body)) && (e.k !== 'ginv' || body.gv || !('fg' in body)) && (!/^play/.test(e.k) || body.pl || !('fg' in body)))   /* 4.141: an older app has no words for a play invitation */
       .map(e=>'fg' in body || e.x || !farHandle(e.owner) ? e : { ...e, x: '\u2026' }), prefs: Object.assign({ new: true, upd: true, like: true, cmt: true, trd: true, seen: true, play: true }, (me && me.prefs) || {}) });
+  }
+  if(a === 'read'){   // 4.165: what this player has read, kept with the inbox so every device of the account agrees
+    const box = (await st.get('pn:' + pid, { type: 'json' })) || { seq: 0, ev: [] }, old = box.rs || { s: 0, r: [] }, top = box.seq || 0;
+    const s = Math.max(+old.s || 0, Math.min(Math.max(0, Math.floor(+body.s || 0)), top));
+    const r = [...new Set((old.r || []).concat(Array.isArray(body.r) ? body.r.slice(0, 80) : []).map(x=>Math.floor(+x)).filter(x=>x > s && x <= top))].sort((x, y)=>x - y).slice(-60);
+    if(s !== (+old.s || 0) || r.join() !== (old.r || []).join()){ box.rs = { s, r }; await st.setJSON('pn:' + pid, box); }
+    return json({ ok: true, rs: { s, r } });
   }
   if(a === 'prefs'){
     me = me || fresh();

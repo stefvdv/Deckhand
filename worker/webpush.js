@@ -154,7 +154,8 @@ export function socialPath(e, me){
 /* what is new for this device since the last notice; now: also at night, for a draft */
 async function socialTo(env, d, now){
   const db = env.DB, box = await kvStore(db, 'prof').get('pn:' + d.pid, { type: 'json' }); if(!box) return 0;
-  const all = (box.ev || []).filter(e=>e && e.n > d.n && e.k !== 'msg' && !(e.k === 'draft' && e.n <= d.dn)), dark = night(d);
+  const rs = box.rs || { s: 0, r: [] };   // 4.165: read on another device already: no notice
+  const all = (box.ev || []).filter(e=>e && e.n > d.n && e.k !== 'msg' && !(e.k === 'draft' && e.n <= d.dn) && !(e.n <= (+rs.s || 0) || (rs.r || []).includes(e.n))), dark = night(d);
   const ev = dark ? (now ? all.filter(e=>e.k === 'draft') : []) : all;
   if(dark && !ev.length) return 0;   // stays due until the morning
   // at night an invitation for a draft goes out by itself; the rest keeps waiting
