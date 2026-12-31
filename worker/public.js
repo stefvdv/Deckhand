@@ -67,7 +67,22 @@ export async function onPublicApi(req, env, path, json, underLimit){
   const likes = p.get('sort') === 'likes', far = p.get('far') === '1', cu = String(p.get('cur') || '').split('|');
   const cur = cu[0].match(/^(\d{1,9})\.(\d{1,15})$/), noOwn = cu[0] === '-', farCur = cu[1] || '';
   if(fmt && !/^[a-z0-9]{1,20}$/.test(fmt)) return json({ ok: false, error: 'fmt' }, 400);
-  const w = [], a = [];
+  // 4.171: colours (all of them, exactly them, or at most them) and bracket
+  const ciQ = String(p.get('ci') || '').toUpperCase().replace(/[^WUBRGC]/g, '').slice(0, 6), cs = [...new Set(ciQ.replace(/C/g, ''))], onlyC = ciQ.includes('C') && !cs.length, cm = String(p.get('cm') || 'all');
+  const brs = [...new Set(String(p.get('br') || '').split(',').map(Number).filter(x=>[1, 2, 3, 4, 5].includes(x)))];
+  const ciOk = (ci)=>{ const have = String(ci || '').toUpperCase().replace(/[^WUBRG]/g, ''); if(onlyC) return !have; if(!cs.length) return true;
+    return cm === 'exact' ? have.length === cs.length && cs.every(c=>have.includes(c)) : cm === 'atmost' ? [...have].every(c=>cs.includes(c)) : cs.every(c=>have.includes(c)); };
+  const w = [], a = [], CI = "replace(COALESCE(ci, ''), 'C', '')";
+  if(onlyC) w.push(CI + " = ''");
+  else if(cs.length){
+    if(cm !== 'atmost') cs.forEach(c=>w.push(`instr(${CI}, '${c}') > 0`));
+    if(cm === 'exact') w.push(`length(${CI}) = ${cs.length}`);
+    if(cm === 'atmost') [...'WUBRG'].filter(c=>!cs.includes(c)).forEach(c=>w.push(`instr(${CI}, '${c}') = 0`));
+  }
+  if(brs.length){
+    if(!noOwn) await fillBrackets(db, (await db.prepare('SELECT * FROM pub_deck WHERE b IS NULL LIMIT 60').all()).results || []);   // old entries get their bracket before it is asked for
+    w.push(`b IN (${brs.join(', ')})`);
+  }
   if(q){ w.push('instr(q, ?) > 0'); a.push(q); }
   if(fmt){ w.push('fmt = ?'); a.push(fmt); }
   if(cur){ if(likes){ w.push('(likes < ? OR (likes = ? AND seq < ?))'); a.push(+cur[1], +cur[1], +cur[2]); } else { w.push('seq < ?'); a.push(+cur[2]); } }
@@ -77,7 +92,8 @@ export async function onPublicApi(req, env, path, json, underLimit){
   await fillBrackets(db, page);
   let decks = page.map(({ seq, pid, deck, b, maker, ...d })=>Object.assign(d, { by: maker, handle: publicHandle(pid), bracket: bracket(b) })), next = rows.length > PAGE ? last.likes + '.' + last.seq : '';
   if(!far) return json({ ok: true, decks, next });
-  const f = farAsk ? await farAsk : { decks: [], next: '' };   // never throws: without that site our own list is whole
+  const f0 = farAsk ? await farAsk : { decks: [], next: '' };   // never throws: without that site our own list is whole
+  const f = ciQ || brs.length ? Object.assign({}, f0, { decks: f0.decks.filter(d=>ciOk(d.ci) && (!brs.length || brs.includes(d.bracket))) }) : f0;   // 4.171: that site is not asked for these: its page is sieved here (a copy: the answer is kept in memory)
   if(likes) decks = decks.concat(f.decks).sort((x, y)=>(y.likes || 0) - (x.likes || 0));
   else { const m = []; for(let i = 0; i < Math.max(decks.length, f.decks.length); i++){ if(decks[i]) m.push(decks[i]); if(f.decks[i]) m.push(f.decks[i]); } decks = m; }   // that list has no dates: in turn
   next = next || f.next ? (next || '-') + '|' + (f.next || '-') : '';
