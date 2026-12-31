@@ -9,6 +9,34 @@
    escaped where it is written into a page, and this is the second lock. */
 export const nonce = ()=>{ const b = new Uint8Array(16); crypto.getRandomValues(b); return btoa(String.fromCharCode(...b)).replace(/=+$/, ''); };
 
+/* 4.175: a link's secret (a calendar link, a guest link) is not kept readable.
+   The database holds its hash, which is enough to find the link when it is
+   opened, and a sealed copy so its owner can be shown the link again. The
+   seal needs a secret of the server that is not in the database, so a copy
+   of the database alone opens nothing. Without such a secret (a test set-up)
+   nothing is sealed and the secret stays as it was. */
+const hx = (b)=>Array.from(new Uint8Array(b), x=>x.toString(16).padStart(2, '0')).join('');
+const b64 = (u)=>btoa(String.fromCharCode(...new Uint8Array(u))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb = (t)=>Uint8Array.from(atob(String(t).replace(/-/g, '+').replace(/_/g, '/')), c=>c.charCodeAt(0));
+export const isLinkHash = (x)=>/^h[0-9a-f]{64}$/.test(String(x || ''));
+export async function linkHash(x){ return 'h' + hx(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('deckhand-link|' + x))); }
+const sealMat = (env)=>(env && (env.LINK_SEAL_KEY || env.FED_PRIVATE_KEY || env.SHARE_OWNER_KEY)) || '';
+async function sealKey(env){
+  const m = sealMat(env); if(!m) return null;
+  return crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', new TextEncoder().encode('deckhand-seal|' + m)), { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+}
+export async function sealText(env, x){
+  try{ const k = await sealKey(env); if(!k) return '';
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    return b64(iv) + '.' + b64(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, new TextEncoder().encode(String(x))));
+  }catch(e){ return ''; }
+}
+export async function openText(env, x){
+  try{ const k = await sealKey(env), p = String(x || '').split('.'); if(!k || p.length !== 2) return null;
+    return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb(p[0]) }, k, unb(p[1])));
+  }catch(e){ return null; }
+}
+
 /* A value written into a page's script: no "<" (so no </script>), no line
    separators that end a string in older browsers. */
 export const jsOut = (v)=>JSON.stringify(v === undefined ? null : v).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');

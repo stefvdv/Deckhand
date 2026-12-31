@@ -106,6 +106,7 @@ import { webClock } from './webpush.js';   // 4.138
 import { liveVersion } from './release.js';
 import { farPropose, farChange, farTrades, farWants } from './fedtrades.js';   // 4.129
 import { farBinders, farBinder, farConns, farOf } from './fedlists.js';   // 4.117
+import { sealText, openText } from './secure.js';   // 4.175
 
 const MAX_SNAP = 400_000, MAX_DECKS = 80, MAX_FRIENDS = 100, INVITE_DAYS = 14;
 const MAX_GROUPS = 20, MAX_MEMBERS = 40, GROUP_INVITE_DAYS = 60;
@@ -140,7 +141,7 @@ export async function agendaDaily(env, force){
     const box = (await st.get('pn:' + to, { type: 'json' })) || { seq: 0, ev: [] };
     box.seq = (box.seq || 0) + 1; box.ev = (box.ev || []).concat([Object.assign({ n: box.seq, t: Date.now() }, ev)]).slice(-MAX_EVENTS);
     await st.setJSON('pn:' + to, box); wake(to, false);
-  });
+  }, { seal: (x)=>sealText(env, x), open: (x)=>openText(env, x) });   // 4.175: and older links get sealed
   await pushFlush(env).catch(()=>{});   // the phones hear it now, not at someone's next visit
 }
 /* 4.147: what the page for who has no Deckhand asks (/g/play-<key>, playweb.js).
@@ -157,6 +158,7 @@ export async function onPlayApi(req, env, json, underLimit, ipKey){
   await ensureTables(env.DB);
   const st = kvStore(env.DB, 'prof');
   return json(await agendaWeb(env.DB, b, {
+    seal: (x)=>sealText(env, x), open: (x)=>openText(env, x),   // 4.175
     getP: async (id)=>{ const p = (await st.get('p:' + id, { type: 'json' })) || null; if(p && p.name) p.name = noMail(p.name); return p; },
     limit: (k, n)=>underLimit(env.DB, k, n),
     tell: async (to, p, ev)=>{
@@ -1113,7 +1115,7 @@ export async function onProfileApi(req, env, json, underLimit){
       }
     }catch(e){}
   };
-  if(a === 'cal') return json(await agendaOp(db, body, { pid, me }, { getP, getG, isFriend, push: pushEvent, limit: (k, n)=>underLimit(db, k, n),   // 4.141: the play calendar
+  if(a === 'cal') return json(await agendaOp(db, body, { pid, me }, { getP, getG, isFriend, push: pushEvent, limit: (k, n)=>underLimit(db, k, n), seal: (x)=>sealText(env, x), open: (x)=>openText(env, x),   // 4.141: the play calendar
     mkGroup: async (name, others)=>{   // 4.143: a game night's chat becomes a playgroup; the other players are asked in, as with "ask a friend"
       me = me || fresh(); me.groups = me.groups || [];
       if(me.groups.length >= MAX_GROUPS) return { error: 'full' };

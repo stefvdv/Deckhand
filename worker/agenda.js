@@ -37,6 +37,7 @@
    Days are the player's own calendar days (YYYY-MM-DD) and times their own
    clock (HH:MM): players who meet at a table share a clock.
    Read through /api/profile { action: 'cal', op }. */
+import { linkHash, isLinkHash } from './secure.js';   // 4.175: a link's secret is kept as a hash and a sealed copy
 const DAY = /^\d{4}-\d\d-\d\d$/, TIME = /^([01]\d|2[0-3]):[0-5]\d$/, FMT = /^[a-z0-9]{1,20}$/, GID = /^[A-Z0-9]{10}$/, PID = /^[0-9a-f]{16}$/, SID = /^[0-9a-f]{20}$/;
 const WID = /^w[0-9a-f]{15}$/, WKEY = /^[A-Za-z0-9]{22}$/, WTOK = /^[0-9a-f]{32}$/, MAX_GUESTS = 60, GUEST_DAYS = 62, GUEST_KEEP = 120;   // 4.147: guests of a link; days a guest is kept after their last visit
 export const PLAY_KEY = WKEY;
@@ -66,8 +67,14 @@ export function agendaTables(db){
     db.prepare('CREATE TABLE IF NOT EXISTS ag_guest (tok TEXT PRIMARY KEY, gk TEXT NOT NULL, own TEXT NOT NULL, n TEXT NOT NULL, t INTEGER NOT NULL DEFAULT 0, u INTEGER NOT NULL DEFAULT 0)'),
     db.prepare('CREATE INDEX IF NOT EXISTS ag_guest_own ON ag_guest (own)'),
     db.prepare('CREATE INDEX IF NOT EXISTS ag_guest_gk ON ag_guest (gk)')
-  ]).catch(e=>{ made = null; throw e; }));
+  ]).then(async ()=>{   // 4.175: the sealed copy of a link's secret
+    for(const t of ['ag_feed', 'ag_web']){ try{ await db.prepare('SELECT sl FROM ' + t + ' LIMIT 1').first(); }catch(e){ try{ await db.prepare('ALTER TABLE ' + t + " ADD COLUMN sl TEXT NOT NULL DEFAULT ''").run(); }catch(e2){} } }
+  }).catch(e=>{ made = null; throw e; }));
 }
+/* 4.175: how a link's secret is stored. With a seal: its hash and the sealed copy. Without one: as it was. */
+async function linkPut(api, x){ const sl = api && api.seal ? await api.seal(x) : ''; return sl ? [await linkHash(x), sl] : [x, '']; }
+/* the readable secret of a stored link, or null when the seal can no longer be opened */
+async function linkShow(api, key, sl){ return !isLinkHash(key) ? key : (api && api.open && sl ? await api.open(sl) : null); }
 const slotOut = (r)=>({ d: r.d, f: r.f, t: r.t, fmt: r.fmt ? r.fmt.split(',') : [], vis: r.vis === 'f' ? 'f' : r.vis.split(',') });
 /* who is in the chat: the one who asked and everyone who accepted (4.147: with an account; a guest of the link is not) */
 const members = (s)=>[s.by].concat(Object.keys(s.inv || {}).filter(p=>s.inv[p].st === 'ok' && !s.inv[p].g));
@@ -162,22 +169,39 @@ export async function agendaOp(db, b, who, api){
     return { ok: true, ses: sesOut(s, pid) };
   }
   if(op === 'feed'){   // 4.145: my calendar link; peek only tells whether there is one
-    const r = await db.prepare('SELECT tok FROM ag_feed WHERE pid = ?').bind(pid).first();
-    if(r){ if(!b.peek) await db.prepare('UPDATE ag_feed SET nl = ? WHERE tok = ?').bind(b.nl ? 1 : 0, r.tok).run(); return { ok: true, on: 1, tok: r.tok }; }
+    const r = await db.prepare('SELECT tok, sl FROM ag_feed WHERE pid = ?').bind(pid).first();
+    if(r){
+      const tok = await linkShow(api, r.tok, r.sl);
+      if(tok){
+        if(!isLinkHash(r.tok)){ const [h, sl] = await linkPut(api, tok); if(sl) await db.prepare('UPDATE ag_feed SET tok = ?, sl = ? WHERE pid = ?').bind(h, sl, pid).run(); }   // 4.175: an older link, sealed now
+        if(!b.peek) await db.prepare('UPDATE ag_feed SET nl = ? WHERE pid = ?').bind(b.nl ? 1 : 0, pid).run();
+        return { ok: true, on: 1, tok };
+      }
+      if(b.peek) return { ok: true, on: 1 };
+      await db.prepare('DELETE FROM ag_feed WHERE pid = ?').bind(pid).run();   // its seal no longer opens: a new link takes its place
+    }
     if(b.peek) return { ok: true, on: 0 };
     if(!(await api.limit('agfeed|' + pid, 12))) return no('limit');
-    const tok = hex(16);
-    await db.prepare('INSERT INTO ag_feed (tok, pid, nl, t) VALUES (?, ?, ?, ?)').bind(tok, pid, b.nl ? 1 : 0, Date.now()).run();
+    const tok = hex(16), [h, sl] = await linkPut(api, tok);
+    await db.prepare('INSERT INTO ag_feed (tok, pid, nl, t, sl) VALUES (?, ?, ?, ?, ?)').bind(h, pid, b.nl ? 1 : 0, Date.now(), sl).run();
     return { ok: true, on: 1, tok, fresh: 1 };
   }
   if(op === 'feedoff'){ await db.prepare('DELETE FROM ag_feed WHERE pid = ?').bind(pid).run(); return { ok: true, on: 0 }; }
   if(op === 'web'){   // 4.147: my link for who has no Deckhand; peek only tells whether there is one
-    const r = await db.prepare('SELECT k FROM ag_web WHERE pid = ?').bind(pid).first();
-    if(r) return { ok: true, on: 1, k: r.k };
+    const r = await db.prepare('SELECT k, sl FROM ag_web WHERE pid = ?').bind(pid).first();
+    if(r){
+      const k = await linkShow(api, r.k, r.sl);
+      if(k){
+        if(!isLinkHash(r.k)){ const [h, sl] = await linkPut(api, k); if(sl) await db.prepare('UPDATE ag_web SET k = ?, sl = ? WHERE pid = ?').bind(h, sl, pid).run(); }   // 4.175
+        return { ok: true, on: 1, k };
+      }
+      if(b.peek) return { ok: true, on: 1 };
+      await webGone(db, pid);   // its seal no longer opens: the link and its guests go, a new one takes its place
+    }
     if(b.peek) return { ok: true, on: 0 };
     if(!(await api.limit('agweb|' + pid, 12))) return no('limit');
-    const A = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789', k = Array.from(crypto.getRandomValues(new Uint8Array(22)), x=>A[x % A.length]).join('');
-    await db.prepare('INSERT INTO ag_web (k, pid, t) VALUES (?, ?, ?)').bind(k, pid, Date.now()).run();
+    const A = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789', k = Array.from(crypto.getRandomValues(new Uint8Array(22)), x=>A[x % A.length]).join(''), [h, sl] = await linkPut(api, k);
+    await db.prepare('INSERT INTO ag_web (k, pid, t, sl) VALUES (?, ?, ?, ?)').bind(h, pid, Date.now(), sl).run();
     return { ok: true, on: 1, k, fresh: 1 };
   }
   if(op === 'weboff'){ await webGone(db, pid); return { ok: true, on: 0 }; }   // the link stops, and its guests go with it
@@ -295,8 +319,9 @@ export async function agendaOp(db, b, who, api){
    is a week past its play date closes and its members are told once; a few
    days later the game night, its answers and its chat are erased for good.
    tell(to, from, event) puts the notice in a player's box. */
-export async function agendaSweep(db, tell){
+export async function agendaSweep(db, tell, api){
   await agendaTables(db); const old = dayAt(-KEEP);
+  try{ await linkSealAll(db, api); }catch(e){}   // 4.175
   const due = (await db.prepare('SELECT doc FROM ag_ses WHERE d < ? AND d >= ? LIMIT 200').bind(dayAt(-OPEN), old).all()).results || [];
   for(const r of due){
     let s; try{ s = JSON.parse(r.doc); }catch(e){ continue; }
@@ -308,6 +333,15 @@ export async function agendaSweep(db, tell){
   await db.batch([db.prepare('DELETE FROM ag_slot WHERE d < ?').bind(dayAt(-2)), db.prepare('DELETE FROM ag_msg WHERE id IN (SELECT id FROM ag_ses WHERE d < ?)').bind(old), db.prepare('DELETE FROM ag_ses WHERE d < ?').bind(old), db.prepare('DELETE FROM ag_in WHERE d < ?').bind(old)]);
   const stale = ((await db.prepare('SELECT gk FROM ag_guest WHERE u < ? LIMIT 200').bind(Date.now() - GUEST_KEEP * 864e5).all()).results || []).map(x=>x.gk);   // 4.147: a guest who has not come back for months
   if(stale.length) await guestGone(db, stale);
+}
+/* 4.175: links made before secrets were sealed: hashed (guests) or hashed and sealed (calendar and guest links), a few hundred a night */
+export async function linkSealAll(db, api){
+  await agendaTables(db); let n = 0;
+  for(const r of (await db.prepare('SELECT tok FROM ag_guest WHERE length(tok) = 32 LIMIT 300').all()).results || []){ await db.prepare('UPDATE ag_guest SET tok = ? WHERE tok = ?').bind(await linkHash(r.tok), r.tok).run(); n++; }
+  if(!api || !api.seal) return n;
+  for(const r of (await db.prepare('SELECT tok FROM ag_feed WHERE length(tok) = 32 LIMIT 300').all()).results || []){ const [h, sl] = await linkPut(api, r.tok); if(!sl) return n; await db.prepare('UPDATE ag_feed SET tok = ?, sl = ? WHERE tok = ?').bind(h, sl, r.tok).run(); n++; }
+  for(const r of (await db.prepare('SELECT k FROM ag_web WHERE length(k) = 22 LIMIT 300').all()).results || []){ const [h, sl] = await linkPut(api, r.k); if(!sl) return n; await db.prepare('UPDATE ag_web SET k = ?, sl = ? WHERE k = ?').bind(h, sl, r.k).run(); n++; }
+  return n;
 }
 /* ---------- 4.147: the link for who has no Deckhand ---------- */
 /* guests go: their days, their place in game nights that are still to come, their record */
@@ -336,9 +370,10 @@ export async function agendaWeb(db, b, api){
   const no = (error)=>({ ok: false, error });
   if(!b || !WKEY.test(String(b.key || ''))) return no('gone');
   await agendaTables(db);
-  const w = await db.prepare('SELECT pid FROM ag_web WHERE k = ?').bind(b.key).first(); if(!w) return no('gone');
+  const w = await db.prepare('SELECT pid FROM ag_web WHERE k IN (?, ?)').bind(await linkHash(b.key), b.key).first(); if(!w) return no('gone');   // 4.175: stored as a hash
   const own = w.pid, o = await api.getP(own), op = b.op; if(!o) return no('gone');
-  let g = WTOK.test(String(b.tok || '')) ? await db.prepare('SELECT tok, gk, n, u FROM ag_guest WHERE tok = ? AND own = ?').bind(b.tok, own).first() : null;
+  let g = WTOK.test(String(b.tok || '')) ? await db.prepare('SELECT tok, gk, n, u FROM ag_guest WHERE tok IN (?, ?) AND own = ?').bind(await linkHash(b.tok), b.tok, own).first() : null;
+  if(g && !isLinkHash(g.tok)){ const h = await linkHash(g.tok); await db.prepare('UPDATE ag_guest SET tok = ? WHERE tok = ?').bind(h, g.tok).run(); g.tok = h; }   // 4.175: a guest's secret is kept as a hash only
   const view = async (extra)=>{
     const from = dayAt(-1), days = ((await db.prepare("SELECT d, f, t, fmt FROM ag_slot WHERE pid = ? AND vis = 'f' AND d >= ? AND d <= ? ORDER BY d").bind(own, from, dayAt(GUEST_DAYS)).all()).results || []).map(r=>({ d: r.d, f: r.f, t: r.t, fmt: r.fmt ? r.fmt.split(',') : [] }));
     const mine = g ? ((await db.prepare('SELECT d, f, t FROM ag_slot WHERE pid = ? AND d >= ? ORDER BY d').bind(g.gk, from).all()).results || []).map(r=>({ d: r.d, f: r.f, t: r.t })) : [], ses = [];
@@ -357,9 +392,9 @@ export async function agendaWeb(db, b, api){
     if(g){ if(g.n !== n){ await db.prepare('UPDATE ag_guest SET n = ?, u = ? WHERE tok = ?').bind(n, Date.now(), g.tok).run(); g.n = n; } return view(); }
     if(!(await api.limit('agwh|' + own, 60))) return no('limit');
     const c = await db.prepare('SELECT COUNT(*) AS c FROM ag_guest WHERE own = ?').bind(own).first(); if(c && c.c >= MAX_GUESTS) return no('full');
-    const tok = hex(16), gk = 'w' + hex(8).slice(1), now = Date.now();
-    await db.prepare('INSERT INTO ag_guest (tok, gk, own, n, t, u) VALUES (?, ?, ?, ?, ?, ?)').bind(tok, gk, own, n, now, now).run();
-    g = { tok, gk, n, u: now };
+    const tok = hex(16), th = await linkHash(tok), gk = 'w' + hex(8).slice(1), now = Date.now();
+    await db.prepare('INSERT INTO ag_guest (tok, gk, own, n, t, u) VALUES (?, ?, ?, ?, ?, ?)').bind(th, gk, own, n, now, now).run();
+    g = { tok: th, gk, n, u: now };
     return view({ tok });
   }
   if(!g) return no('who');
@@ -412,7 +447,7 @@ const icsUtc = (t)=>new Date(t).toISOString().replace(/[-:]/g, '').replace(/\.\d
 export async function agendaFeed(db, tok){
   if(!/^[0-9a-f]{32}$/.test(String(tok || ''))) return null;
   await agendaTables(db);
-  const f = await db.prepare('SELECT pid, nl FROM ag_feed WHERE tok = ?').bind(tok).first(); if(!f) return null;
+  const f = await db.prepare('SELECT pid, nl FROM ag_feed WHERE tok IN (?, ?)').bind(await linkHash(tok), tok).first(); if(!f) return null;   // 4.175: stored as a hash
   const pid = f.pid, nl = !!f.nl, T = (a, b)=>nl ? a : b;
   const r = await db.prepare('SELECT s.doc, s.u FROM ag_in i JOIN ag_ses s ON s.id = i.id WHERE i.pid = ? AND i.d >= ? ORDER BY i.d').bind(pid, dayAt(-KEEP)).all();
   const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Deckhand//Play calendar//' + T('NL', 'EN'), 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:Deckhand', 'NAME:Deckhand', 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H'];
