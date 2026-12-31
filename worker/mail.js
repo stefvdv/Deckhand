@@ -10,7 +10,8 @@ const b64 = (buf)=>{
 export async function sendMail(env, { subject, text, html, files, to, from }){
   to = to || env.MAIL_TO;   // 4.75: a sign-in code goes to the player (accounts.js)
   if(!env.RESEND_API_KEY || !to) return false;
-  const body = { from: from || env.MAIL_FROM || 'Deckhand <onboarding@resend.dev>', to: [to], subject, text };
+  // 4.177: with a domain of our own, every mail leaves from it (a key for that domain alone cannot send from Resend's test address)
+  const body = { from: from || env.MAIL_FROM || env.ACCOUNT_MAIL_FROM || 'Deckhand <onboarding@resend.dev>', to: [to], subject, text };
   if(html) body.html = html;
   if(files && files.length) body.attachments = await Promise.all(files.map(async f=>({ filename: f.name, content: b64(await f.arrayBuffer()) })));
   try{

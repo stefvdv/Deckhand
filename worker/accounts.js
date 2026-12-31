@@ -15,10 +15,10 @@
    GET  /api/account                      -> { google, mail }  what is switched on
    POST /api/account { op, ... }
      start  { challenge }                 -> { url, state }    (the Google page)
-     mail   { challenge, email, lang }    -> {}                (mails a code)
-     pw     { challenge, email, pass, make } -> { code }       (4.78: a password)
+     mail   { challenge, email, lang, why } -> {}              (mails a code)
+     pw     { challenge, email, pass, make, confirm } -> { code } or { mailed }   (4.78: a password)
      login  { verifier, code, name, only, adopt:{ prof, sync } }
-                                          -> { key, user, created, space }
+                                          -> { key, user, created, space, fresh }
      me     { key }                       -> { user }
      logout { key }                       -> {}
      setpw  { key, email, pass }          -> { user }          (4.78: set or change it)
@@ -38,6 +38,15 @@
    heavy work does not run on the server. Nobody has proven such an address is
    theirs, so it only signs in to the account it was made for: it never opens
    or joins an account that Google or a mailed code made for that address.
+
+   A forgotten password (4.177, once mail is switched on): a code mailed to
+   the address signs in on the device that asked for it, and that device may
+   then choose a new password without the old one (for a quarter of an hour).
+   The mailbox is the proof. If nobody had proven the address before, the
+   password someone once chose for it stops working at that moment and every
+   device is signed out: whoever made an account with an address that is not
+   theirs loses it to the owner of the mailbox. A new account proves its
+   address the same way before it exists (apps from 4.177).
 
    4.81: a deck or a collection needs an account, and the number of accounts is what keeps
    the site within the free plan: ACCT_MAX places (the maker changes it in the
@@ -140,6 +149,19 @@ async function takeTix(db, k){   // read and gone in one step: every ticket work
   return r && r.exp > Date.now() ? JSON.parse(r.v) : null;
 }
 const pwHash = (salt, pass)=>sha('pw|' + salt + '|' + pass);
+const FRESH_MS = 15 * 60000;   // 4.177: how long a device that came in by a mailed code may choose a new password
+const freshKey = async (key)=>'r:' + await sha('acct|' + key);
+/* 4.177: the account a password was made for, by the address it signs in with */
+const byLogin = (db, email)=>db.prepare('SELECT a.* FROM acct_pw w JOIN acct a ON a.id = w.id WHERE w.login = ?').bind(email).first();
+const MAIL_L = (nl, a, b)=>nl ? a : b;
+function mailCode(env, to, code, nl, why){
+  const nice = code.slice(0, 4) + '-' + code.slice(4);
+  const what = why === 'reset' ? MAIL_L(nl, 'om een nieuw wachtwoord te kiezen', 'to choose a new password')
+    : why === 'new' ? MAIL_L(nl, 'om je e-mailadres te bevestigen', 'to confirm your email address') : MAIL_L(nl, 'om in te loggen', 'to sign in');
+  return sendMail(env, { to, from: env.ACCOUNT_MAIL_FROM, subject: MAIL_L(nl, `${nice} is je Deckhand-code`, `${nice} is your Deckhand code`),
+    text: MAIL_L(nl, `Vul deze code in Deckhand in ${what}:\n\n${nice}\n\nHij werkt 10 minuten, en alleen op het toestel waarop je hem aanvroeg. Niet zelf gevraagd? Dan hoef je niets te doen. Geef de code aan niemand.`,
+      `Enter this code in Deckhand ${what}:\n\n${nice}\n\nIt works for 10 minutes, and only on the device that asked for it. Did not ask for it? Then you need not do anything. Give the code to nobody.`) });
+}
 const same = (a, b)=>{ let d = a.length ^ b.length; for(let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ (b.charCodeAt(i) || 0); return d === 0; };
 const codeKey = async (challenge, code)=>'c:' + await sha(challenge + '|' + code);
 
@@ -221,7 +243,7 @@ const revOf = async (db, space)=>{ const r = await db.prepare('SELECT rev FROM s
 async function userOut(db, a){
   const p = await kvStore(db, 'prof').get('p:' + a.pid, { type: 'json' });
   const w = await db.prepare('SELECT login FROM acct_pw WHERE id = ?').bind(a.id).first();
-  return { id: a.id, pid: a.pid, address: a.pid + '@deckhand', email: a.shown || (w && w.login) || '', google: !!a.sub, login: (w && w.login) || '', name: (p && p.name) || '' };
+  return { id: a.id, pid: a.pid, address: a.pid + '@deckhand', email: a.shown || (w && w.login) || '', google: !!a.sub, login: (w && w.login) || '', name: (p && p.name) || '', proven: !!a.email };
 }
 /* A device that signs in to an account that already has a profile, while it
    had one of its own: its friends and groups move along to the account. */
@@ -293,8 +315,9 @@ async function login(req, env, body, json, underLimit){
 
   const find = async ()=>(c.id && await byId(db, c.id))   // 4.78: the password was right for this account
     || (c.sub && await db.prepare('SELECT * FROM acct WHERE sub = ?').bind(c.sub).first())
-    || (c.email && await db.prepare('SELECT * FROM acct WHERE email = ?').bind(c.email).first()) || null;
-  let a = await find(), created = false;
+    || (c.email && await db.prepare('SELECT * FROM acct WHERE email = ?').bind(c.email).first())
+    || (c.mail && c.email && await byLogin(db, c.email)) || null;   // 4.177: the mailbox proves it
+  let a = await find(), created = false, fresh = false;
   if(a && c.sub && a.sub && a.sub !== c.sub) return json({ ok: false, error: 'taken' }, 409);   // this address belongs to another Google account's Deckhand account
   if(!a){
     if(body.only){ await putTix(db, k, c, CODE_MS); return json({ ok: false, error: 'noaccount' }, 404); }
@@ -313,6 +336,19 @@ async function login(req, env, body, json, underLimit){
     if(!a && c.pw) return json({ ok: false, error: 'exists' }, 409);
     if(!a) return json({ ok: false, error: 'server' }, 500);
   } else {
+    if(c.mail && c.email){
+      if(!a.email){
+        // 4.177: nobody had proven this address until now. The owner of the mailbox takes the account:
+        // the password someone once chose stops working, and every device is signed out.
+        await db.batch([
+          db.prepare('UPDATE acct SET email = ? WHERE id = ? AND email IS NULL').bind(c.email, a.id),
+          db.prepare('DELETE FROM acct_pw WHERE id = ?').bind(a.id),
+          db.prepare('UPDATE acct_key SET dead = 1 WHERE id = ?').bind(a.id)
+        ]);
+        a = await byId(db, a.id);
+      }
+      fresh = true;
+    }
     if(c.sub && !a.sub){ await db.prepare('UPDATE acct SET sub = ? WHERE id = ? AND sub IS NULL').bind(c.sub, a.id).run(); a = await byId(db, a.id); }
     if(oldPid) await mergeProfile(db, oldPid, a.pid);
     if(!(await revOf(db, a.space)) && await spaceFree()){ await db.prepare('UPDATE acct SET space = ? WHERE id = ?').bind(oldSpace, a.id).run(); a = await byId(db, a.id); }
@@ -322,7 +358,8 @@ async function login(req, env, body, json, underLimit){
   if(!p.name){ p.name = cleanName(body.name) || c.name || ''; await st.setJSON('p:' + a.pid, p); }
   const key = rand(16);
   await db.prepare('INSERT INTO acct_key (h, id, seen) VALUES (?, ?, ?)').bind(await sha('acct|' + key), a.id, Date.now()).run();
-  return json({ ok: true, key, created, user: await userOut(db, a), space: oldSpace && oldSpace === a.space ? 'same' : (await revOf(db, a.space)) ? 'has' : 'empty' });
+  if(fresh) await putTix(db, await freshKey(key), { id: a.id }, FRESH_MS);   // this device may choose a new password without the old one
+  return json({ ok: true, key, created, fresh, user: await userOut(db, a), space: oldSpace && oldSpace === a.space ? 'same' : (await revOf(db, a.space)) ? 'has' : 'empty' });
 }
 
 export async function onAccountApi(req, env, path, json, underLimit){
@@ -351,11 +388,9 @@ export async function onAccountApi(req, env, path, json, underLimit){
     if(!mailOn(env)) return json({ ok: false, error: 'off' }, 503);
     const email = normalizeEmail(body.email); if(!email) return json({ ok: false, error: 'email' }, 400);
     if(!(await underLimit(db, 'am|' + ip, 10)) || !(await underLimit(db, 'am|' + await sha(email), 5)) || !(await underLimit(db, 'am|all', 80))) return json({ ok: false, error: 'limit' }, 429);
-    const code = newCode(), nice = code.slice(0, 4) + '-' + code.slice(4), nl = body.lang === 'nl';
-    await putTix(db, await codeKey(challenge, code), { sub: null, email, shown: email, name: '' }, CODE_MS);
-    const ok = await sendMail(env, { to: email, from: env.ACCOUNT_MAIL_FROM, subject: L(nl, `${nice} is je Deckhand-code`, `${nice} is your Deckhand code`),
-      text: L(nl, `Vul deze code in Deckhand in om in te loggen:\n\n${nice}\n\nHij werkt 10 minuten. Niet zelf gevraagd? Dan hoef je niets te doen. Geef de code aan niemand.`,
-        `Enter this code in Deckhand to sign in:\n\n${nice}\n\nIt works for 10 minutes. Did not ask for it? Then you need not do anything. Give the code to nobody.`) });
+    const code = newCode();
+    await putTix(db, await codeKey(challenge, code), { sub: null, email, shown: email, name: '', mail: 1 }, CODE_MS);
+    const ok = await mailCode(env, email, code, body.lang === 'nl', body.why === 'reset' ? 'reset' : '');
     return ok ? json({ ok: true }) : json({ ok: false, error: 'mail' }, 502);
   }
   if(op === 'pw'){
@@ -373,6 +408,15 @@ export async function onAccountApi(req, env, path, json, underLimit){
       if(!(await underLimit(db, 'an|' + ip, 10))) return json({ ok: false, error: 'limit' }, 429);
       const salt = rand(16);
       tix = { pw: { login: email, salt, hash: await pwHash(salt, pass) }, shown: email, name: cleanName(body.name) };
+      // 4.177: with mail switched on, the address is proven before the account exists: the code goes by mail.
+      // Apps before 4.177 cannot ask for a mailed code: for them the rule starts once that version is released to everyone.
+      if(mailOn(env) && (body.confirm || await allHave(env, 4, 177))){
+        if(!(await underLimit(db, 'am|' + ip, 10)) || !(await underLimit(db, 'am|' + who, 5)) || !(await underLimit(db, 'am|all', 80))) return json({ ok: false, error: 'limit' }, 429);
+        tix.email = email; tix.mail = 1;
+        const code = newCode();
+        await putTix(db, await codeKey(challenge, code), tix, CODE_MS);
+        return (await mailCode(env, email, code, body.lang === 'nl', 'new')) ? json({ ok: true, mailed: true }) : json({ ok: false, error: 'mail' }, 502);
+      }
     } else {
       const good = same(await pwHash(row ? row.salt : '0', pass), row ? row.hash : '');
       if(!row || !good) return json({ ok: false, error: 'credentials' }, 401);
@@ -398,7 +442,8 @@ export async function onAccountApi(req, env, path, json, underLimit){
     // 4.173: changing a password asks for the current one, so a device left unlocked cannot take the account.
     // An account that also signs in with Google may leave it out (a forgotten password must stay fixable).
     // Apps before 4.173 cannot send it: for them the rule starts once that version is released to everyone.
-    if(had && !a.sub){
+    const viaMail = await takeTix(db, await freshKey(key));   // 4.177: this device proved the mailbox a moment ago (works once)
+    if(had && !a.sub && !(viaMail && viaMail.id === a.id)){
       const old = String(body.old || '');
       if(old || await allHave(env, 4, 173)){
         const row = await db.prepare('SELECT salt, hash FROM acct_pw WHERE id = ?').bind(a.id).first();
@@ -413,6 +458,13 @@ export async function onAccountApi(req, env, path, json, underLimit){
       // whoever got in with the old password is out; this device stays
       ...(had ? [db.prepare('UPDATE acct_key SET dead = 1 WHERE id = ? AND h <> ?').bind(a.id, await sha('acct|' + key))] : [])
     ]);
+    // 4.177: the owner hears that the password changed
+    if(had && mailOn(env)){
+      const nl = body.lang === 'nl';
+      await sendMail(env, { to: email, from: env.ACCOUNT_MAIL_FROM, subject: MAIL_L(nl, 'Je Deckhand-wachtwoord is gewijzigd', 'Your Deckhand password was changed'),
+        text: MAIL_L(nl, 'Het wachtwoord van je Deckhand-account is zojuist gewijzigd. Alle andere toestellen zijn uitgelogd.\n\nWas jij dit niet? Open Deckhand, kies bij inloggen Wachtwoord vergeten? en kies een nieuw wachtwoord.',
+          'The password of your Deckhand account was just changed. All other devices are signed out.\n\nWas this not you? Open Deckhand, choose Forgot password? when signing in and choose a new password.') });
+    }
     return json({ ok: true, user: await userOut(db, a) });
   }
   if(op === 'link'){

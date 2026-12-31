@@ -1269,6 +1269,7 @@ html.desk #scanScreen{left:50%;right:auto;width:min(520px, 100vw);transform:tran
 .bk-sheet .br-title span + span{margin-top:6px;font-size:12px;}
 .bk-actions{flex-direction:column-reverse;}
 #acctSheet .ac-form{display:flex;flex-direction:column;gap:8px;margin:0;}
+#acctSheet .ac-forgot{align-self:center;margin:0;padding:6px 10px 2px;background:none;border:none;font:inherit;font-size:13.5px;color:var(--sub-text);text-decoration:underline;text-underline-offset:3px;cursor:pointer;}   /* 4.177 */
 #acctSheet .ac-form[hidden]{display:none;}
 #acctSheet .ac-form input{width:100%;box-sizing:border-box;font-size:16px;padding:12px;margin:0;}
 .bk-actions > button,.ac-go{width:100%;flex:none;box-sizing:border-box;}
@@ -7019,7 +7020,13 @@ html:not(.desk) .deckpick-scrim[style*="align-items: center"] > .deckpick{animat
 html.desk .deckpick-scrim > .deckpick{animation:dhPop .16s ease-out;}
 @media (prefers-reduced-motion:reduce){ #fabMenu, .deckpick-scrim, .deckpick-scrim > .deckpick{animation:none !important;} }
 /* 4.175: swiping between the main pages -- a still copy of the page you leave and the neighbour beside it */
-.pg-ghost{position:fixed;inset:0;z-index:80;overflow:hidden;pointer-events:none;background:var(--ink);will-change:transform;}
+html:not(.desk) #root > .app > main, html:not(.desk) #homeNews{touch-action:pan-y;}   /* 4.177: up and down is the browser's, sideways is the app's (the news list scrolls by itself, so it says so too) */
+#root.pg-live{position:fixed;inset:0;overflow:hidden;will-change:transform;}
+#root.pg-live > .app{height:100%;min-height:0 !important;overflow:hidden;}
+#root.pg-live > .app > main{flex:none !important;min-height:100%;box-sizing:border-box;}
+.pg-nav{position:fixed !important;left:0;right:0;bottom:0;height:0;min-height:0 !important;max-width:none !important;margin:0 !important;z-index:86;pointer-events:none;display:block !important;}
+#lifeOverlay.pg-peek{pointer-events:none;will-change:transform;animation:none !important;}
+.pg-ghost{position:fixed;inset:0;z-index:85;overflow:hidden;pointer-events:none;background:var(--ink);will-change:transform;}
 .pg-ghost > .app{height:100%;min-height:0 !important;overflow:hidden;}   /* the copy's own window: what sticks, sticks to it as it does to the screen */
 .pg-ghost > .app > main{flex:none !important;min-height:100%;box-sizing:border-box;}
 .pg-ghost *, .pg-ghost *::before, .pg-ghost *::after{animation:none !important;transition:none !important;}
@@ -8572,32 +8579,46 @@ function fitTitleBars(){
     _fitQueued = false;
     document.querySelectorAll('.page-cap, .ov-cap, .overlay .topbar').forEach(fitCapRoom);
     document.querySelectorAll('.page-cap .brand-txt, .ov-cap .brand-txt, .overlay .topbar .brand-txt, .tb-titles .t1').forEach(fitTitleText);
-    document.querySelectorAll('.binder-tile > .folder-name').forEach(fitTileName);
+    fitTileNames(document.querySelectorAll('.binder-tile > .folder-name'));
   });
 }
-/* 4.128: a binder's name shrinks a little on one line; still too long, then two lines, like a deck's name */
-function fitTileName(el){
-  if(!el.clientWidth) return;
-  const two = !el.closest('.as-list'), key = 'tile|' + two + '|' + el.clientWidth + '|' + el.textContent.trim(), st = el.style;
-  if(el.dataset.fitKey === key) return;
-  let c = _fitCache.get(key);
-  if(!c){
-    st.whiteSpace = 'nowrap'; st.fontSize = '';
-    const base = parseFloat(getComputedStyle(el).fontSize) || 15, one = z=>{ st.fontSize = z + 'px'; return el.scrollWidth <= el.clientWidth; };
-    let z = base; while(z > (two ? 13 : 10) && !one(z)) z -= 0.5;
-    if(one(z) || !two) c = [z, 1];
-    else {
-      st.whiteSpace = 'normal'; z = 14;
-      const fits = ()=>{ st.fontSize = z + 'px'; return el.scrollWidth <= el.clientWidth && el.scrollHeight <= Math.ceil(z * 1.15 * 2) + 2; };
-      while(z > 9 && !fits()) z -= 0.5;
-      c = [z, 2];
-    }
-    _fitCache.set(key, c);
+/* 4.128: a binder's name shrinks a little on one line; still too long, then
+   two lines, like a deck's name.
+   4.177: all tiles together. Every step writes to all tiles first and reads
+   them after, so the page is measured once per step and not once per tile
+   per step (a name seen before only gets its size back). */
+function fitTileNames(els){
+  const todo = [], slow = [];
+  els.forEach(el=>{ const w = el.clientWidth; if(!w) return; const two = !el.closest('.as-list'), key = 'tile|' + two + '|' + w + '|' + el.textContent.trim(); if(el.dataset.fitKey !== key) todo.push({ el, key, two }); });
+  const put = (j, c)=>{
+    j.el.style.fontSize = c[0] + 'px'; j.el.style.whiteSpace = c[1] === 2 ? 'normal' : 'nowrap';
+    const t = j.el.closest('.binder-tile'); if(t) t.classList.toggle('nm-2', c[1] === 2);
+    j.el.dataset.fitKey = j.key;
+  };
+  todo.forEach(j=>{ const c = _fitCache.get(j.key); if(c) put(j, c); else slow.push(j); });
+  if(!slow.length) return;
+  slow.forEach(j=>{ j.el.style.whiteSpace = 'nowrap'; j.el.style.fontSize = ''; });
+  slow.forEach(j=>{ j.z = parseFloat(getComputedStyle(j.el).fontSize) || 15; j.ph = 1; j.c = null; });
+  let open = slow.slice(), guard = 0;
+  while(open.length && guard++ < 60){
+    open.forEach(j=>{ j.el.style.fontSize = j.z + 'px'; });
+    open.forEach(j=>{ const el = j.el; j.ok = j.ph === 1 ? el.scrollWidth <= el.clientWidth : (el.scrollWidth <= el.clientWidth && el.scrollHeight <= Math.ceil(j.z * 1.15 * 2) + 2); });
+    open.forEach(j=>{
+      if(j.ok){ j.c = [j.z, j.ph]; return; }
+      if(j.ph === 1){
+        if(j.z > (j.two ? 13 : 10)) j.z -= 0.5;
+        else if(!j.two) j.c = [j.z, 1];
+        else { j.ph = 2; j.z = 14; j.el.style.whiteSpace = 'normal'; }
+      } else {
+        j.z -= 0.5;
+        if(j.z <= 9) j.c = [j.z, 2];
+      }
+    });
+    open = open.filter(j=>!j.c);
   }
-  st.fontSize = c[0] + 'px'; st.whiteSpace = c[1] === 2 ? 'normal' : 'nowrap';
-  const t = el.closest('.binder-tile'); if(t) t.classList.toggle('nm-2', c[1] === 2);
-  el.dataset.fitKey = key;
+  slow.forEach(j=>{ const c = j.c || [j.z, j.ph]; _fitCache.set(j.key, c); put(j, c); });
 }
+function fitTileName(el){ fitTileNames([el]); }
 /* A title measured in the fallback font is measured wrong: the display
    font arrives a moment later and is wider. Forget every settled size the
    moment it lands, and fit again. */
@@ -13092,10 +13113,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.176';
+const APP_VERSION = '4.177';
 const CHANGELOG_NOTES = {
-  en: ['Scan list: pick a printing from cards', 'A binder that got cards shows New', 'New cards inside a binder show New', 'Infect: new number shows by the chip'],
-  nl: ['Scanlijst: kies versie uit hele kaarten', 'Binder met nieuwe kaarten toont Nieuw', 'Nieuwe kaarten in de binder tonen Nieuw', 'Infect: nieuw getal naast het rondje']
+  en: ['Swiping between pages: smooth and fast', 'Extras far left, life counter far right', 'News: swipe right for Extras', 'Forgot password? A code by email', 'New account: confirm your email', 'Sign-in remembers your email address', 'Collection page opens faster'],
+  nl: ['Vegen tussen pagina’s: soepel en snel', 'Links Extra’s, rechts de life counter', 'Nieuws: veeg naar rechts voor Extra’s', 'Wachtwoord vergeten? Code per e-mail', 'Nieuw account: bevestig je e-mailadres', 'Inloggen onthoudt je e-mailadres', 'Collectie-pagina opent sneller']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -13104,6 +13125,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-31';
 const CHANGELOG_HISTORY = [
+  { v: '4.176', d: '2026-12-31', en: ['Scan list: pick a printing from cards', 'A binder that got cards shows New', 'New cards inside a binder show New', 'Infect: new number shows by the chip'], nl: ['Scanlijst: kies versie uit hele kaarten', 'Binder met nieuwe kaarten toont Nieuw', 'Nieuwe kaarten in de binder tonen Nieuw', 'Infect: nieuw getal naast het rondje'] },
   { v: '4.175', d: '2026-12-31', en: ['Swipe sideways between the main pages', 'Infect on a tile: tap +1, hold −1', 'Concede question turns to the player', 'Deck tiles show your win rate', 'Calendar and guest links kept sealed'], nl: ['Veeg opzij tussen de hoofdpagina’s', 'Infect op tegel: tik +1, houd vast −1', 'Opgeven-vraag draait naar de speler', 'Decktegels tonen je winstpercentage', 'Agenda- en gastlinks versleuteld bewaard'] },
   { v: '4.174', d: '2026-12-31', en: ['Extras: Tools, News & rules, Settings', 'About Deckhand: news, feedback, sharing', 'Account & data: backup and calendar', 'Language now sits under Interface', 'Search: scan button; Inspire me is gone', 'Spoilers button now on Inspiration', 'Wants: star choice on the Wants tile'], nl: ['Extra’s: Tools, Nieuws, Instellingen', 'Over Deckhand: nieuw, feedback, delen', 'Account & gegevens: back-up en agenda', 'Taal staat nu onder Interface', 'Zoeken: scanknop; Inspireer mij is weg', 'Spoilers-knop staat nu bij Inspiratie', 'Wants: sterkeuze bij de Wants-tegel'] },
   { v: '4.173', d: '2026-12-31', en: ['Scanner: photo of a proxy as its picture', 'Shared decks: search, filter and sort', 'What’s new: button to check for updates', 'Password: asks your current one first', 'Android 2.15: needed for that photo'], nl: ['Scanner: foto van een proxy als plaatje', 'Gedeelde decks: zoeken, filter, sorteren', 'Wat is nieuw: knop Controleer op updates', 'Wachtwoord: vraagt eerst je huidige', 'Android 2.15: nodig voor die foto'] },
@@ -14326,8 +14348,8 @@ function tourSteps(){
   const base = [
     { k:'home', go:()=>switchPage('home'), sel:['.banner-tabs'],
       t: NL ? 'Welkom bij Deckhand' : 'Welcome to Deckhand',
-      b: NL ? L(['De alles-in-één Magic-app: <strong>decks, collectie, spoilers, nieuws</strong> en <strong>life counter</strong>', dsk ? '' : 'Alles zit <strong>onderin</strong>, bij je duim', dsk ? '' : '<strong>Veeg</strong> opzij voor de volgende pagina', dsk ? '' : 'Liever van boven naar beneden? Extra\u2019s → <strong>Interface</strong> → <strong>Klassiek scrollen</strong>', 'Veel werkt ook <strong>offline</strong>'].filter(Boolean))
-            : L(['The all-in-one Magic app: <strong>decks, collection, spoilers, news</strong> and a <strong>life counter</strong>', dsk ? '' : 'Everything sits <strong>at the bottom</strong>, by your thumb', dsk ? '' : '<strong>Swipe</strong> sideways for the next page', dsk ? '' : 'Rather read from top to bottom? Extras → <strong>Interface</strong> → <strong>Classic scrolling</strong>', 'Much of it works <strong>offline</strong> too'].filter(Boolean)) },
+      b: NL ? L(['De alles-in-één Magic-app: <strong>decks, collectie, spoilers, nieuws</strong> en <strong>life counter</strong>', dsk ? '' : 'Alles zit <strong>onderin</strong>, bij je duim', dsk ? '' : '<strong>Veeg</strong> opzij voor de volgende pagina, van Extra\u2019s tot de life counter', dsk ? '' : 'Liever van boven naar beneden? Extra\u2019s → <strong>Interface</strong> → <strong>Klassiek scrollen</strong>', 'Veel werkt ook <strong>offline</strong>'].filter(Boolean))
+            : L(['The all-in-one Magic app: <strong>decks, collection, spoilers, news</strong> and a <strong>life counter</strong>', dsk ? '' : 'Everything sits <strong>at the bottom</strong>, by your thumb', dsk ? '' : '<strong>Swipe</strong> sideways for the next page, from Extras to the life counter', dsk ? '' : 'Rather read from top to bottom? Extras → <strong>Interface</strong> → <strong>Classic scrolling</strong>', 'Much of it works <strong>offline</strong> too'].filter(Boolean)) },
     { k:'decks', go:()=>switchPage('decks'), sel:['#deckFab'],
       t: NL ? 'Je decks' : 'Your decks',
       b: NL ? L(['Tik <strong>+</strong> voor een nieuw deck, of plak een lijst van Moxfield, Archidekt enz.', 'Elk deck komt vanzelf bij zijn <strong>format</strong>', (dsk ? 'Rechtsklik' : 'Houd') + ' een deck' + (dsk ? '' : ' vast') + ': <strong>delen, wie het ziet, map, format</strong> en meer', 'Een <strong>groen rondje</strong> telt wat je al in je collectie hebt'])
@@ -16592,7 +16614,7 @@ let _ovNoGhost = false;
 const _ovGhosts = new Set();
 function ovGhostsClear(){ _ovGhosts.forEach(g=>{ try{ g.remove(); }catch(e){} }); _ovGhosts.clear(); }
 function ovMotionIn(){
-  if(!motionOk()) return;
+  if(!motionOk() || state._pgNoMotion) return;   // 4.177: the life counter slid in already
   try{
     const all = document.querySelectorAll('body > .overlay:not(.swipe-leaving)');
     const el = all[all.length - 1];
@@ -16681,6 +16703,7 @@ function renderInner(){
   if(!_bootSnapSeen){ _bootSnapSeen = true; try{ const nb = document.getElementById('homeNews'); if(nb && nb.querySelector('.news-item')) _bootNewsHtml = nb.innerHTML; }catch(e){} }
   state._capNote = '';                        // pages may set it while building
   try{ colNewTick(); }catch(e){}              // 4.176
+  try{ pgPrepSoon(); }catch(e){}              // 4.177
   let body = pageBodyHtml(state.screen);
   const nav = navHtml();
   root.innerHTML = `<div class="app">${nav}${body}</div>`;
@@ -30803,31 +30826,48 @@ function wireBuilderSwipe(){
   body.addEventListener('touchend', ()=>{ const st = g; g = null; if(st && st.on) finish(st); }, { passive: true });
   body.addEventListener('touchcancel', ()=>{ const st = g; g = null; if(st && st.on){ st.dx = 0; st.pts = [[0, 0]]; finish(st); } }, { passive: true });
 }
-/* 4.175: a sideways swipe on a main page walks the nav bar: Friends, Decks,
-   Collection, Search, Inspiration. Both pages follow the finger: a still copy
-   of the page you leave, and the neighbour painted beside it as it will be on
-   arrival. The real page is untouched until you let go past a third of the
-   screen (or flick). Not on a PC, not while something is open on top or a
-   selection is running, not from a field, a row that scrolls sideways itself
-   or the calendar. */
-const PG_ORDER = ['friends', 'decks', 'collection', 'search', 'browse'];
+/* 4.177: a sideways swipe walks the pages: Extras, Friends, Decks,
+   Collection, Search, Inspiration, and the life counter at the far right
+   (the start page with the news has Extras on its left).
+   - The page itself moves, not a copy of it: for the length of the swipe it
+     becomes a still window of the screen's size, so the browser slides it as
+     one picture (no drawing while your finger moves).
+   - The browser is told that sideways belongs to the app on these pages
+     (touch-action: pan-y), so a slow swipe counts too and scrolling up and
+     down is never held up.
+   - The neighbour's page is made ready in a quiet moment, so that the swipe
+     only has to put it beside the page.
+   - Letting go continues at the speed of your finger.
+   Not on a PC, not while something is open on top or a selection is running,
+   not from a field, a row that scrolls sideways itself or the calendar. The
+   life counter is left with back: at the table fingers go in all directions. */
+const PG_ORDER = ['extras', 'friends', 'decks', 'collection', 'search', 'browse', 'life'];
 function pgSwipeKey(){
   if(isDesk() || state.menuOpen || (state.overlayStack && state.overlayStack.length)) return '';
   try{ if(state.colSel || state.buyPick || (state.searchSel && state.searchSel.size) || (state.inspPick && state.inspPick.size)) return ''; }catch(e){}
   if(state.advOpen || state.colAdvOpen || state.inspFiltOpen) return '';   // a filter that is open is dragged shut sideways itself
   const sc = state.screen;
+  if(sc === 'settings') return state.xtSub ? '' : 'extras';
+  if(sc === 'home') return 'home';
   if(sc === 'decks') return state.folderNav === SHARED_NAV ? 'friends' : 'decks';
   return sc === 'collection' || sc === 'search' || sc === 'browse' ? sc : '';
 }
+/* dir 1: the page to the right (the finger goes left); -1: the page to the left */
+function pgNeighbor(key, dir){
+  if(key === 'home') return dir < 0 ? 'extras' : '';
+  const i = PG_ORDER.indexOf(key);
+  return i < 0 ? '' : (PG_ORDER[i + dir] || '');
+}
 /* the page a swipe lands on, drawn as a visit to it starts: at its first level */
 function pgSwipeHtml(key){
-  const K = { screen: state.screen, folderNav: state.folderNav, deckFilter: state.deckFilter, shNav: state.shNav, cap: state._capNote, binder: state.colFilter.binder, q: state.colFilter.q, colSel: state.colSel, bs: state.browseSel, bt: state.browseTypal, bq: state.browseNameQ };
+  const K = { screen: state.screen, folderNav: state.folderNav, deckFilter: state.deckFilter, shNav: state.shNav, cap: state._capNote, binder: state.colFilter.binder, q: state.colFilter.q, colSel: state.colSel, bs: state.browseSel, bt: state.browseTypal, bq: state.browseNameQ, xt: state.xtSub };
   let html = '';
   try{
     if(key === 'friends'){ state.screen = 'decks'; state.folderNav = SHARED_NAV; state.shNav = { tab: 'fr' }; }
     else if(key === 'decks'){ state.screen = 'decks'; state.folderNav = null; state.deckFilter = ''; }
     else if(key === 'collection'){ state.screen = 'collection'; state.colFilter.binder = null; state.colFilter.q = ''; state.colSel = null; }
     else if(key === 'browse'){ state.screen = 'browse'; const B = state._browseKeep; if(B && !state.switchSeat){ state.browseSel = Object.assign({}, B.sel); state.browseTypal = B.typal; state.browseNameQ = B.q; } }
+    else if(key === 'extras'){ state.screen = 'settings'; state.xtSub = null; }
     else state.screen = key;
     state._capNote = '';
     _cnPeek = true;
@@ -30835,94 +30875,204 @@ function pgSwipeHtml(key){
     html = navHtml() + body;
   }catch(e){ html = ''; }
   _cnPeek = false;
-  state.screen = K.screen; state.folderNav = K.folderNav; state.deckFilter = K.deckFilter; state.shNav = K.shNav; state._capNote = K.cap;
+  state.screen = K.screen; state.folderNav = K.folderNav; state.deckFilter = K.deckFilter; state.shNav = K.shNav; state._capNote = K.cap; state.xtSub = K.xt;
   state.colFilter.binder = K.binder; state.colFilter.q = K.q; state.colSel = K.colSel; state.browseSel = K.bs; state.browseTypal = K.bt; state.browseNameQ = K.bq;
   return html;
 }
-function pgSwipeStart(g, dir, to){
+/* the neighbours' pages, made in a quiet moment after each drawing of the page */
+var _pgCache = {}, _pgVer = 0, _pgPrepT = 0, _pgBusy = false, _pgLive = null;
+function pgHtmlFor(key){
+  const c = _pgCache[key];
+  if(c && c.v === _pgVer) return c.h;
+  const h = pgSwipeHtml(key);
+  if(h) _pgCache[key] = { v: _pgVer, h };
+  return h;
+}
+function pgPrepSoon(){
+  _pgVer++;
+  clearTimeout(_pgPrepT);
+  if(isDesk()) return;
+  _pgPrepT = setTimeout(()=>{
+    const run = ()=>{ try{
+      if(_pgLive || _pgBusy) return;
+      const k = pgSwipeKey(); if(!k) return;
+      [1, -1].forEach(d=>{ const n = pgNeighbor(k, d); if(n && n !== 'life') pgHtmlFor(n); });
+    }catch(e){} };
+    if(window.requestIdleCallback) requestIdleCallback(run, { timeout: 1500 }); else setTimeout(run, 60);
+  }, 450);
+}
+/* While the finger moves, no style attribute is touched: the page and its
+   neighbour each carry one paused animation that is set to the finger's
+   place. (A style attribute that changes makes the browser look at every
+   tile under it again, on every frame: that was the stutter.) */
+function pgScrub(el, W){
+  const a = el.animate([{ transform: `translate3d(${-W}px,0,0)` }, { transform: `translate3d(${W}px,0,0)` }], { duration: 2 * W, fill: 'both' });
+  a.pause();
+  return a;
+}
+function pgX(g){ return g.to ? g.dx : Math.sign(g.dx) * Math.min(64, Math.abs(g.dx) * 0.28); }   // no page on that side: it gives a little and springs back
+function pgMove(g){
+  const x = pgX(g);
+  if(g.aRoot) g.aRoot.currentTime = x + g.W;
+  if(g.aInn) g.aInn.currentTime = x + g.dir * g.W + g.W;
+}
+/* the swipe begins: the page becomes a still window of the screen's size and follows the finger */
+function pgBegin(g, dir){
+  const key = pgSwipeKey(); if(!key) return false;
+  if(document.querySelector('.modal-backdrop, .deckpick-scrim, body > .overlay, #fabMenu, #tileMenuPop, .pg-ghost, #root > .app > main.bs-filt-open')) return false;
   const root = document.getElementById('root'), app = root && root.querySelector(':scope > .app'), main = app && app.querySelector(':scope > main');
   if(!main) return false;
-  const html = pgSwipeHtml(to); if(!html) return false;
-  const kids = Array.from(main.children);
-  const ref = kids.find(c=>{ const r = c.getBoundingClientRect(); if(!(r.width > 0 && r.height > 0)) return false; const p = getComputedStyle(c).position; return p !== 'fixed' && p !== 'sticky'; });
-  const refTop = ref ? ref.getBoundingClientRect().top : 0, refIdx = ref ? kids.indexOf(ref) : -1;
-  const mk = (inner)=>{ const d = document.createElement('div'); d.className = 'pg-ghost'; d.setAttribute('aria-hidden', 'true'); d.appendChild(inner); return d; };
-  const cl = app.cloneNode(true);
-  try{ const a = app.querySelectorAll('input, textarea'), b = cl.querySelectorAll('input, textarea'); a.forEach((x, k)=>{ if(b[k] && x.type !== 'file') b[k].value = x.value; }); }catch(e){}
-  const inApp = document.createElement('div'); inApp.className = 'app'; inApp.innerHTML = html;
-  const out = mk(cl), inn = mk(inApp);
-  inn.style.transform = `translateX(${dir * g.W}px)`;
-  document.body.appendChild(out); document.body.appendChild(inn);
-  const om = cl.querySelector(':scope > main'), im = inApp.querySelector(':scope > main');
-  try{ if(om && refIdx >= 0 && om.children[refIdx]) cl.scrollTop += om.children[refIdx].getBoundingClientRect().top - refTop; }catch(e){}
-  try{ if(im) im.classList.toggle('has-grid', !!im.querySelector('.sr-grid, .visual-grid, .deck-grid, .sc-grid')); if(!readsDown()) inApp.scrollTop = inApp.scrollHeight; }catch(e){}
-  root.style.visibility = 'hidden';
-  g.on = true; g.dir = dir; g.to = to; g.out = out; g.inn = inn; g.root = root;
+  const to = pgNeighbor(key, dir);
+  // a very long page (a binder of thousands of cards) stays where it is: the neighbour slides over it
+  const cover = main.getElementsByTagName('*').length > 12000;
+  if(cover && !to) return false;
+  g.on = true; g.dir = dir; g.key = key; g.to = to; g.root = root; g.inn = null; g.nav = null; g.life = false; g.dx = 0; g.W = window.innerWidth; g.cover = cover; g.aRoot = g.aInn = g.bRoot = g.bInn = null;
+  if(!cover){
+    const kids = Array.from(main.children);
+    const ref = kids.find(c=>{ const r = c.getBoundingClientRect(); if(!(r.width > 0 && r.height > 0)) return false; const p = getComputedStyle(c).position; return p !== 'fixed' && p !== 'sticky'; });
+    const refTop = ref ? ref.getBoundingClientRect().top : 0;
+    const y = window.scrollY;
+    root.classList.add('pg-live');
+    app.scrollTop = y;
+    try{ if(ref) app.scrollTop += ref.getBoundingClientRect().top - refTop; }catch(e){}
+    g.aRoot = pgScrub(root, g.W);
+  }
+  _pgLive = g;
+  if(g.to) pgAttach(g);   // in the same frame: the two pages appear together and move as one from the first picture on
   return true;
 }
-function pgSwipeEnd(st, cancel){
-  const last = st.pts[st.pts.length - 1], first = st.pts.find(p=>last[0] - p[0] < 110) || st.pts[0];
-  const dt = last[0] - first[0], v = dt >= 20 ? (last[1] - first[1]) / dt : 0;
-  const go = !cancel && (st.dir > 0 ? (st.dx < -st.W / 3 || v < -0.5) : (st.dx > st.W / 3 || v > 0.5));
-  const ms = motionOk() ? 210 : 0, ease = 'cubic-bezier(.2,.8,.2,1)';
-  [st.out, st.inn].forEach(x=>{ x.style.transition = `transform ${ms}ms ${ease}`; });
-  st.out.style.transform = go ? `translateX(${-st.dir * st.W}px)` : 'translateX(0px)';
-  st.inn.style.transform = go ? 'translateX(0px)' : `translateX(${st.dir * st.W}px)`;
-  _pgBusy = true;
-  setTimeout(()=>{
-    const done = ()=>{ try{ st.inn.remove(); }catch(e){} _pgBusy = false; };
-    try{
-      if(go){ state._pgNoMotion = true; try{ switchPage(st.to, true); }finally{ state._pgNoMotion = false; } }
-    }catch(e){}
-    st.root.style.visibility = '';
-    try{ st.out.remove(); }catch(e){}
-    if(!go){ done(); return; }
-    // the real page takes its place under the copy (it scrolls to its foot in two frames), then the copy goes
-    requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(done, 30))));
-    setTimeout(done, 600);
-  }, ms + 10);
+/* the neighbour is put beside the page */
+function pgAttach(g){
+  try{
+    if(g.to === 'life'){
+      // the counter itself, drawn but not yet opened
+      const was = state.lifeOpen; state.lifeOpen = true;
+      try{ renderLifeOverlay(); }finally{ state.lifeOpen = was; }
+      const el = document.getElementById('lifeOverlay'); if(!el) return;
+      el.classList.add('pg-peek'); g.inn = el; g.life = true;
+    } else {
+      const html = pgHtmlFor(g.to); if(!html) return;
+      const inApp = document.createElement('div'); inApp.className = 'app'; inApp.innerHTML = html;
+      const inn = document.createElement('div'); inn.className = 'pg-ghost'; inn.setAttribute('aria-hidden', 'true'); inn.appendChild(inApp);
+      const im = inApp.querySelector(':scope > main');
+      try{ if(im) im.classList.toggle('has-grid', !!im.querySelector('.sr-grid, .visual-grid, .deck-grid, .sc-grid')); }catch(e){}
+      document.body.appendChild(inn);
+      try{ if(!readsDown()) inApp.scrollTop = inApp.scrollHeight; }catch(e){}
+      g.inn = inn;
+      // the nav bar stays where it is: a still copy lies over both pages
+      const nav = g.root.querySelector('.brand-banner');
+      if(nav){
+        const w = document.createElement('div'); w.className = 'app pg-nav'; w.setAttribute('aria-hidden', 'true');
+        const c = nav.cloneNode(true); c.querySelectorAll('[id]').forEach(x=>x.removeAttribute('id')); c.removeAttribute('id');
+        w.appendChild(c); document.body.appendChild(w); g.nav = w;
+      }
+    }
+    g.aInn = pgScrub(g.inn, g.W);
+    pgMove(g);
+  }catch(e){}
 }
-let _pgBusy = false;
+function pgRelease(g, cancel){
+  if(g.end) return; g.end = true;
+  const last = g.pts[g.pts.length - 1];
+  let first = g.pts.find(p=>last[0] - p[0] < 100) || g.pts[0];
+  if(first === last && g.pts.length > 1) first = g.pts[g.pts.length - 2];   // few places known (a busy phone): the last two
+  const dt = last[0] - first[0], v = dt >= 8 && dt <= 350 ? (last[1] - first[1]) / dt : 0;   // px per ms, in the finger's last tenth of a second
+  const far = Math.abs(g.dx) > g.W * 0.33, flick = g.dir > 0 ? v < -0.35 : v > 0.35, back = g.dir > 0 ? v > 0.35 : v < -0.35;
+  const go = !cancel && !!g.to && Math.abs(g.dx) > 6 && !back && (far || flick);
+  if(go && !g.inn) pgAttach(g);
+  const ok = go && !!g.inn;
+  // it goes on at the speed of the finger, and slows down to a stop
+  const x0 = pgX(g), x1 = ok ? -g.dir * g.W : 0, rest = Math.abs(x1 - x0);
+  const ms = !motionOk() || rest < 1 ? 0 : Math.round(Math.max(150, Math.min(340, 3.2 * rest / Math.max(Math.abs(v), 0.9))));
+  const T = (x)=>`translate3d(${x}px,0,0)`;
+  const stop = (a)=>{ try{ if(a) a.cancel(); }catch(e){} };
+  const run = (el, a, from, to)=>{ let b = null; try{ b = el.animate([{ transform: T(from) }, { transform: T(to) }], { duration: ms, easing: 'cubic-bezier(.22,.8,.26,1)', fill: 'forwards' }); }catch(e){} stop(a); return b; };
+  _pgBusy = true;
+  if(ms){
+    if(g.aRoot) g.bRoot = run(g.root, g.aRoot, x0, x1);
+    if(g.inn) g.bInn = run(g.inn, g.aInn, x0 + g.dir * g.W, x1 + g.dir * g.W);
+  }
+  if(ok && g.nav){ try{ g.nav.querySelectorAll('.active').forEach(x=>x.classList.remove('active')); const t = g.nav.querySelector('[data-page="' + (g.to === 'extras' ? 'settings' : g.to) + '"]'); if(t) t.classList.add('active'); }catch(e){} }
+  let fin = false;
+  const finish = ()=>{
+    if(fin) return; fin = true;
+    const root = g.root;
+    stop(g.aRoot); stop(g.bRoot); root.classList.remove('pg-live');
+    const clear = ()=>{ try{ if(g.inn && !g.life) g.inn.remove(); }catch(e){} stop(g.aInn); stop(g.bInn); try{ if(g.nav) g.nav.remove(); }catch(e){} _pgBusy = false; if(_pgLive === g) _pgLive = null; };
+    if(!ok){
+      if(!g.cover){ try{ window.scrollTo(0, g.y0); }catch(e){} }
+      if(g.life && g.inn){ try{ g.inn.remove(); }catch(e){} }
+      clear(); return;
+    }
+    if(g.life){
+      g.inn.classList.remove('pg-peek');
+      state._pgNoMotion = true;
+      try{ openLifeOverlay(true); }catch(e){}
+      setTimeout(()=>{ state._pgNoMotion = false; }, 0);
+      clear(); return;
+    }
+    // the real page is drawn under the still picture of itself; the picture goes once the page is on screen
+    state._pgNoMotion = true;
+    try{ if(g.to === 'extras'){ state.xtSub = null; switchPage('settings', true); } else switchPage(g.to, true); }catch(e){}
+    setTimeout(()=>{ state._pgNoMotion = false; }, 0);
+    let gone = false; const away = ()=>{ if(gone) return; gone = true; clear(); };
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      let imgs = []; try{ const H = window.innerHeight; imgs = Array.from(document.querySelectorAll('#root > .app > main img')).filter(im=>{ if(im.complete) return false; const r = im.getBoundingClientRect(); return r.bottom > 0 && r.top < H; }).slice(0, 24); }catch(e){}
+      if(!imgs.length){ setTimeout(away, 20); return; }
+      let left = imgs.length; const one = ()=>{ if(--left <= 0) away(); };
+      imgs.forEach(im=>{ im.addEventListener('load', one, { once: true }); im.addEventListener('error', one, { once: true }); });
+      setTimeout(away, 220);
+    }));
+    setTimeout(away, 700);
+  };
+  const b = g.bRoot || g.bInn;
+  if(!ms || !b){ finish(); return; }
+  b.onfinish = finish;
+  setTimeout(finish, ms + 80);
+}
 (function pgSwipeWire(){
   let g = null;
-  const NO = 'input, textarea, select, [contenteditable="true"], [data-noswipe], #calStage, canvas, .cc-strip, .curve-panel, .adv-panel, #colAdvBox, #spAdvBox, .ff-panel, .browse-selects, .menu-pop, .cselect-panel, .xt-body, .toggle-switch, input[type="range"]';
-  document.addEventListener('touchstart', (e)=>{
+  const NO = 'input, textarea, select, [contenteditable="true"], [data-noswipe], #calStage, canvas, .cc-strip, .curve-panel, .adv-panel, #colAdvBox, #spAdvBox, .ff-panel, .browse-selects, .menu-pop, .cselect-panel, .xt-body, .toggle-switch';
+  document.addEventListener('pointerdown', (e)=>{
     if(g && g.on) return;
     g = null;
-    if(_pgBusy || e.touches.length !== 1 || !e.target || !e.target.closest) return;
-    const main = e.target.closest('#root > .app > main'); if(!main) return;
-    const key = pgSwipeKey(); if(!key) return;
-    if(e.target.closest(NO)) return;
-    if(document.querySelector('.modal-backdrop, .deckpick-scrim, body > .overlay, #fabMenu, #tileMenuPop, .pg-ghost, #root > .app > main.bs-filt-open')) return;
-    let n = e.target;
+    if(e.pointerType !== 'touch' || e.isPrimary === false) return;
+    const t = e.target; if(!t || !t.closest) return;
+    const main = t.closest('#root > .app > main'); if(!main || t.closest(NO)) return;
     // not from a row that scrolls sideways itself, nor from a part that reads the finger itself (a chart)
+    let n = t;
     while(n && n !== main && n.nodeType === 1){ try{ const cs = getComputedStyle(n); if(/^(none|pan-x)/.test(cs.touchAction) || (n.scrollWidth > n.clientWidth + 2 && /(auto|scroll)/.test(cs.overflowX))) return; }catch(err){} n = n.parentElement; }
-    const t = e.touches[0];
-    g = { key, x: t.clientX, y: t.clientY, on: false, skip: false, dx: 0, dir: 0, to: '', W: window.innerWidth, pts: [[e.timeStamp, t.clientX]] };
-  }, { passive: true });
-  document.addEventListener('touchmove', (e)=>{
-    if(!g || g.skip) return;
-    const t = e.touches[0]; if(!t) return;
-    const dx = t.clientX - g.x, dy = t.clientY - g.y;
+    g = { id: e.pointerId, t: t, x: e.clientX, y: e.clientY, x0: e.clientX, on: false, end: false, dx: 0, y0: window.scrollY, pts: [[e.timeStamp, e.clientX]] };
+  }, { capture: true, passive: true });
+  document.addEventListener('pointermove', (e)=>{
+    if(!g || e.pointerId !== g.id || g.end) return;
+    const dx = e.clientX - g.x, dy = e.clientY - g.y;
     if(!g.on){
-      // the page is already scrolling up or down under this finger: leave it to that
-      if(e.touches.length !== 1 || !e.cancelable || (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx))){ g.skip = true; return; }
-      if(Math.abs(dx) < 22 || Math.abs(dx) < Math.abs(dy) * 1.8) return;
-      const i = PG_ORDER.indexOf(g.key), j = i + (dx < 0 ? 1 : -1);
-      if(j < 0 || j >= PG_ORDER.length || pgSwipeKey() !== g.key || document.querySelector('#tileMenuPop, #fabMenu, .modal-backdrop, .deckpick-scrim')){ g.skip = true; return; }
-      let ok = false; try{ ok = pgSwipeStart(g, dx < 0 ? 1 : -1, PG_ORDER[j]); }catch(err){ ok = false; }
-      if(!ok){ g.skip = true; try{ document.querySelectorAll('.pg-ghost').forEach(x=>x.remove()); const r = document.getElementById('root'); if(r) r.style.visibility = ''; }catch(err){} return; }
+      if(Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)){ g = null; return; }   // up or down: the page scrolls
+      if(Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
+      if(_pgBusy) return;   // the page of the last swipe is still landing: this one starts a moment later
+      let ok = false; try{ ok = pgBegin(g, dx < 0 ? 1 : -1); }catch(err){ ok = false; }
+      if(!ok){ g = null; return; }
+      // The page follows from where the finger passed the threshold. A busy phone may hand over a whole
+      // quick swipe as one event: what the finger travelled meanwhile counts, and the page catches up.
+      g.x0 = g.x + (dx < 0 ? -10 : 10);
+      // The finger stays down while the page moves, so a tile under it would take this for a long press
+      // (select, menu). Tell it the press is over, the way the browser does when a page starts to scroll.
+      try{ if(g.t && g.t.isConnected) g.t.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: e.pointerId, pointerType: 'touch' })); }catch(err){}
     }
-    if(e.cancelable) e.preventDefault();
-    // only toward the neighbour: the other way the page stays put
-    g.dx = g.dir > 0 ? Math.min(0, dx) : Math.max(0, dx);
-    g.pts.push([e.timeStamp, t.clientX]); if(g.pts.length > 10) g.pts.shift();
-    g.out.style.transform = `translateX(${g.dx}px)`;
-    g.inn.style.transform = `translateX(${g.dx + g.dir * g.W}px)`;
-  }, { passive: false });
-  const end = (cancel)=>{ const st = g; g = null; if(st && st.on) pgSwipeEnd(st, cancel); };
-  document.addEventListener('touchend', ()=>end(false), { passive: true });
-  document.addEventListener('touchcancel', ()=>end(true), { passive: true });
+    const d = e.clientX - g.x0;
+    g.dx = g.dir > 0 ? Math.min(0, d) : Math.max(0, d);   // only toward that neighbour
+    // every place the finger was (also those the browser bundled into this event), for its speed at letting go
+    let ce = null; try{ ce = e.getCoalescedEvents ? e.getCoalescedEvents() : null; }catch(err){}
+    (ce && ce.length ? ce : [e]).forEach(c=>g.pts.push([c.timeStamp, c.clientX]));
+    if(g.pts.length > 30) g.pts.splice(0, g.pts.length - 30);
+    pgMove(g);
+  }, { capture: true, passive: true });
+  const end = (e, cancel)=>{ if(!g || (e && e.pointerId !== g.id)) return; const st = g; g = null; if(st.on) pgRelease(st, cancel); };
+  document.addEventListener('pointerup', (e)=>end(e, false), { capture: true, passive: true });
+  document.addEventListener('pointercancel', (e)=>{ if(e.isTrusted) end(e, true); }, { capture: true, passive: true });   // not the one made above
+  // the app goes to the background in the middle of a swipe: everything back in place
+  document.addEventListener('visibilitychange', ()=>{ if(document.hidden && g && g.on){ const st = g; g = null; pgRelease(st, true); } });
 })();
 function syncTabsUI(){ document.querySelectorAll('.b-tab').forEach(b=>b.classList.toggle('active', b.dataset.btab===state.builderTab)); }
 function wireMenu(d){
@@ -52603,7 +52753,7 @@ function acctOn(){ const a = acctGet(); return !!(a && !a.out); }
 function acctReady(){ const r = acctRead(ACCT_READY_LS); return !!(r && (r.g || r.m || r.p)); }
 async function acctReadyCheck(force){
   const r = acctRead(ACCT_READY_LS);
-  if(!force && r && 'p' in r && (r.g || r.m || r.p) && Date.now() - r.t < 86400000) return true;
+  if(!force && r && 'p' in r && (r.g || r.m || r.p) && Date.now() - r.t < 3600000) return true;   // 4.177: an hour (was a day)
   try{
     const j = await (await fetch(deckShareBase() + '/api/account', { cache: 'no-store', signal: AbortSignal.timeout(8000) })).json();
     if(j && j.ok){ acctWrite(ACCT_READY_LS, { g: !!j.google, m: !!j.mail, p: !!j.pw, t: Date.now() }); _acctSite = { full: !!j.full, old: !!j.old }; }
@@ -52639,6 +52789,11 @@ function acctHex(n){ const b = new Uint8Array(n); crypto.getRandomValues(b); ret
    stretched here (PBKDF2, 600,000 rounds, salted with the address), so the
    site never sees it and guessing it stays slow. */
 function acctMailNorm(v){ return String(v || '').trim().toLowerCase(); }
+/* 4.177: the address last used to sign in on this device fills the field in
+   next time. It stays on this device: not synced, and in no backup file. */
+const ACCT_MAIL_LS = 'acctMail', ACCT_NEWPW_LS = 'acctNewPw';
+function acctMailKeep(v){ const m = acctMailNorm(v); if(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(m) && m.length <= 254) acctWrite(ACCT_MAIL_LS, m); }
+function acctMailLast(){ const m = acctRead(ACCT_MAIL_LS); return typeof m === 'string' ? m : ''; }
 async function acctPass(email, pass){
   const te = new TextEncoder(), k = await crypto.subtle.importKey('raw', te.encode(String(pass).normalize('NFC')), 'PBKDF2', false, ['deriveBits']);
   const b = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: te.encode('deckhand|' + acctMailNorm(email)), iterations: 600000 }, k, 256);
@@ -52672,6 +52827,8 @@ function acctErr(j){
     : e === 'linked' ? (nl ? 'Aan dit account hangt al een ander Google-account.' : 'This account already has another Google account.')
     : e === 'credentials' ? (nl ? 'E-mailadres of wachtwoord klopt niet. Maakte je je account met Google? Log dan in met Google.' : 'Email address or password is not right. Did you make your account with Google? Then sign in with Google.')
     : e === 'exists' ? (nl ? 'Met dit e-mailadres is al een account. Log in met je wachtwoord of met Google.' : 'There is already an account with this email address. Sign in with your password or with Google.')
+    : e === 'noaccount' ? (nl ? 'Er is geen account met dit e-mailadres. Klopt het adres?' : 'There is no account with this email address. Is the address right?')
+    : e === 'mail' || e === 'off' ? (nl ? 'De mail kon niet verstuurd worden. Probeer het zo opnieuw.' : 'The mail could not be sent. Try again in a moment.')
     : e === 'email' ? (nl ? 'Dat e-mailadres klopt niet.' : 'That email address is not right.')
     : e === 'limit' ? (nl ? 'Te vaak geprobeerd. Probeer het morgen weer.' : 'Too many tries. Try again tomorrow.')
     : (nl ? 'Inloggen lukte niet. Probeer het zo opnieuw.' : 'Signing in failed. Try again in a moment.');
@@ -52695,9 +52852,10 @@ async function acctFinish(code){
   try{
     const st = syncState(), had = acctGet(), oldPid = profPid();
     const old = had ? null : profGet();   // a signed-out account is not a profile to bring along
-    const j = await acctCall({ op: 'login', verifier: p.v, code, name: proMyName(), device: judgeDevice(), adopt: { prof: (old && old.key) || '', sync: (st && st.code) || '' } });
+    const j = await acctCall({ op: 'login', verifier: p.v, code, name: proMyName(), device: judgeDevice(), only: p.only ? 1 : 0, adopt: { prof: (old && old.key) || '', sync: (st && st.code) || '' } });
     if(!j || !j.ok){ toast(acctErr(j), 5000); return false; }
     const u = j.user;
+    acctMailKeep(u.login || u.email);                              // 4.177
     const mine = !!(st && st.acct === u.id), same = mine || j.space === 'same';
     const local = (state.decksIndex || []).length > 0 || !!(state.collection && state.collection.items && state.collection.items.length);
     if(!same && j.space === 'has' && local){
@@ -52707,6 +52865,7 @@ async function acctFinish(code){
       try{ await abRun(true); }catch(e){}
     }
     acctWrite(ACCT_PEND_LS, null);
+    acctWrite(ACCT_NEWPW_LS, j.fresh ? { t: Date.now() } : null);   // 4.177: came in by a mailed code: a new password is next
     acctWrite(ACCT_LS, { id: u.id, key: j.key, email: u.email || '', google: !!u.google, login: u.login || '', t: Date.now() });
     if(oldPid !== u.pid) acctForgetProfile();
     profPidSave(u.pid);
@@ -52736,6 +52895,7 @@ async function acctFinish(code){
 /* back from the browser into the Android app: ?ds=A<code> */
 function acctCheckLink(){
   const c = new URLSearchParams(location.search).get('ds') || '';
+  setTimeout(acctNewPwAsk, 2600);   // 4.177: the app loaded again in the middle of a forgotten password
   if(!/^A[A-Z0-9]{8}$/.test(c)){ setTimeout(acctResume, 900); return; }
   try{ history.replaceState(history.state, '', location.pathname); }catch(e){}
   setTimeout(async ()=>{ const r = await acctFinish(c.slice(1)); if(typeof r === 'string') location.replace(r); else if(r && state.screen === 'settings') render(); }, 700);
@@ -52745,7 +52905,11 @@ function acctPwBad(p){
   const nl = appLang() === 'nl';
   return !p ? (nl ? 'Vul je wachtwoord in.' : 'Enter your password.') : p.length < 10 ? (nl ? 'Kies een wachtwoord van minstens 10 tekens.' : 'Choose a password of at least 10 characters.') : '';
 }
-function acctPwNote(){ return appLang() === 'nl' ? 'Bewaar je wachtwoord goed: een vergeten wachtwoord kunnen we nog niet per mail herstellen.' : 'Keep your password safe: we cannot reset a forgotten password by mail yet.'; }
+function acctPwNote(){
+  const nl = appLang() === 'nl';
+  if((acctRead(ACCT_READY_LS) || {}).m) return nl ? 'Vergeten? Dan kies je een nieuw wachtwoord met een code per mail.' : 'Forgot it? Then you choose a new one with a code by mail.';   // 4.177
+  return nl ? 'Bewaar je wachtwoord goed: een vergeten wachtwoord kunnen we nog niet per mail herstellen.' : 'Keep your password safe: we cannot reset a forgotten password by mail yet.';
+}
 function acctAskPw(title, hint, auto){
   return new Promise(res=>{
     openInAppPrompt(title, appLang() === 'nl' ? 'Wachtwoord' : 'Password', '', v=>res(v));
@@ -52754,12 +52918,12 @@ function acctAskPw(title, hint, auto){
     const p = document.createElement('p'); p.className = 'hint'; p.style.margin = '0 0 8px'; p.textContent = hint || ''; i.before(p);
   });
 }
-async function openAcctPw(u, done){
+async function openAcctPw(u, done, viaMail){   // viaMail (4.177): this device just came in with a mailed code
   const nl = appLang() === 'nl', T = (a, b)=>nl ? a : b, a = acctGet(); if(!a) return;
   let mail = u.login || acctMailNorm(u.email);
   // 4.173: changing asks for the current password first; with Google linked it may be left out (the server decides)
   let cur = '';
-  if(u.login && !u.google){
+  if(u.login && !u.google && !viaMail){
     cur = await acctAskPw(T('Huidig wachtwoord', 'Current password'), T('Vul eerst je huidige wachtwoord in.', 'Enter your current password first.'), 'current-password');
     if(cur == null) return;
     if(!String(cur)){ toast(T('Vul je huidige wachtwoord in.', 'Enter your current password.')); return; }
@@ -52771,11 +52935,23 @@ async function openAcctPw(u, done){
   if(p1 !== p2){ toast(T('De twee wachtwoorden zijn niet gelijk.', 'The two passwords are not the same.')); return; }
   let j = null;
   for(let k = 0; k < 2; k++){
-    j = await acctCall(Object.assign({ op: 'setpw', key: a.key, email: mail, pass: await acctPass(mail, p1) }, cur ? { old: await acctPass(mail, cur) } : {}));
+    j = await acctCall(Object.assign({ op: 'setpw', key: a.key, email: mail, pass: await acctPass(mail, p1), lang: appLang() }, cur ? { old: await acctPass(mail, cur) } : {}));
     if(j && j.error === 'email' && j.email && j.email !== mail) mail = j.email; else break;   // the server knows the address in another form
   }
   if(!j || !j.ok){ toast(acctErr(j), 5000); return; }
   done(j.user); toast(u.login ? T('Je wachtwoord is gewijzigd. Andere toestellen zijn uitgelogd.', 'Your password is changed. Other devices are signed out.') : T('Je kunt nu ook met je wachtwoord inloggen.', 'You can now also sign in with your password.'), 4500);
+}
+/* 4.177: signed in with a mailed code (a forgotten password): choose a new
+   password now. The server lets this device do so for a quarter of an hour;
+   the wish survives the app loading again. */
+function acctNewPwAsk(){
+  const f = acctRead(ACCT_NEWPW_LS); if(!f) return;
+  acctWrite(ACCT_NEWPW_LS, null);
+  const a = acctGet(); if(!a || a.out || Date.now() - (f.t || 0) > 14 * 60000 || document.getElementById('inAppPrompt')) return;
+  openAcctPw({ login: a.login || '', email: a.email || '', google: !!a.google }, (u)=>{
+    acctWrite(ACCT_LS, Object.assign(acctGet() || a, { email: u.email || '', google: !!u.google, login: u.login || '' }));
+    acctMailKeep(u.login || u.email);
+  }, true);
 }
 /* 4.151: the account window says it is secured; how, behind the i */
 const ACCT_LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
@@ -52818,13 +52994,13 @@ function openAccountSheet(o){
     ${o.need ? `<button type="button" class="ghost-btn ac-later" id="acLater">${T('Niet nu, ik kijk nog rond', 'Not now, I am still looking around')}</button>` : ''}
     <div class="br-actions bk-actions">
       ${ready.g ? `<a class="${ready.p && !o.link ? 'ghost-btn' : 'primary-btn'} ac-go" id="acGoogle" target="_blank" rel="noopener" role="button" aria-disabled="true">${o.link ? T('Kies je Google-account', 'Choose your Google account') : T('Inloggen met Google', 'Sign in with Google')}</a>` : ''}
-      ${ready.m && !o.link ? `<button type="button" class="ghost-btn" id="acMail">${T('Code per e-mail', 'Code by email')}</button>` : ''}
       ${none ? `<button type="button" class="primary-btn ac-go" id="acRetry">${T('Opnieuw proberen', 'Try again')}</button>` : ''}
     </div>
     ${ready.p && !o.link ? `<form id="acForm" class="ac-form" novalidate>
-      <input id="acEmail" class="col-filter-input" type="email" name="email" maxlength="254" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="${T('E-mailadres', 'Email address')}" aria-label="${T('E-mailadres', 'Email address')}">
+      <input id="acEmail" class="col-filter-input" type="email" name="email" maxlength="254" autocomplete="username" autocapitalize="none" spellcheck="false" value="${escapeHtml(acctMailLast())}" placeholder="${T('E-mailadres', 'Email address')}" aria-label="${T('E-mailadres', 'Email address')}">
       <input id="acPass" class="col-filter-input" type="password" name="password" maxlength="128" autocomplete="current-password" placeholder="${T('Wachtwoord', 'Password')}" aria-label="${T('Wachtwoord', 'Password')}">
       <div class="px-quick"><button type="button" class="ghost-btn" id="acMake" style="flex:1;margin:0;">${T('Account maken', 'Create account')}</button><button type="submit" class="primary-btn" id="acIn" style="flex:1;margin:0;">${T('Inloggen', 'Sign in')}</button></div>
+      ${ready.m ? `<button type="button" class="ac-forgot" id="acMail">${T('Wachtwoord vergeten?', 'Forgot password?')}</button>` : ''}
     </form>` : ''}
     <div id="acWait" hidden><input id="acInput" class="gate-code" maxlength="9" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX" aria-label="${T('Code', 'Code')}"><button type="button" class="primary-btn ac-go" id="acOk">${T('Verder', 'Continue')}</button></div>
     <div class="bk-hint" id="acHint">${none ? T('Deckhand kreeg geen antwoord van de server. Heb je internet?', 'Deckhand got no answer from the server. Are you online?') : o.link ? T('Daarna kun je met Google én met je wachtwoord inloggen.', 'After that you can sign in with Google and with your password.') : o.need && _acctSite && _acctSite.full && !accessUsed() ? acctErr({ error: 'full' })
@@ -52853,6 +53029,7 @@ function openAccountSheet(o){
     const pwB = el.querySelector('#acPw'), lkB = el.querySelector('#acLink');
     const paintUser = (u)=>{   // 4.78
       acctWrite(ACCT_LS, Object.assign(acctGet() || a, { email: u.email || '', google: !!u.google, login: u.login || '' }));
+      acctMailKeep(u.login || u.email);   // 4.177
       if(!pwB.isConnected) return;
       pwB.hidden = !(ready.p && (u.login || u.email)); pwB.textContent = u.login ? T('Wachtwoord wijzigen', 'Change password') : T('Wachtwoord instellen', 'Set a password');
       lkB.hidden = !ready.g || !!u.google; pwB.onclick = ()=>openAcctPw(u, paintUser);
@@ -52894,7 +53071,7 @@ function openAccountSheet(o){
     const b = el.querySelector('#acOk'); b.disabled = true;
     const ok = await acctFinish(code); b.disabled = false;
     if(typeof ok === 'string'){ if(el.isConnected){ close(); await brAfterPop(); } location.replace(ok); return; }
-    if(ok){ if(el.isConnected) await again(); if(o.go && acctOn()) setTimeout(o.go, 150); }   // 4.82: on with what you were doing
+    if(ok){ if(el.isConnected) await again(); if(acctRead(ACCT_NEWPW_LS)) setTimeout(acctNewPwAsk, 500); else if(o.go && acctOn()) setTimeout(o.go, 150); }   // 4.82: on with what you were doing (4.177: first the new password)
   };
   const go = el.querySelector('#acGoogle');
   const prep = async ()=>{   // the Google address is ready before the tap: a real link is never blocked as a pop-up
@@ -52911,7 +53088,7 @@ function openAccountSheet(o){
     prep(); timer = setInterval(prep, 12 * 60000);
     go.addEventListener('click', (e)=>{
       if(!go.href){ e.preventDefault(); prep(); return; }
-      pend.t = Date.now(); pend.w = 1; acctWrite(ACCT_PEND_LS, pend);
+      pend.t = Date.now(); pend.w = 1; pend.only = 0; acctWrite(ACCT_PEND_LS, pend);
       waitCode(T('Kies je Google-account in het venster dat opent. Gaat Deckhand daarna niet vanzelf verder? Kopieer de code uit dat venster en plak hem hier.', 'Choose your Google account in the window that opens. Does Deckhand not carry on by itself afterwards? Copy the code from that window and paste it here.'));
     });
   }
@@ -52933,23 +53110,43 @@ function openAccountSheet(o){
           if(again2 !== pass){ toast(T('De twee wachtwoorden zijn niet gelijk.', 'The two passwords are not the same.')); return; }
           if(!proMyName()) await profEnsureName();
         }
-        const j = await acctCall({ op: 'pw', challenge: await acctSha(pend.v), email: mail, pass: await acctPass(mail, pass), make: make ? 1 : 0, name: proMyName(), device: judgeDevice() });
+        const j = await acctCall({ op: 'pw', challenge: await acctSha(pend.v), email: mail, pass: await acctPass(mail, pass), make: make ? 1 : 0, name: proMyName(), device: judgeDevice(), confirm: make && ready.m ? 1 : 0, lang: appLang() });
         if(!el.isConnected) return;
         if(!j || !j.ok){ toast(acctErr(j), 5000); return; }
-        pend.t = Date.now(); acctWrite(ACCT_PEND_LS, pend);
+        pend.t = Date.now(); pend.only = 0; acctWrite(ACCT_PEND_LS, pend);
+        if(j.mailed){   // 4.177: a new account proves its address first
+          acctMailKeep(mail);
+          waitCode(T('We hebben een code gemaild naar ' + mail + '. Vul hem hier in om je adres te bevestigen.', 'We mailed a code to ' + mail + '. Enter it here to confirm your address.'));
+          el.querySelector('#acInput').focus(); return;
+        }
         await finish(j.code);
       }finally{ busy = false; all.forEach(b=>{ b.disabled = false; }); }
     };
     form.addEventListener('submit', e=>{ e.preventDefault(); go2(false); });
     form.querySelector('#acMake')?.addEventListener('click', ()=>go2(true));
   }
-  el.querySelector('#acMail')?.addEventListener('click', ()=>openInAppPrompt(T('Je e-mailadres', 'Your email address'), 'naam@voorbeeld.nl', '', async (v)=>{
-    if(!v) return;
-    pend.t = Date.now(); acctWrite(ACCT_PEND_LS, pend);
-    const j = await acctCall({ op: 'mail', challenge: await acctSha(pend.v), email: v, lang: appLang() });
-    if(!j || !j.ok){ toast(acctErr(j), 4500); return; }
-    waitCode(T('We hebben een code gemaild. Vul hem hier in.', 'We mailed you a code. Enter it here.')); el.querySelector('#acInput').focus();
-  }));
+  // 4.177: a forgotten password. A code goes to the address; with it you sign in here and choose a new password.
+  let mailBusy = false;
+  const forgot = async (v)=>{
+    const mail = acctMailNorm(v);
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)){ toast(acctErr({ error: 'email' })); return; }
+    if(mailBusy) return; mailBusy = true;
+    try{
+      pend.t = Date.now(); pend.only = 1; acctWrite(ACCT_PEND_LS, pend);   // only an account that exists: a wrong address makes no new one
+      const j = await acctCall({ op: 'mail', challenge: await acctSha(pend.v), email: mail, lang: appLang(), why: 'reset' });
+      if(!el.isConnected) return;
+      if(!j || !j.ok){ toast(acctErr(j), 4500); return; }
+      acctMailKeep(mail);
+      waitCode(T('We hebben een code gemaild naar ' + mail + '. Vul hem hier in. Daarna kies je een nieuw wachtwoord.', 'We mailed a code to ' + mail + '. Enter it here. Then you choose a new password.'));
+      el.querySelector('#acInput').focus();
+    }finally{ mailBusy = false; }
+  };
+  el.querySelector('#acMail')?.addEventListener('click', ()=>{
+    const typed = acctMailNorm((el.querySelector('#acEmail') || {}).value);
+    if(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(typed)){ forgot(typed); return; }
+    openInAppPrompt(T('Je e-mailadres', 'Your email address'), 'naam@voorbeeld.nl', acctMailLast(), (v)=>{ if(v) forgot(v); });
+    try{ const pr = document.getElementById('inAppPrompt'), i = document.getElementById('iapInput'); pr.style.zIndex = 230; i.type = 'email'; i.autocomplete = 'username'; i.autocapitalize = 'none'; }catch(e){}   // above this window
+  });
   const enter = ()=>{ const c = el.querySelector('#acInput').value.toUpperCase().replace(/[^A-Z0-9]/g, ''); if(c.length !== 8){ toast(T('Een code heeft 8 tekens.', 'A code has 8 characters.')); return; } finish(c); };
   el.querySelector('#acOk').addEventListener('click', enter);
   el.querySelector('#acInput').addEventListener('keydown', (e)=>{ if(e.key === 'Enter') enter(); });
@@ -52972,7 +53169,7 @@ function backupPayload(){
   try{
     for(let i = 0; i < localStorage.length; i++){
       const k = localStorage.key(i);
-      if(k && k.indexOf(LS_PREFIX) === 0 && k !== LS_PREFIX + 'syncState' && k !== LS_PREFIX + 'syncMeta' && k !== LS_PREFIX + 'account' && k !== LS_PREFIX + 'acctPend' && k !== WEB_PUSH_LS && k !== WEB_PUSH_AT && k !== LS_PREFIX + PAY_LS && k !== LS_PREFIX + 'calMyAt' && k !== LS_PREFIX + 'scanShots' && k !== LS_PREFIX + PROF_LS) ls[k] = localStorage.getItem(k);   // 1.26: a backup never carries the sync link
+      if(k && k.indexOf(LS_PREFIX) === 0 && k !== LS_PREFIX + 'syncState' && k !== LS_PREFIX + 'syncMeta' && k !== LS_PREFIX + 'account' && k !== LS_PREFIX + 'acctPend' && k !== LS_PREFIX + 'acctMail' && k !== LS_PREFIX + 'acctNewPw' && k !== WEB_PUSH_LS && k !== WEB_PUSH_AT && k !== LS_PREFIX + PAY_LS && k !== LS_PREFIX + 'calMyAt' && k !== LS_PREFIX + 'scanShots' && k !== LS_PREFIX + PROF_LS) ls[k] = localStorage.getItem(k);   // 1.26: a backup never carries the sync link
     }
   }catch(e){}
   try{ Object.assign(ls, lsBigEntries()); }catch(e){}   // 4.23: the keys in the big store
@@ -55806,7 +56003,7 @@ document.addEventListener('visibilitychange', ()=>{
   if(document.visibilityState === 'visible' && state.lifeOpen && !_wakeLock) acquireWakeLock();
 });
 
-function openLifeOverlay(){
+function openLifeOverlay(drawn){
   state.lifeOpen = true;
   try{ calNightWarm(); }catch(e){}   // 4.144
   acquireWakeLock();
@@ -55819,7 +56016,7 @@ function openLifeOverlay(){
     if(state.modal && state.modal.type==='lifeSetup') closeModal();
     document.getElementById('lifeOverlay')?.remove();
   });
-  renderLifeOverlay();
+  if(!(drawn === true && document.getElementById('lifeOverlay'))) renderLifeOverlay();   // 4.177: a swipe slid it in, drawn and all
   if(!state.life.setupDone) openModal('lifeSetup');
 }
 function lifeMenuPopHtml(){
