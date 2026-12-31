@@ -6776,6 +6776,13 @@ html:not(.desk) .sh-dock .dk-tool{width:42px;height:40px;}
 .sh-who{flex:1;min-width:0;font-size:13.5px;color:var(--sub-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .sh-none, .sh-finding > :is(.pr-ban, .pgm-box, .section-label){display:none !important;}
 .sh-nohit > .sh-none{display:block !important;}
+/* 4.163: a profile's decks per format; a folded group hides its tiles, a search looks in all of them */
+.pf-h{margin:10px 0 8px;border-bottom:2px solid var(--line);}
+.pf-h .fr-n{padding:8px 2px;}
+.pf-h .fr-n b{font-family:'Cinzel',serif;font-size:13.5px;font-weight:700;color:var(--brass);text-transform:uppercase;letter-spacing:0.5px;}
+.pf-h.shut + .deck-grid{display:none;}
+.sh-finding > .pf-h{display:none !important;}
+.sh-finding > .pf-h.shut + .deck-grid{display:flex;}
 html:not(.desk) .app > main.has-bar{padding-bottom:calc(var(--nav-h) + 60px + env(safe-area-inset-bottom)) !important;}
 html.desk .deck-dock.sh-dock{left:var(--dl);justify-content:flex-start;padding-left:16px;}
 html.desk .sh-dock .dock-search-wrap{flex:0 1 420px;}
@@ -12982,18 +12989,19 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.162';
+const APP_VERSION = '4.163';
 const CHANGELOG_NOTES = {
-  en: ['Trade: save the trade on the table', 'Saved trades: tap to put it back', 'Confirmed? Then the saved one goes'],
-  nl: ['Ruilen: bewaar de ruil op tafel', 'Bewaarde ruilen: tik legt hem terug', 'Bevestigd? Dan is de bewaarde weg']
+  en: ['Profile: decks grouped by format', 'Profile: tap a format to fold it', 'Friend trade: search any card', 'Friend trade: pick the printing'],
+  nl: ['Profiel: decks per format gegroepeerd', 'Profiel: tik op een format, klapt in', 'Ruil met vriend: zoek elke kaart', 'Ruil met vriend: kies de versie']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
    above and set APP_DATE. The start-up note shows every release since the
    player's last visit; Extras -> What's new shows the past month (the
    button appears once there is a history: 1.0 is the starting point). */
-const APP_DATE = '2026-12-30';
+const APP_DATE = '2026-12-31';
 const CHANGELOG_HISTORY = [
+  { v: '4.162', d: '2026-12-30', en: ['Trade: save the trade on the table', 'Saved trades: tap to put it back', 'Confirmed? Then the saved one goes'], nl: ['Ruilen: bewaar de ruil op tafel', 'Bewaarde ruilen: tik legt hem terug', 'Bevestigd? Dan is de bewaarde weg'] },
   { v: '4.161', d: '2026-12-30', en: ['Add a card: camera opens the scanner', 'Scan into a deck, binder or trade', 'Packages: scan cards into a package'], nl: ['Kaart toevoegen: camera opent scanner', 'Scan naar deck, map of ruiltafel', 'Packages: scan kaarten in een pakket'] },
   { v: '4.160', d: '2026-12-30', en: ['Cmdr damage on a tile: tap +1, hold −1', 'Cmdr damage: bigger on tablet', 'Cmdr damage: clear of the middle button'], nl: ['Cmdr dmg op tegel: tik +1, houd vast −1', 'Cmdr dmg: groter op tablet', 'Cmdr dmg: niet meer achter middenknop'] },
   { v: '4.159', d: '2026-12-30', en: ['Basic: life keypad turns to the player'], nl: ['Basis: levens-toetsen draaien naar jou'] },
@@ -26338,7 +26346,7 @@ function openTradePlan(pid, at){
   /* the cards to pick from, per tab */
   const tabsOf = (k)=>{ const per = colPerson(pid), M = trMatch(pid), bs = ((per && per.binders) || []).filter(b=>b.id !== '__wants__');
     return k === 'w' ? [['wants', T('Je Wants', 'Your Wants'), M ? M.get.length : null], ['bind', T('Hun mappen', 'Their binders'), bs.length], ['find', T('Zoeken', 'Search'), null]]
-      : [['wants', T('Hun Wants', 'Their Wants'), M ? M.give.length : null], ['col', T('Je collectie', 'Your collection'), null]]; };
+      : [['wants', T('Hun Wants', 'Their Wants'), M ? M.give.length : null], ['col', T('Je collectie', 'Your collection'), null], ['find', T('Zoeken', 'Search'), null]]; };   // 4.163: search here too, for a collection that is not in the app
   const tabNow = (k)=>{ const M = trMatch(pid), t = tabsOf(k); return S.tab[k] || (k === 'w' ? (M && !M.get.length ? (t[1][2] ? 'bind' : 'find') : 'wants') : (M && !M.give.length ? 'col' : 'wants')); };
   const pool = (k, tab)=>{ const M = trMatch(pid), q = S.q.trim().toLowerCase(), hit = (n)=>!q || n.toLowerCase().includes(q);
     if(tab === 'wants') return { l: M ? (k === 'w' ? M.get : M.give) : null };
@@ -26348,7 +26356,7 @@ function openTradePlan(pid, at){
       return { l: m && m.l ? m.l.filter(c=>hit(c.n)) : m && m.err ? [] : null, bs, b, err: m && m.err }; }
     const seen = new Set(), l = []; (state.collection.items || []).forEach(x=>{ if(!x.name || !hit(x.name) || (S.ob && x.binder !== S.ob)) return; const c = trOwn(x), y = trKey(c); if(seen.has(y)){ const h = l.find(z=>trKey(z) === y); h.max += x.qty || 1; return; } seen.add(y); l.push(Object.assign(c, { q: 1, max: x.qty || 1 })); });
     return { l: l.sort((a, b)=>a.n.localeCompare(b.n)), bs: state.collection.binders || [], own: 1 }; };
-  const pickTile = (k, i)=>{ const c = items[i], h = lst(plan(), k), j = h.findIndex(y=>trKey(y) === trKey(c)), on = j >= 0, mx = Math.max(c.max || 1, on ? h[j].max || 1 : 1); return tile(on ? Object.assign({}, c, { q: h[j].q || 1, max: S.tab[k] === 'find' ? 99 : mx }) : c, { act: `data-trp="${i}"`, on, step: on && (mx > 1 || tabNow(k) === 'find') ? k + ':' + j : '', side: k === 'w' ? 'get' : 'give', noW: tabNow(k) === 'wants' }); };
+  const pickTile = (k, i)=>{ const c = items[i], h = lst(plan(), k), fnd = tabNow(k) === 'find', j = h.findIndex(y=>fnd ? y.n === c.n : trKey(y) === trKey(c)), on = j >= 0, mx = Math.max(c.max || 1, on ? h[j].max || 1 : 1); return tile(on ? Object.assign({}, c, fnd ? h[j] : {}, { q: h[j].q || 1, max: fnd ? 99 : mx }) : c, { act: `data-trp="${i}"`, on, step: on && (mx > 1 || tabNow(k) === 'find') ? k + ':' + j : '', side: k === 'w' ? 'get' : 'give', noW: tabNow(k) === 'wants' }); };
   const pickBody = (k)=>{ const nm = escapeHtml(who()), tab = tabNow(k), r = pool(k, tab); items = r.l || [];
     const say = (t)=>`<p class="hint trs-empty">${t}</p>`;
     if(!r.l) return say(T('Even kijken\u2026', 'Looking\u2026'));
@@ -26437,6 +26445,21 @@ function openTradePlan(pid, at){
       if('trob' in d){ S.ob = d.trob; S.n = MAXN; return paint(true); }
       if('trmore' in d){ S.n += MAXN; return paint(); }
       if('trbig' in d){ if(d.trbig) showPreview(d.trbig); return; }
+      if('trp' in d && tabNow(S.v) === 'find'){   // 4.163: found by name -- its printing is chosen as on the trade table
+        const k = S.v, i = +d.trp, c = items[i]; if(!c) return; const pl = plan(), l = lst(pl, k), j = l.findIndex(y=>y.n === c.n);
+        if(j >= 0){ l.splice(j, 1); save(pl); return touch(k, i); }
+        if(l.length >= 60){ toast(trErr('many')); return; }
+        try{ document.activeElement && document.activeElement.blur(); }catch(_){}
+        openPrintingGrid(Object.assign({ name: c.n }, sugCardish(c.n) || {}), (ch)=>{
+          const p2 = plan(), l2 = lst(p2, k), im = (cardImageMedRaw(ch) || cardImage(ch) || '').replace('/normal/', '/small/');
+          const it = { n: ch.name || c.n, q: 1, s: ch.set || '', cn: ch.collector_number || '', f: ch._foilPick ? 1 : 0, id: CARD_UUID.test(ch.id || '') ? ch.id : '', img: im, eur: printEur(ch) };
+          if(!l2.some(y=>y.n === it.n)) l2.push(it);
+          save(p2); if(here()) paint();
+          toast(T(`${it.n} toegevoegd.`, `${it.n} added.`), 1500);
+        }, { noCustom: true, noOwned: k === 'w' });
+        { const po = document.getElementById('printOverlay'); if(po) po.style.zIndex = 9350; }   // above this window
+        return;
+      }
       if('trp' in d){ const k = S.v, i = +d.trp, c = items[i], pl = plan(), l = lst(pl, k), j = l.findIndex(y=>trKey(y) === trKey(c)); if(j >= 0) l.splice(j, 1); else { if(l.length >= 60){ toast(trErr('many')); return; } l.push(Object.assign({}, c, { q: 1, eur: trEur(c) })); } save(pl); return touch(k, i); }
       if(d.trq){ const [k, j, by] = d.trq.split(':'), pl = plan(), c = lst(pl, k)[+j], t = b.closest('.trp').querySelector('[data-trp]'); if(!c) return; const mx = tabNow(k) === 'find' ? 99 : Math.max(c.max || 1, (items[+t.dataset.trp] || {}).max || 1); c.q = Math.max(1, Math.min(mx, (c.q || 1) + (+by))); save(pl); return touch(k, +t.dataset.trp); }
       if(d.tpdel){ noteKeep(); const [k, i] = d.tpdel.split(':'), pl = plan(); lst(pl, k).splice(+i, 1); save(pl); return paint(); }
@@ -27533,6 +27556,11 @@ function shPersonHtml(fr, s, groups, grid, label){
   const q = (state._shFind && state._shFind.pid === fr.pid && state._shFind.q) || '', dots = !fr.self && friendActs(fr, true).length;
   const find = all.length > 1 ? `<div class="dock-search-wrap searchbar"><input id="shFind" class="dock-search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${T('Zoek een deck…', 'Find a deck…')}" value="${escapeHtml(q)}"></div>` : `<span class="sh-who">${escapeHtml(fr.self ? fr.name || '' : profDoText(fr.pid))}</span>`;
   const more = dots ? shTool('id="shMore"', ICONS.dots, T('Meer', 'More')) : '';   // 4.114 phone: at the left, as in a deck
+  // 4.163: the decks grouped by format, each group folds (remembered per format)
+  const byFmt = new Map(); all.forEach(d=>{ const f = String(d.fmt || 'commander'); if(!byFmt.has(f)) byFmt.set(f, []); byFmt.get(f).push(d); });
+  const fOrd = (f)=>{ const i = FMT_ORDER.indexOf(f); return i < 0 ? 99 : i; }, shutF = frFolds();
+  const deckGroups = [...byFmt.keys()].sort((a, b)=>fOrd(a) - fOrd(b) || a.localeCompare(b)).map(f=>{ const off = shutF.includes('pf:' + f), l = byFmt.get(f), key = escapeHtml('pf:' + f), say = T('Decks tonen of verbergen', 'Show or hide decks');
+    return `<div class="fr-h pf-h${off ? ' shut' : ''}"><button type="button" class="fr-n" data-frfold="${key}" aria-expanded="${!off}"><b>${escapeHtml(fmtLabelOf(f))} \u00b7 ${l.length}</b></button><button type="button" class="fr-f" data-frfold="${key}" aria-expanded="${!off}" aria-label="${say}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></div>` + grid(l.map(d=>shDeckTile(d, fr.self ? { attr: 'mdeck' } : { pid: fr.pid })).join('')); }).join('');
   return `${shBar((isDesk() ? '' : more) + find + (stName ? shTool('id="shStats"', ICONS.chart, T('Speelstatistieken', 'Play statistics')) : '') + (fr.self ? shTool('id="shLook"', ICONS.edit, T('Pas aan', 'Edit')) : shTool('id="shTrade"', ICONS.swap, T('Ruil', 'Trade'), undefined, trWith(fr.pid).inc.length) + (isDesk() ? more : '') + shTool('id="shCol"', ICONS.collBook, T('Collectie', 'Collection'))) + (isDesk() && fr.self ? more : ''))}
     <div class="pr-ban${art ? '' : ' plain'}">${art ? `<div class="pr-art" style="background-image:url('${escapeHtml(art)}')"></div>` : ''}
       <div class="pr-id">${avHtml(fr, 2)}<b>${escapeHtml(fr.name || T('Naamloos', 'No name'))}</b></div>
@@ -27541,7 +27569,7 @@ function shPersonHtml(fr, s, groups, grid, label){
       ${fr.self ? '' : row(on ? 'Online' : T('Laatst online', 'Last online'), frSeenAt(fr.pid) ? escapeHtml(on ? (FR_ACTS[(state._frAct || {})[fr.pid]] || [T('Nu', 'Now'), 'Now'])[nl ? 0 : 1] : profAgoLong(Date.now() - frAgo(fr.pid))) : '')}
       ${row(T('Laatst bewerkt', 'Last edited'), last && last.t ? escapeHtml(last.n || '') : '')}${row(T('Via', 'Through'), escapeHtml(gn.join(', ')))}
       ${fr.self && fr.address ? `<button type="button" class="pr-r" id="shAddr"><span>ID</span><b>${escapeHtml(fr.address)}</b></button>` : far ? row('ID', escapeHtml(fr.pid.split('@')[0])) : ''}</div>
-    ${all.length ? label((fr.self ? T('Wat anderen zien', 'What others see') : T('Gedeelde decks', 'Shared decks')) + ' \u00b7 ' + all.length, fr.self ? T('Houd een deck vast om te kiezen wie het ziet.', 'Hold a deck to choose who sees it.') : '') + grid(all.map(d=>shDeckTile(d, fr.self ? { attr: 'mdeck' } : { pid: fr.pid })).join('')) + `<div class="empty-note sh-none">${T('Geen deck met die naam.', 'No deck by that name.')}</div>` : ''}
+    ${all.length ? label((fr.self ? T('Wat anderen zien', 'What others see') : T('Gedeelde decks', 'Shared decks')) + ' \u00b7 ' + all.length, fr.self ? T('Houd een deck vast om te kiezen wie het ziet.', 'Hold a deck to choose who sees it.') : '') + deckGroups + `<div class="empty-note sh-none">${T('Geen deck met die naam.', 'No deck by that name.')}</div>` : ''}
     ${all.length ? '' : `<div class="empty-note${far ? ' far-note' : ''}">${far ? `<span>${farDecksSay(fr)}</span>${farAgainBtn(fr)}` : fr.self ? T('Je deelt nog geen decks.', 'You share no decks yet.') : T(`${escapeHtml(fr.name || 'Deze persoon')} deelt nog geen decks.`, `${escapeHtml(fr.name || 'This person')} shares no decks yet.`)}</div>`}
     ${far || fr.self ? '' : `<div class="pgm-box" data-xbox="${fr.pid}" data-xk="nolend">${xListHtml(fr.pid, 'nolend')}</div>
     <div class="pgm-box" id="shStand" data-for="${fr.pid}">${profStandHtml(fr, _profGamesMem.get('p:' + fr.pid))}</div>`}`;
