@@ -1040,7 +1040,14 @@ html.scan-on .overlay.sc-under{visibility:hidden !important;}
 #scanScreen .sc-panel{flex:0 0 auto;min-height:0;display:flex;flex-direction:column-reverse;background:var(--ink-2);border-top:1px solid color-mix(in srgb, var(--brass) 45%, transparent);padding:8px 12px calc(10px + env(safe-area-inset-bottom));gap:8px;}
 #scanScreen .sc-foot{display:flex;gap:8px;}
 #scanScreen .sc-foot > *{flex:1;margin:0;}
-#scanScreen .sc-list{flex:0 0 auto;height:128px;min-height:0;overflow:hidden;display:flex;flex-direction:column-reverse;gap:6px;}   /* 4.180: the two newest cards */
+#scanScreen .sc-list{flex:0 0 auto;height:128px;min-height:0;overflow-x:hidden;overflow-y:auto;scrollbar-width:none;touch-action:pan-y;overscroll-behavior:none;overflow-anchor:none;display:flex;flex-direction:column-reverse;gap:6px;}   /* 4.180: the two newest cards; 4.184: older ones by scrolling */
+#scanScreen .sc-list::-webkit-scrollbar{display:none;}
+#scanScreen .sc-list.sc-fit{touch-action:none;}
+#scanScreen .sc-row > img[data-sp]{cursor:pointer;}
+#scanScreen.sc-open #scShot{display:none;}
+#scanScreen .sc-hb + .sc-hb{margin-left:0;}
+#scanScreen .sc-cam::after{content:"";position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .2s;}
+#scanScreen .sc-cam.sc-snap::after{opacity:.35;transition:none;}
 #scanScreen .sc-row{flex:0 0 auto;}
 #scanScreen .sc-row .sc-tx{order:1;} #scanScreen .sc-row .sc-set{order:2;flex:none;display:flex;align-items:center;justify-content:center;min-width:24px;} #scanScreen .sc-row > img, #scanScreen .sc-row > .sc-ph{order:3;} #scanScreen .sc-row .sc-q{order:4;}
 #scanScreen .sc-set img.set-ico{height:20px !important;max-width:30px !important;margin:0;} #scanScreen .sc-set .set-chip{font-size:10px;}   /* 4.180: the name first, the picture by the foil button */
@@ -13209,10 +13216,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.183';
+const APP_VERSION = '4.184';
 const CHANGELOG_NOTES = {
-  en: ['New Decks icon: a deck box', 'Count marks on cards are bigger', 'Tap a count mark: which decks hold it'],
-  nl: ['Nieuw Decks-icoon: een deckbox', 'Aantal-tekens op kaarten zijn groter', 'Tik op een teken: in welke decks']
+  en: ['Scanner: photo only by the camera button', 'Scan preview scrolls to older cards', 'Scan preview: tap a picture for printing', 'Scanner picks the right printing more'],
+  nl: ['Scanner: foto alleen via de cameraknop', 'Scanvoorbeeld scrolt naar oudere kaart', 'Scanvoorbeeld: tik plaatje voor versie', 'Scanner kiest vaker de juiste versie']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -13221,6 +13228,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-31';
 const CHANGELOG_HISTORY = [
+  { v: '4.183', d: '2026-12-31', en: ['New Decks icon: a deck box', 'Count marks on cards are bigger', 'Tap a count mark: which decks hold it'], nl: ['Nieuw Decks-icoon: een deckbox', 'Aantal-tekens op kaarten zijn groter', 'Tik op een teken: in welke decks'] },
   { v: '4.182', d: '2026-12-31', en: ['Foils get their foil price each day', 'Each printing gets its own price', 'Price crosses a rule: card moves binder', 'Card window: why it is in no binder'], nl: ['Foils krijgen dagelijks de foilprijs', 'Elke versie krijgt haar eigen prijs', 'Prijs over de grens: kaart wisselt map', 'Kaartvenster: waarom in geen map'] },
   { v: '4.181', d: '2026-12-31', en: ['Scanner: foil only via the foil button', 'Scan rows show the set symbol', 'Add a card: live list with prices', 'Add a card: language and own picture', 'Tap a chart for a large sideways view', 'Collection chart: price changes only', 'Card marks: free copies of what you own', 'Collection: how many copies are in decks'], nl: ['Scanner: foil alleen via de foil-knop', 'Scanrijen tonen het set-symbool', 'Kaart toevoegen: live lijst met prijzen', 'Kaart toevoegen: taal en eigen foto', 'Tik op een grafiek voor groot en liggend', 'Collectiegrafiek: alleen prijswijziging', 'Kaartteken: vrij van wat je hebt', 'Collectie: hoeveel er in decks zitten'] },
   { v: '4.180', d: '2026-12-31', en: ['Dice really roll: bounce off the edges', 'Coin: Deckhand logo and a Phyrexian 1', 'Scanner shows your last two cards', 'Scan row: picture next to the foil key', 'Binder rules: one row may be enough', 'Friends only see cards not in decks'], nl: ['Dobbelstenen rollen echt, met stuiteren', 'Munt: Deckhand-logo en Phyrexian 1', 'Scanner toont je laatste twee kaarten', 'Scanrij: plaatje naast de foil-knop', 'Mapregels: één rij mag genoeg zijn', 'Vrienden zien alleen vrije kaarten'] },
@@ -21648,7 +21656,12 @@ function scanFoot(hit, foot){
   let cn = null, m = foot.match(/(?:^|[^\d])(\d{1,4})\s*\/\s*(\d{2,4})(?!\d)/);
   if(m && +m[2] >= 20) cn = String(+m[1]);
   if(!cn){ m = foot.match(/(?:^|\s)[CURMSLTP]\s+0*(\d{1,4})(?=\s|$)/m) || foot.match(/(?:^|\s)0*(\d{1,4})\s+[CURMSLTP](?=\s|$)/m); if(m) cn = String(+m[1]); }
-  return { key: hit, cn, toks: new Set(foot.toUpperCase().match(/[A-Z0-9]{2,5}/g) || []) };
+  // 4.184: a set code is printed in capitals. Taken from any word, "one", "all" or "war" in the rules text named a set.
+  // The year in the copyright line ("\u00A9 1993-2010 Wizards", "\u00A9 2018 Wizards") tells printings with the same art apart.
+  const ym = foot.match(/((?:19|20)\d\d)\s*Wizards/i);
+  const toks = new Set(), re = /(?:^|[^A-Za-z0-9])([A-Z0-9]{3,5})(?![A-Za-z0-9])/g; let tm;
+  while((tm = re.exec(foot))) toks.add(tm[1]);
+  return { key: hit, cn, yr: ym ? ym[1] : null, toks };
 }
 /* 4.38: set code and number first. "M21 \u2022 EN" and "123/280" (or
    "R 0123") at the card's foot name the exact printing in any language;
@@ -21885,26 +21898,34 @@ function ahPicture(f){
    close as the nearest one (2 bits of play) is a candidate. What the foot
    said (its set, its number) picks first among them, then the newest, the
    main set and the lowest number. amb: more than one was left -- a guess. */
+/* 4.184: a printing that copies another one (The List), a promo or a collector's
+   piece loses a tie against an ordinary set: its card looks the same, and far fewer exist */
+function scanPrintOdd(set, cn){
+  const s = String(set || '').toLowerCase(), n = String(cn || '').replace(/^0+/, '');
+  return (/^(plst|plist|ulst|sld|slu|slp|slc|prm|cei|ced|30a|ptc)$/.test(s) || /^p.{3,}$/.test(s) || /^wc\d\d$/.test(s) || /[^0-9]/.test(n)) ? 1 : 0;
+}
 function ahVerdict(m, list, r){
   const H = _ah.H, dist = (i)=>ahPop(H[i * 2] ^ m.h[0]) + ahPop(H[i * 2 + 1] ^ m.h[1]);
   const seen = new Set(); let cands = [];
   (list || []).forEach(i=>{ const d = dist(i); if(d > m.d + 2) return; const w = ahRow(i), c = { set: String(w.set).toUpperCase(), cn: String(w.cn).replace(/^0+/, ''), d }; const k = c.set + '|' + c.cn; if(seen.has(k)) return; seen.add(k); cands.push(c); });
   if(!cands.length){ const w = ahRow(m.i); return { set: String(w.set).toUpperCase(), cn: String(w.cn).replace(/^0+/, ''), amb: false }; }
-  const toks = (r && r.toks) || new Set(), cn = r && r.cn;
+  const all = cands.map(c=>c.set + '|' + c.cn);   // 4.184: every printing with this art, so what is read later can still choose among them
+  const toks = (r && r.toks) || new Set(), cn = r && r.cn, yr = r && r.yr;
   const a = cands.filter(c=>toks.has(c.set)); if(a.length) cands = a;
   const b = cn ? cands.filter(c=>c.cn === cn) : []; if(b.length) cands = b;
   const rel = new Map();
   try{ (lpPrintsFor({ name: ahRow(m.i).name }) || []).forEach(p=>rel.set(String(p.set).toUpperCase() + '|' + String(p.collector_number).replace(/^0+/, ''), p.released_at || '')); }catch(e){}
   const num = (c)=>{ const v = parseInt(c.cn, 10); return isFinite(v) ? v : 99999; }, R = (c)=>rel.get(c.set + '|' + c.cn) || '';
-  cands.sort((x, y)=>R(y).localeCompare(R(x)) || x.set.length - y.set.length || num(x) - num(y) || x.d - y.d);
-  return { set: cands[0].set, cn: cands[0].cn, amb: cands.length > 1 };
+  const y = yr ? cands.filter(c=>R(c).slice(0, 4) === yr) : []; if(y.length) cands = y;
+  cands.sort((x, y)=>scanPrintOdd(x.set, x.cn) - scanPrintOdd(y.set, y.cn) || R(y).localeCompare(R(x)) || x.set.length - y.set.length || num(x) - num(y) || x.d - y.d);
+  return { set: cands[0].set, cn: cands[0].cn, amb: cands.length > 1, all };
 }
 function scanArt(f, r){
   if(!_ah || !f.g) return r;
   if(r && r.sure) return r;   // 4.38: name and foot agree already
   const cell = _sc.cells[0], locked = r && cell.lock && cell.lock.key === r.key, lk = locked ? cell.lock : null;
   // 4.179: while it is still unclear whether this is a proxy, the looks go on for longer, a third of a second apart
-  if(lk && (lk.lvl >= 3 || lk.artTried >= (lk.av || lk.shotAsked ? 6 : 16))) return lk.av ? Object.assign({}, r, { av: lk.av }) : r;
+  if(lk && (lk.lvl >= 3 || lk.artTried >= (lk.av ? 6 : 16))) return lk.av ? Object.assign({}, r, { av: lk.av }) : r;
   if(lk && !lk.av && (lk.artMiss || 0) >= 2 && Date.now() - (lk.missT || 0) < 300) return r;
   if(lk && lk.av && !lk.av.amb) return Object.assign({}, r, { av: lk.av });   // the art spoke clearly already
   const P = ahPicture(f); if(!P) return r;
@@ -21946,17 +21967,29 @@ function scanPick(r){
   const ps = lpPrintsFor(card) || [];
   const cnOf = (x)=>String(x.collector_number).replace(/^0+/, ''), toks = r.toks || new Set();
   const inSet = ps.filter(x=>toks.has(String(x.set || '').toUpperCase()));
+  // 4.184: the copyright year, and an ordinary set before a copy of it (The List) or a promo
+  const SETU = (x)=>String(x.set || '').toUpperCase(), yearOf = (x)=>String(x.released_at || '').slice(0, 4);
+  const byYr = (c)=>{ if(!r.yr) return c; const y = c.filter(x=>yearOf(x) === r.yr); return y.length ? y : c; };
+  const tidy = (c)=>c.slice().sort((x, y)=>scanPrintOdd(x.set, x.collector_number) - scanPrintOdd(y.set, y.collector_number) || String(y.released_at || '').localeCompare(String(x.released_at || '')));
   let p = null, lvl = 0, guess = ps.length > 1;
   if(r.cn){
     if(inSet.length) p = inSet.find(x=>cnOf(x) === r.cn) || null;
-    else { const byCn = ps.filter(x=>cnOf(x) === r.cn); if(byCn.length === 1) p = byCn[0]; }
+    else { let byCn = ps.filter(x=>cnOf(x) === r.cn); if(byCn.length > 1) byCn = byYr(byCn); if(byCn.length === 1) p = byCn[0]; }
   }
   if(p){ lvl = 3; guess = false; }
   else if(r.av){
-    const a = ps.find(x=>String(x.set || '').toUpperCase() === r.av.set && cnOf(x) === r.av.cn);
-    if(a){ p = a; lvl = 2; guess = !!r.av.amb; }
+    // every printing that shows this art, narrowed by whatever else was read: set, number, year
+    let c = (r.av.all || []).map(k=>ps.find(x=>SETU(x) + '|' + cnOf(x) === k)).filter(Boolean);
+    if(c.length > 1){
+      const a = c.filter(x=>toks.has(SETU(x))); if(a.length) c = a;
+      const b = r.cn ? c.filter(x=>cnOf(x) === r.cn) : []; if(b.length) c = b;
+      c = tidy(byYr(c));
+    }
+    if(c.length){ p = c[0]; lvl = 2; guess = c.length > 1; }
+    else { const a = ps.find(x=>SETU(x) === r.av.set && cnOf(x) === r.av.cn); if(a){ p = a; lvl = 2; guess = !!r.av.amb; } }
   }
-  if(!p && inSet.length){ p = inSet[0]; lvl = 1; guess = inSet.length > 1; }
+  if(!p && inSet.length){ const c = tidy(byYr(inSet)); p = c[0]; lvl = 1; guess = c.length > 1; }
+  if(!p && r.yr){ const c = ps.filter(x=>yearOf(x) === r.yr); if(c.length){ const t = tidy(c); p = t[0]; lvl = 1; guess = t.length > 1; } }   // only the year was read
   return { card: p || card, exact: !!p, lvl, guess };
 }
 function scanEntryOf(c){
@@ -22044,20 +22077,26 @@ function scanShotsPrune(){
   const o = scanShots(); let ch = false; Object.keys(o).forEach(k=>{ if(!keep.has(k)){ delete o[k]; ch = true; } }); if(ch) scanShotsSet(o);
 }
 function scanCanShoot(){ try{ return !!(window.DeckhandScan && typeof window.DeckhandScan.photo === 'function'); }catch(e){ return false; } }
-/* 4.179: four looks at the art over a second and a half, none fitted, the last three showing the same still
-   picture, the last one just now, the card lying there for over two seconds, and no set and number read at
-   the foot: ask the app for a photo. (It was three looks and under a second: a hand over the card while
-   dealing from a stack was enough.) */
-function scanShotWant(cell, now){
-  const sc = _sc, lk = cell && cell.lock;
-  if(!sc || sc.grid || !sc.native || !lk || lk.shotAsked || !lk.rect || !scanCanShoot()) return;
-  if((lk.lvl || 0) >= 2 || lk.av || (lk.artMiss || 0) < 4 || (lk.still || 0) < 3 || now - lk.t0 < 2200) return;
-  if(now - (lk.miss0 || now) < 1500 || now - (lk.missT || 0) > 700) return;
-  const it = scanListGet().find(x=>x.k === lk.k); if(!it || it.shot) { lk.shotAsked = 1; return; }
-  const c = (v)=>Math.max(0, Math.min(1000, Math.round(v * 1000))), r = lk.rect;
-  const x0 = c(r[0]), y0 = c(r[1]), x1 = c(r[2]), y1 = c(r[3]); if(x1 - x0 < 50 || y1 - y0 < 50) return;
-  lk.shotAsked = 1;
-  try{ window.DeckhandScan.photo([lk.k, x0, y0, x1, y1].join(',')); }catch(e){}
+/* 4.184: the photo is no longer taken by itself (a hand over the card, a
+   sleeve's glare: it fired too easily). The camera button by the clock takes
+   it: a photo of what lies in the frame, as the picture of the card that is
+   in the frame now -- or, when the frame is empty, of the card scanned last. */
+function scanShotAsk(){
+  const sc = _sc, nl = appLang() === 'nl';
+  if(!sc || sc.grid || !sc.native || sc.paused || !scanCanShoot()) return;
+  const cell = sc.cells && sc.cells[0], l = scanListGet(), lk = cell && cell.lock;
+  const it = (lk && l.find(x=>x.k === lk.k)) || l[l.length - 1];
+  if(!it){ toast(nl ? 'Scan eerst de kaart. Daarna maakt deze knop er een foto van.' : 'Scan the card first. Then this button takes its photo.', 3200); return; }
+  const box = sc.box, fw = sc._fw, fh = sc._fh;
+  if(!cell || !box || !fw || !fh){ toast(nl ? 'De camera is nog niet klaar.' : 'The camera is not ready yet.'); return; }
+  const k = Math.max(box.w / fw, box.h / fh), c = (v)=>Math.max(0, Math.min(1000, Math.round(v)));
+  const nx = (px)=>500 + (px - box.w / 2) / (fw * k) * 1000, ny = (py)=>500 + (py - box.h / 2) / (fh * k) * 1000;
+  const x0 = c(nx(cell.x)), x1 = c(nx(cell.x + cell.w)), y0 = c(ny(cell.y)), y1 = c(ny(cell.y + cell.h));
+  if(x1 - x0 < 50 || y1 - y0 < 50) return;
+  sc._shotFor = it.k;
+  try{ window.DeckhandScan.photo([it.k, x0, y0, x1, y1].join(',')); }catch(e){ return; }
+  const cam = document.getElementById('scCam'); if(cam){ cam.classList.add('sc-snap'); setTimeout(()=>cam.classList.remove('sc-snap'), 220); }
+  try{ navigator.vibrate && navigator.vibrate(15); }catch(e){}
 }
 /* the photo, made smaller: a deck or a collection travels with its pictures */
 function scanShotFit(d){
@@ -22073,17 +22112,19 @@ function scanShotFit(d){
   });
 }
 async function scanShotIn(data){
-  const k = data && data.id, d0 = data && data.d;
-  if(!k || typeof d0 !== 'string' || d0.length > 400000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(d0)) return;
-  const d = await scanShotFit(d0); if(!d || d.length > 120000) return;
-  const l = scanListGet(); let it = l.find(x=>x.k === k); if(!it || it.shot) return;
-  // a row with more copies: only the copy just scanned gets the photo, in a row of its own
-  if((it.q || 1) > 1){ it.q--; it = Object.assign({}, it, { k: scanNewK(), q: 1, t: Date.now() }); l.push(it); }
+  const k = data && data.id, d0 = data && data.d, nl = appLang() === 'nl';
+  const fail = ()=>toast(nl ? 'De foto is niet gelukt. Probeer het nog eens.' : 'The photo did not work. Try again.');
+  if(!k) return;
+  if(typeof d0 !== 'string' || d0.length > 400000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(d0)){ fail(); return; }
+  const d = await scanShotFit(d0); if(!d || d.length > 120000){ fail(); return; }
+  const l = scanListGet(); let it = l.find(x=>x.k === k); if(!it) return;
+  // a row with more copies: only one copy gets the photo, in a row of its own. A row that has a photo gets the new one.
+  if(!it.shot && (it.q || 1) > 1){ it.q--; it = Object.assign({}, it, { k: scanNewK(), q: 1, t: Date.now() }); l.push(it); }
   it.shot = 1; it.own = 1;
   const sh = scanShots(); sh[it.k] = d; scanShotsSet(sh); scanListSet(l);
   if(_sc && _sc.cells) _sc.cells.forEach((c, i)=>{ if(c.lock && c.lock.k === k){ c.lock.k = it.k; c.it = it; scanCellToast(i, it, false); } });
   scanPaintList(it.k);
-  if(!scanShotIn._said){ scanShotIn._said = 1; toast(appLang() === 'nl' ? 'Geen bekende versie: foto gemaakt als plaatje. Tik op het plaatje om hem uit te zetten.' : 'No known printing: photo taken as its picture. Tap the picture to switch it off.', 4500); }
+  toast(nl ? `Foto is nu het plaatje van ${it.n}.` : `The photo is now the picture of ${it.n}.`, 2600);
 }
 function scanOwnToggle(k){
   const l = scanListGet(), it = l.find(x=>x.k === k); if(!it || !it.shot) return;
@@ -22460,12 +22501,13 @@ function scanCellStep(i, r, now, turned){
     const el = scanToastEl(i); el && el.classList.remove('dim');
     // 4.155: the name came first; the art, and the set and number, may
     // follow for as long as the card lies there -- the better proof wins
-    if(!sc.grid && (cell.lock.lvl || 0) < 3 && (r.cn || r.av || (r.toks && r.toks.size))){
+    if(!sc.grid && (cell.lock.lvl || 0) < 3 && (r.cn || r.av || r.yr || (r.toks && r.toks.size))){
       // weigh it only when what was read differs from the last picture
-      const ev = (r.cn || '') + '/' + (r.av ? r.av.set + ' ' + r.av.cn + (r.av.amb ? '?' : '') : '') + '/' + Array.from(r.toks || []).sort().join(' ');
+      const ev = (r.cn || '') + '/' + (r.av ? r.av.set + ' ' + r.av.cn + (r.av.amb ? '?' : '') : '') + '/' + Array.from(r.toks || []).sort().join(' ') + '/' + (r.yr || '');
       const pk = cell.lock.ev === ev ? null : scanPick(r);
       cell.lock.ev = ev;
-      if(pk && pk.lvl > (cell.lock.lvl || 0)){
+      // 4.184: a better proof wins -- and at the same level, a sure answer wins from a guess
+      if(pk && (pk.lvl > (cell.lock.lvl || 0) || (pk.lvl > 0 && pk.lvl === (cell.lock.lvl || 0) && cell.lock.guess && !pk.guess))){
         cell.lock.lvl = pk.lvl; cell.lock.guess = pk.guess; cell.lock.exact = true;
         const it = scanRetarget(cell.lock.k, pk.card, pk.guess);
         if(it){ cell.lock.k = it.k; scanCellToast(i, it, false); scanPaintList(it.k); }
@@ -22475,7 +22517,7 @@ function scanCellStep(i, r, now, turned){
       if(pk && pk.exact){ cell.lock.exact = true; const it = scanRetarget(cell.lock.k, pk.card);
         if(it){ cell.lock.k = it.k; scanCellToast(i, it, false); scanPaintList(it.k); } }
     }
-    if(!sc.grid){ scanFoilSee(cell, r, i); scanShotWant(cell, now); }
+    if(!sc.grid) scanFoilSee(cell, r, i);
     return;
   }
   if(cell.cand && cell.cand.key === r.key) cell.cand.n++; else cell.cand = { key: r.key, n: 1 };
@@ -22531,6 +22573,7 @@ function scanOnFrame(f){
   if(!sc.cells) return;
   const now = Date.now(), turned = !!f.r;
   let rs = null;
+  if(f.fw && f.fh){ sc._fw = f.fw; sc._fh = f.fh; }   // 4.184: for the photo button
   if(turned) return;   // 4.33: cards on their side (split, fuse) are added by hand
   if(sc.grid){
     // 4.35: names anywhere on the page, no pockets
@@ -22588,9 +22631,10 @@ function scanPaintList(fresh){
   const pl = l.length ? scanPlacedText(scanPlacedGet()) : '', pe = document.getElementById('scPlaced');
   if(pe){ pe.textContent = pl ? '\u2713 ' + pl : ''; pe.title = pl ? T('Toegevoegd aan: ', 'Added to: ') + pl : ''; }
   const shots = l.some(x=>x.shot) ? scanShots() : {}, phT = T('Eigen foto: tik om uit of aan te zetten', 'Own photo: tap to switch off or on');
-  const keep = document.querySelector('#scanScreen.sc-open') ? box.scrollTop : null;   // 4.179: the open list stays where it was scrolled to
+  // 4.179: the open list stays where it was scrolled to. 4.184: the two-row preview too, unless a card just came in: then it shows that card
+  const keep = (document.querySelector('#scanScreen.sc-open') || !fresh) ? box.scrollTop : null;
   box.innerHTML = l.length ? l.slice().reverse().map(it=>`<div class="sc-row${it.k === fresh ? ' new' : ''}" data-sk="${it.k}">
-      ${it.shot && shots[it.k] ? `<button type="button" class="sc-ph${it.own ? ' on' : ''}" data-so="${it.k}" title="${phT}" aria-label="${phT}" aria-pressed="${!!it.own}"><img src="${escapeHtml(it.own ? shots[it.k] : (it.img || shots[it.k]))}" alt=""><i>${SCAN_CAM}</i></button>` : it.img ? `<img src="${escapeHtml(it.img)}" alt="" loading="lazy">` : ''}
+      ${it.shot && shots[it.k] ? `<button type="button" class="sc-ph${it.own ? ' on' : ''}" data-so="${it.k}" title="${phT}" aria-label="${phT}" aria-pressed="${!!it.own}"><img src="${escapeHtml(it.own ? shots[it.k] : (it.img || shots[it.k]))}" alt=""><i>${SCAN_CAM}</i></button>` : it.img ? `<img src="${escapeHtml(it.img)}" alt="" loading="lazy" data-sp="${it.k}">` : ''}
       <div class="sc-tx" data-sp="${it.k}"><b>${escapeHtml(it.n)}</b><span>${it.f ? '<em class="sc-foil">\u2728 Foil</em> \u00B7 ' : ''}${escapeHtml(String(it.s || '').toUpperCase())}${it.cn ? ' #' + escapeHtml(it.cn) : ''}${it.g ? `<em class="sc-guess" title="${T('Versie gegokt: tik om te kiezen', 'Printing guessed: tap to choose')}">?</em>` : ''}${scanEur(it) != null ? ' \u00B7 ' + fmtEur(scanEur(it)) : ''}</span></div>
       ${it.s ? `<span class="sc-set">${setIcoHtml(it.s, it.r)}</span>` : ''}
       <div class="sc-q"><button type="button" class="sc-fb${it.f ? ' on' : ''}" data-sf="${it.k}" title="${it.f ? T('Eén terug naar normaal', 'One back to normal') : T('Eén als foil', 'One as foil')}">\u2728</button><button type="button" data-sm="${it.k}">\u2212</button><i>${it.q || 1}</i><button type="button" data-sa="${it.k}">\uFF0B</button></div>
@@ -22599,7 +22643,7 @@ function scanPaintList(fresh){
   const tt = document.getElementById('scTot'); if(tt) tt.textContent = n ? fmtEur(eur) : '';
   const d = document.getElementById('scDone'); if(d){ d.disabled = !n; d.textContent = T('Klaar', 'Done') + (n ? ` (${n})` : ''); }
   const cl = document.getElementById('scClear'); if(cl) cl.disabled = !n;
-  if(keep != null) box.scrollTop = keep;
+  box.scrollTop = keep != null ? keep : 0;
   scanListEdge();
 }
 /* 4.179: does the open list fit, and is it at its top end? That decides what a finger going down does there */
@@ -22652,7 +22696,7 @@ async function openScanner(opts){
     <div class="sc-panel">
       <div class="sc-foot"><button type="button" class="ghost-btn" id="scClear">${T('Wis lijst', 'Clear list')}</button><button type="button" class="primary-btn" id="scDone">${T('Klaar', 'Done')}</button></div>
       <div class="sc-list" id="scList"></div>
-      <div class="sc-head"><b>${T('Scanlijst', 'Scan list')}</b>${infoBtnHtml(T('Elke herkende kaart komt hier. Tik een kaart voor een andere versie; een ? betekent dat de versie gegokt is. \u2728 maakt één exemplaar foil. Bij een ster tussen set en taal op de kaart gaat dat vanzelf. Past het plaatje bij geen enkele versie (een proxy of alter), dan maakt de scanner een foto en wordt dat het plaatje van die kaart; tik op het plaatje om de foto uit te zetten. Met Klaar kies je waar ze heen gaan. De lijst blijft staan, dus hij kan daarna nog ergens anders heen. Eerdere lijsten staan onder het klokje. Zolang de hele lijst open is, scant hij niet.', 'Every card recognised lands here. Tap a card for another printing; a ? means the printing is a guess. \u2728 makes one copy foil. A star between set and language on the card does that by itself. If the picture fits no printing (a proxy or an alter), the scanner takes a photo and that becomes the card\u2019s picture; tap the picture to switch the photo off. Done lets you choose where they go. The list stays, so it can go somewhere else after that. Earlier lists are under the clock. While the whole list is open, scanning stops.'))}<span class="sc-note" id="scPlaced"></span><span class="sc-tot"><span id="scCount"></span><span id="scTot"></span></span><button type="button" class="sc-hb" id="scHist" title="${T('Eerdere lijsten', 'Earlier lists')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></button><button type="button" class="sc-fold" id="scFold" title="${T('Hele lijst', 'Whole list')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button></div>
+      <div class="sc-head"><b>${T('Scanlijst', 'Scan list')}</b>${infoBtnHtml(T('Elke herkende kaart komt hier. Tik een kaart voor een andere versie; een ? betekent dat de versie gegokt is. \u2728 maakt één exemplaar foil. Bestaat een versie alleen als foil, dan gaat dat vanzelf. De cameraknop maakt een foto van de kaart in het kader en gebruikt die als plaatje (voor een proxy of alter); tik op het plaatje om de foto uit te zetten. Met Klaar kies je waar ze heen gaan. De lijst blijft staan, dus hij kan daarna nog ergens anders heen. Eerdere lijsten staan onder het klokje. Zolang de hele lijst open is, scant hij niet.', 'Every card recognised lands here. Tap a card for another printing; a ? means the printing is a guess. \u2728 makes one copy foil. A printing that exists in foil only does that by itself. The camera button takes a photo of the card in the frame and uses it as the picture (for a proxy or an alter); tap the picture to switch the photo off. Done lets you choose where they go. The list stays, so it can go somewhere else after that. Earlier lists are under the clock. While the whole list is open, scanning stops.'))}<span class="sc-note" id="scPlaced"></span><span class="sc-tot"><span id="scCount"></span><span id="scTot"></span></span><button type="button" class="sc-hb" id="scShot" hidden title="${T('Foto van de kaart als plaatje', 'Photo of the card as its picture')}" aria-label="${T('Foto van de kaart als plaatje', 'Photo of the card as its picture')}">${SCAN_CAM}</button><button type="button" class="sc-hb" id="scHist" title="${T('Eerdere lijsten', 'Earlier lists')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></button><button type="button" class="sc-fold" id="scFold" title="${T('Hele lijst', 'Whole list')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button></div>
     </div>`;
   document.querySelectorAll('.overlay').forEach(o=>o.classList.add('sc-under'));   // 4.161: a window that was open (a package being edited) steps aside for the camera
   document.body.appendChild(el);
@@ -22695,7 +22739,8 @@ async function openScanner(opts){
       if(open){
         if(!e.target.closest('.sc-panel')) return;
         if(e.target.closest('#scList') && lst.scrollHeight - lst.clientHeight + lst.scrollTop > 1) return;   // the list can still scroll that way itself
-      }
+      } else if(e.target.closest('#scList') && lst.scrollHeight - lst.clientHeight > 1) return;   // 4.184: the preview scrolls by itself
+
       g = { id: e.pointerId, x: e.clientX, y: e.clientY, open, on: false, dy: 0, pts: [[e.timeStamp, e.clientY]] };
     });
     el.addEventListener('pointermove', (e)=>{
@@ -22743,6 +22788,7 @@ async function openScanner(opts){
   });
   el.querySelector('#scClear').addEventListener('click', ()=>openInAppConfirm(T('Scanlijst wissen? Hij blijft bij de eerdere lijsten staan.', 'Clear the scan list? It stays with the earlier lists.'), ()=>{ scanArchive(); if(_sc && _sc.cells) _sc.cells.forEach(c=>{ c.lock = null; c.cand = null; }); scanPaintList(); }));
   el.querySelector('#scHist').addEventListener('click', (e)=>scanHistMenu(e.currentTarget));
+  { const sb = el.querySelector('#scShot'); sb.hidden = !(native && scanCanShoot()); sb.addEventListener('click', ()=>scanShotAsk()); }   // 4.184
   el.querySelector('#scDone').addEventListener('click', (e)=>scanDestMenu(e.currentTarget, close));
   if(!native){ scanMsg(T('Scannen werkt in de Android-app. Hier kun je de scanlijst wel afmaken.', 'Scanning works in the Android app. Here you can still finish the scan list.')); return; }
   scanMsg(T('Kaartdatabase laden\u2026', 'Loading the card database\u2026'));
