@@ -1045,6 +1045,14 @@ html.scan-on .overlay.sc-under{visibility:hidden !important;}
 /* 4.21: the list folds to one row (the newest card); the arrow opens it over the whole screen */
 #scanScreen.sc-open .sc-panel{position:absolute;inset:0;z-index:3;padding-top:calc(10px + env(safe-area-inset-top));}
 #scanScreen.sc-open .sc-list{flex:1 1 auto;height:auto;overflow-y:auto;}
+/* 4.179: nothing here scrolls the page behind; the open list scrolls itself, and a finger folds it away */
+#scanScreen{touch-action:none;overscroll-behavior:none;}
+#scanScreen.sc-open .sc-list{touch-action:pan-y;overscroll-behavior:none;overflow-anchor:none;}
+#scanScreen.sc-open .sc-list.sc-attop{touch-action:pan-down;}   /* at its top end: a finger going down is ours (fold away), going up still scrolls */
+#scanScreen.sc-open .sc-list.sc-fit{touch-action:none;}          /* everything fits: nothing to scroll */
+#scanScreen.sc-open .sc-panel{animation:scUp .2s cubic-bezier(.22,.8,.26,1);}
+#scanScreen .sc-panel.sc-drag{animation:none;will-change:transform;}
+@keyframes scUp{from{transform:translateY(22%);opacity:.5;}to{transform:none;opacity:1;}}
 #scanScreen .sc-fold{margin-left:6px;width:34px;height:34px;flex:0 0 auto;border-radius:50%;border:1px solid color-mix(in srgb, var(--brass) 55%, transparent);background:transparent;color:var(--brass);display:flex;align-items:center;justify-content:center;padding:0;}
 #scanScreen .sc-fold svg{width:18px;height:18px;transition:transform .2s;}
 #scanScreen .sc-hb{margin-left:8px;width:34px;height:34px;flex:0 0 auto;border-radius:50%;border:1px solid color-mix(in srgb, var(--brass) 55%, transparent);background:transparent;color:var(--brass);display:flex;align-items:center;justify-content:center;padding:0;}
@@ -13137,10 +13145,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.178';
+const APP_VERSION = '4.179';
 const CHANGELOG_NOTES = {
-  en: ['Life counter: dice roll over the table', 'Pick which dice, how many, and a bonus', 'Coins: several, until fail or success', 'The total shows big; a tap clears it', 'Rolls land in the history'],
-  nl: ['Life counter: stenen rollen over tafel', 'Kies welke stenen, hoeveel en een bonus', 'Munten: meerdere, tot mis of tot raak', 'Het totaal groot in beeld; tik sluit', 'Worpen komen in de historie']
+  en: ['Scan list: no stray scrolling', 'Scan list stays put when a card goes', 'Swipe down folds the scan list away', 'Swipe up while scanning opens the list', 'Proxy photo: slower, not of your hand'],
+  nl: ['Scanlijst: geen los scrollen meer', 'Scanlijst blijft staan bij weghalen', 'Veeg omlaag klapt de scanlijst in', 'Veeg omhoog tijdens scannen opent hem', 'Proxy-foto: trager, niet van je hand']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -13149,6 +13157,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-31';
 const CHANGELOG_HISTORY = [
+  { v: '4.178', d: '2026-12-31', en: ['Life counter: dice roll over the table', 'Pick which dice, how many, and a bonus', 'Coins: several, until fail or success', 'The total shows big; a tap clears it', 'Rolls land in the history'], nl: ['Life counter: stenen rollen over tafel', 'Kies welke stenen, hoeveel en een bonus', 'Munten: meerdere, tot mis of tot raak', 'Het totaal groot in beeld; tik sluit', 'Worpen komen in de historie'] },
   { v: '4.177', d: '2026-12-31', en: ['Swiping between pages: smooth and fast', 'Extras far left, life counter far right', 'News: swipe right for Extras', 'Forgot password? A code by email', 'New account: confirm your email', 'Sign-in remembers your email address', 'Collection page opens faster'], nl: ['Vegen tussen pagina’s: soepel en snel', 'Links Extra’s, rechts de life counter', 'Nieuws: veeg naar rechts voor Extra’s', 'Wachtwoord vergeten? Code per e-mail', 'Nieuw account: bevestig je e-mailadres', 'Inloggen onthoudt je e-mailadres', 'Collectie-pagina opent sneller'] },
   { v: '4.176', d: '2026-12-31', en: ['Scan list: pick a printing from cards', 'A binder that got cards shows New', 'New cards inside a binder show New', 'Infect: new number shows by the chip'], nl: ['Scanlijst: kies versie uit hele kaarten', 'Binder met nieuwe kaarten toont Nieuw', 'Nieuwe kaarten in de binder tonen Nieuw', 'Infect: nieuw getal naast het rondje'] },
   { v: '4.175', d: '2026-12-31', en: ['Swipe sideways between the main pages', 'Infect on a tile: tap +1, hold −1', 'Concede question turns to the player', 'Deck tiles show your win rate', 'Calendar and guest links kept sealed'], nl: ['Veeg opzij tussen de hoofdpagina’s', 'Infect op tegel: tik +1, houd vast −1', 'Opgeven-vraag draait naar de speler', 'Decktegels tonen je winstpercentage', 'Agenda- en gastlinks versleuteld bewaard'] },
@@ -21639,13 +21648,14 @@ function ahLook(px, pw, ph, fr, ang, list){
   const hyps = [];
   for(const r of all){ if(hyps.every(o=>Math.abs(o.x - r.x) + Math.abs(o.y - r.y) + Math.abs(o.w - r.w) > 0.04 * r.w)) hyps.push(r); if(hyps.length >= 10) break; }
   let best = null, tries = 0;
-  const test = (r)=>{ tries++; r.a = ang || 0; const h = ahHash(ahGrayAt(px, pw, ph, r)); const m = ahNearest(h, list); if(!best || m.d < best.d || (m.d === best.d && m.d2 > best.d2)) best = Object.assign(m, { r, h }); };
+  let eh = null;   // 4.179: what the best outline shows, whatever it resembles
+  const test = (r)=>{ tries++; r.a = ang || 0; const h = ahHash(ahGrayAt(px, pw, ph, r)); if(r === hyps[0]) eh = h; const m = ahNearest(h, list); if(!best || m.d < best.d || (m.d === best.d && m.d2 > best.d2)) best = Object.assign(m, { r, h }); };
   hyps.forEach(test);
   if(best && best.d <= 16){
     const r0 = best.r;
     for(const [k, dx, dy] of [[1, 0.012, 0], [1, -0.012, 0], [1, 0, 0.01], [1, 0, -0.01], [1.02, 0, 0], [0.98, 0, 0]]) test(ahScale(r0, k, dx, dy));
   }
-  if(best){ best.tries = tries; best.edge = hyps[0] || null; }   // 4.173: the best outline, for the photo of a proxy
+  if(best){ best.tries = tries; best.edge = hyps[0] || null; best.eh = eh; }   // 4.173: the best outline, for the photo of a proxy
   return best;
 }
 async function ahReady(){
@@ -21729,7 +21739,9 @@ function scanArt(f, r){
   if(!_ah || !f.g) return r;
   if(r && r.sure) return r;   // 4.38: name and foot agree already
   const cell = _sc.cells[0], locked = r && cell.lock && cell.lock.key === r.key, lk = locked ? cell.lock : null;
-  if(lk && (lk.lvl >= 3 || lk.artTried >= 6)) return lk.av ? Object.assign({}, r, { av: lk.av }) : r;
+  // 4.179: while it is still unclear whether this is a proxy, the looks go on for longer, a third of a second apart
+  if(lk && (lk.lvl >= 3 || lk.artTried >= (lk.av || lk.shotAsked ? 6 : 16))) return lk.av ? Object.assign({}, r, { av: lk.av }) : r;
+  if(lk && !lk.av && (lk.artMiss || 0) >= 2 && Date.now() - (lk.missT || 0) < 300) return r;
   if(lk && lk.av && !lk.av.amb) return Object.assign({}, r, { av: lk.av });   // the art spoke clearly already
   const P = ahPicture(f); if(!P) return r;
   if(r){
@@ -21738,7 +21750,10 @@ function scanArt(f, r){
     const m = ahLook(P.px, P.pw, P.ph, P.fr, P.a, list);
     if(!m || m.i < 0 || m.d > 12){
       // 4.173: looked, and no printing of this card has this art (a proxy, an alter): remember it and where the card lies
-      if(lk){ lk.artMiss = (lk.artMiss || 0) + 1; const e = (m && m.edge) || P.fr; lk.rect = [e.x / P.pw, e.y / P.ph, (e.x + e.w) / P.pw, (e.y + e.h) / P.ph]; }
+      if(lk){ lk.artMiss = (lk.artMiss || 0) + 1; const e = (m && m.edge) || P.fr; lk.rect = [e.x / P.pw, e.y / P.ph, (e.x + e.w) / P.pw, (e.y + e.h) / P.ph];
+        // 4.179: the same picture look after look is a card that lies still; a hand passing over it changes every time
+        const h2 = m && m.eh; if(h2){ lk.still = lk.missH && ahPop(lk.missH[0] ^ h2[0]) + ahPop(lk.missH[1] ^ h2[1]) <= 12 ? (lk.still || 1) + 1 : 1; lk.missH = h2; } else lk.still = 0;
+        lk.missT = Date.now(); if(!lk.miss0) lk.miss0 = lk.missT; }
       return lk && lk.av ? Object.assign({}, r, { av: lk.av }) : r;
     }
     const row = ahRow(m.i), out = Object.assign({}, r);
@@ -21865,11 +21880,15 @@ function scanShotsPrune(){
   const o = scanShots(); let ch = false; Object.keys(o).forEach(k=>{ if(!keep.has(k)){ delete o[k]; ch = true; } }); if(ch) scanShotsSet(o);
 }
 function scanCanShoot(){ try{ return !!(window.DeckhandScan && typeof window.DeckhandScan.photo === 'function'); }catch(e){ return false; } }
-/* three looks at the art, none fitted, and no set and number read at the foot: ask the app for a photo */
+/* 4.179: four looks at the art over a second and a half, none fitted, the last three showing the same still
+   picture, the last one just now, the card lying there for over two seconds, and no set and number read at
+   the foot: ask the app for a photo. (It was three looks and under a second: a hand over the card while
+   dealing from a stack was enough.) */
 function scanShotWant(cell, now){
   const sc = _sc, lk = cell && cell.lock;
   if(!sc || sc.grid || !sc.native || !lk || lk.shotAsked || !lk.rect || !scanCanShoot()) return;
-  if((lk.lvl || 0) >= 2 || lk.av || (lk.artMiss || 0) < 3 || now - lk.t0 < 900) return;
+  if((lk.lvl || 0) >= 2 || lk.av || (lk.artMiss || 0) < 4 || (lk.still || 0) < 3 || now - lk.t0 < 2200) return;
+  if(now - (lk.miss0 || now) < 1500 || now - (lk.missT || 0) > 700) return;
   const it = scanListGet().find(x=>x.k === lk.k); if(!it || it.shot) { lk.shotAsked = 1; return; }
   const c = (v)=>Math.max(0, Math.min(1000, Math.round(v * 1000))), r = lk.rect;
   const x0 = c(r[0]), y0 = c(r[1]), x1 = c(r[2]), y1 = c(r[3]); if(x1 - x0 < 50 || y1 - y0 < 50) return;
@@ -22407,6 +22426,7 @@ function scanPaintList(fresh){
   const pl = l.length ? scanPlacedText(scanPlacedGet()) : '', pe = document.getElementById('scPlaced');
   if(pe){ pe.textContent = pl ? '\u2713 ' + pl : ''; pe.title = pl ? T('Toegevoegd aan: ', 'Added to: ') + pl : ''; }
   const shots = l.some(x=>x.shot) ? scanShots() : {}, phT = T('Eigen foto: tik om uit of aan te zetten', 'Own photo: tap to switch off or on');
+  const keep = document.querySelector('#scanScreen.sc-open') ? box.scrollTop : null;   // 4.179: the open list stays where it was scrolled to
   box.innerHTML = l.length ? l.slice().reverse().map(it=>`<div class="sc-row${it.k === fresh ? ' new' : ''}" data-sk="${it.k}">
       ${it.shot && shots[it.k] ? `<button type="button" class="sc-ph${it.own ? ' on' : ''}" data-so="${it.k}" title="${phT}" aria-label="${phT}" aria-pressed="${!!it.own}"><img src="${escapeHtml(it.own ? shots[it.k] : (it.img || shots[it.k]))}" alt=""><i>${SCAN_CAM}</i></button>` : it.img ? `<img src="${escapeHtml(it.img)}" alt="" loading="lazy">` : ''}
       <div class="sc-tx" data-sp="${it.k}"><b>${escapeHtml(it.n)}</b><span>${it.f ? '<em class="sc-foil">\u2728 Foil</em> \u00B7 ' : ''}${escapeHtml(String(it.s || '').toUpperCase())}${it.cn ? ' #' + escapeHtml(it.cn) : ''}${it.g ? `<em class="sc-guess" title="${T('Versie gegokt: tik om te kiezen', 'Printing guessed: tap to choose')}">?</em>` : ''}${scanEur(it) != null ? ' \u00B7 ' + fmtEur(scanEur(it)) : ''}</span></div>
@@ -22416,6 +22436,15 @@ function scanPaintList(fresh){
   const tt = document.getElementById('scTot'); if(tt) tt.textContent = n ? fmtEur(eur) : '';
   const d = document.getElementById('scDone'); if(d){ d.disabled = !n; d.textContent = T('Klaar', 'Done') + (n ? ` (${n})` : ''); }
   const cl = document.getElementById('scClear'); if(cl) cl.disabled = !n;
+  if(keep != null) box.scrollTop = keep;
+  scanListEdge();
+}
+/* 4.179: does the open list fit, and is it at its top end? That decides what a finger going down does there */
+function scanListEdge(){
+  const l = document.getElementById('scList'); if(!l) return;
+  const max = l.scrollHeight - l.clientHeight;
+  l.classList.toggle('sc-fit', max <= 1);
+  l.classList.toggle('sc-attop', max > 1 && max + l.scrollTop <= 1);
 }
 /* 4.176: a tap on a row opens the normal Change printing window: whole
    cards, prices and the foil buttons. The camera rests while you choose. */
@@ -22491,7 +22520,50 @@ async function openScanner(opts){
     scanLayout(); scanTellMode();
     toast(sc.grid ? T('Bindervel: 9 kaarten tegelijk', 'Binder page: 9 cards at once') : T('Eén kaart tegelijk', 'One card at a time'), 1600);
   });
-  el.querySelector('#scFold').addEventListener('click', ()=>{ const open = el.classList.toggle('sc-open'); scanPause(open); const b = el.querySelector('#scFold'); b.title = open ? T('Inklappen', 'Fold away') : T('Hele lijst', 'Whole list'); const l = el.querySelector('#scList'); if(l) l.scrollTop = 0; });
+  const setOpen = (open)=>{ el.classList.toggle('sc-open', open); scanPause(open); const b = el.querySelector('#scFold'); b.title = open ? T('Inklappen', 'Fold away') : T('Hele lijst', 'Whole list'); const l = el.querySelector('#scList'); if(l) l.scrollTop = 0; scanListEdge(); };
+  el.querySelector('#scFold').addEventListener('click', ()=>setOpen(!el.classList.contains('sc-open')));
+  // 4.179: a finger going up opens the list while scanning; a finger going down drags the open list away
+  (()=>{
+    const lst = el.querySelector('#scList'), pan = el.querySelector('.sc-panel'); let g = null;
+    lst.addEventListener('scroll', scanListEdge, { passive: true });
+    el.addEventListener('pointerdown', (e)=>{
+      g = null; if(e.isPrimary === false || (e.pointerType === 'mouse' && e.button)) return;
+      const open = el.classList.contains('sc-open');
+      if(open){
+        if(!e.target.closest('.sc-panel')) return;
+        if(e.target.closest('#scList') && lst.scrollHeight - lst.clientHeight + lst.scrollTop > 1) return;   // the list can still scroll that way itself
+      }
+      g = { id: e.pointerId, x: e.clientX, y: e.clientY, open, on: false, dy: 0, pts: [[e.timeStamp, e.clientY]] };
+    });
+    el.addEventListener('pointermove', (e)=>{
+      if(!g || e.pointerId !== g.id) return;
+      const dx = e.clientX - g.x, dy = e.clientY - g.y;
+      if(!g.on){
+        if(Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy)){ g = null; return; }
+        if(g.open ? dy < 12 : dy > -12){ if(g.open ? dy < -14 : dy > 14) g = null; return; }
+        g.on = true; g.y0 = g.y + 12;   // from where the finger passed the threshold: a busy phone may hand over a whole quick swipe as one event
+        if(g.open) pan.classList.add('sc-drag');
+      }
+      let ce = null; try{ ce = e.getCoalescedEvents ? e.getCoalescedEvents() : null; }catch(err){}
+      (ce && ce.length ? ce : [e]).forEach(c=>g.pts.push([c.timeStamp, c.clientY])); if(g.pts.length > 12) g.pts.splice(0, g.pts.length - 12);
+      if(g.open){ g.dy = Math.max(0, e.clientY - g.y0); pan.style.transform = 'translateY(' + g.dy + 'px)'; }
+      else if(g.y - e.clientY > 56){ g = null; el._swT = Date.now(); setOpen(true); }
+    });
+    const end = (e, cancel)=>{
+      if(!g || (e && e.pointerId !== g.id)) return; const st = g; g = null;
+      if(!st.on || !st.open) return;
+      el._swT = Date.now();
+      const a1 = st.pts[st.pts.length - 1], a0 = st.pts.find(q=>a1[0] - q[0] < 130) || st.pts[0], v = a1[0] > a0[0] ? (a1[1] - a0[1]) / (a1[0] - a0[0]) : 0;   // px per ms downward, in the finger's last moment
+      const shut = !cancel && (st.dy > Math.min(140, pan.offsetHeight * 0.22) || (v > 0.3 && st.dy > 30));
+      const an = pan.animate([{ transform: 'translateY(' + st.dy + 'px)' }, { transform: shut ? 'translateY(100%)' : 'translateY(0)' }], { duration: shut ? 170 : 200, easing: 'cubic-bezier(.22,.8,.26,1)' });
+      pan.style.transform = shut ? 'translateY(100%)' : '';
+      const done = ()=>{ pan.style.transform = ''; pan.classList.remove('sc-drag'); if(shut && el.classList.contains('sc-open')) setOpen(false); };
+      an.onfinish = done; an.oncancel = done;
+    };
+    el.addEventListener('pointerup', (e)=>end(e, false));
+    el.addEventListener('pointercancel', (e)=>end(e, true));
+    el.addEventListener('click', (e)=>{ if(Date.now() - (el._swT || 0) < 350){ e.stopPropagation(); e.preventDefault(); } }, true);   // the click a drag ends with does nothing
+  })();
   el.querySelector('#scTorch').addEventListener('click', (e)=>{ const sc = _sc; if(!sc) return; sc.lit = !sc.lit; e.currentTarget.classList.toggle('on', sc.lit); try{ window.DeckhandScan.torch(sc.lit); }catch(err){} });
   el.querySelector('#scCam').addEventListener('click', (e)=>{ if(!native || e.target.closest('button')) return; const r = e.currentTarget.getBoundingClientRect(); try{ window.DeckhandScan.focus((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); }catch(err){} });
   el.querySelector('#scList').addEventListener('click', (e)=>{
