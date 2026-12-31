@@ -84,7 +84,7 @@ const nameIn = (s, p)=>p === s.by ? s.bn || '' : ((s.inv || {})[p] || {}).n || '
 const sesOut = (s, pid)=>{ const m = members(s), inC = (m.length > 1 || guestIn(s)) && m.includes(pid);
   return { id: s.id, by: s.by, bn: s.bn || '', d: s.d, f: s.f, t: s.t, fmt: s.fmt || [], host: s.host || '', hn: !s.host ? '' : s.host === s.by ? s.bn || '' : (s.inv[s.host] || {}).n || '', note: s.note || '', off: s.off ? 1 : 0, mine: s.by === pid, ...(s.web && s.by === pid ? { web: 1 } : {}),
     inv: Object.entries(s.inv || {}).map(([p, e])=>({ pid: p, n: e.n || '', st: e.st || '', msg: e.msg || '', ...(e.g ? { g: 1 } : {}) })),
-    ...(inC ? { chat: 1, cn: s.cn || '', mn: s.mn || 0, un: Math.max(0, (s.mn || 0) - ((s.seen || {})[pid] || 0)), shut: closed(s) ? 1 : 0, ...(s.end ? { end: s.end, gone: Date.parse(s.d + 'T12:00:00Z') + (KEEP + 1) * 864e5 } : {}), ...(s.gid ? { gid: s.gid } : {}), ...(s.host && s.at ? { at: s.at } : {}) } : {}) }; };   // 4.171: the address, for the chat's own players only
+    ...(inC ? { chat: 1, cn: s.cn || '', mn: s.mn || 0, un: Math.max(0, (s.mn || 0) - ((s.seen || {})[pid] || 0)), shut: closed(s) ? 1 : 0, ...(s.end ? { end: s.end, gone: Date.parse(s.d + 'T12:00:00Z') + (KEEP + 1) * 864e5 } : {}), ...(s.gid ? { gid: s.gid } : {}), ...(s.at && (s.host || s.al) ? { at: s.at } : {}) } : {}) }; };   // 4.171: the address, for the chat's own players only
 /* the result of a game, as its player's device sends it: names and numbers only */
 function gameOf(g){
   if(!g || typeof g !== 'object') return null;
@@ -101,6 +101,34 @@ async function sesOf(db, pid){
 }
 const mineOf = async (db, pid)=>((await db.prepare('SELECT * FROM ag_slot WHERE pid = ? AND d >= ? ORDER BY d').bind(pid, dayAt(-2)).all()).results || []).map(slotOut);
 
+/* 4.185: address suggestions while someone types the location of a game night.
+   The typed text goes from OUR server to Photon, Komoot's open address search
+   on OpenStreetMap: Photon sees the text, not who typed it. Nothing is kept. */
+const NUM_FIRST = new Set(['US', 'GB', 'CA', 'AU', 'NZ', 'IE', 'FR', 'LU', 'IN', 'ZA', 'SG']);   // "12 Main Street"; elsewhere "Kerkstraat 12"
+export function geoLabel(p){
+  p = p || {}; const s = (v)=>String(v == null ? '' : v).replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim();
+  const cc = s(p.countrycode).toUpperCase(), type = s(p.type), name = s(p.name), hn = s(p.housenumber);
+  const street = s(p.street) || (type === 'street' ? name : '');
+  const line = street ? (hn ? (NUM_FIRST.has(cc) ? hn + ' ' + street : street + ' ' + hn) : street) : '';
+  const town = s(p.city) || s(p.town) || s(p.village) || (['city', 'town', 'village', 'locality', 'district'].includes(type) ? name : '') || s(p.district) || s(p.county);
+  const poi = name && name !== street && name !== town && type !== 'street' ? name : '';
+  const parts = [poi, line, town].filter(Boolean);
+  if(parts.length === 1 && s(p.country)) parts.push(s(p.country));   // a town alone: the country tells two of the same name apart
+  return parts.join(', ').slice(0, 160);
+}
+export async function geoFind(q, nl){
+  const u = 'https://photon.komoot.io/api/?limit=8&q=' + encodeURIComponent(q) + (nl ? '&lat=52.2&lon=5.3&zoom=7' : '');   // Dutch: places in the Netherlands first
+  let tm = null;
+  try{
+    const ac = new AbortController(); tm = setTimeout(()=>ac.abort(), 2500);
+    const r = await fetch(u, { signal: ac.signal, headers: { 'User-Agent': 'Deckhand game night location search', Accept: 'application/json' }, cf: { cacheTtl: 86400, cacheEverything: true } });
+    if(!r || !r.ok) return [];
+    const j = await r.json(), out = [];
+    for(const f of (j && Array.isArray(j.features) ? j.features : [])){ const t = geoLabel(f && f.properties); if(t && !out.includes(t)) out.push(t); if(out.length >= 5) break; }
+    return out;
+  }catch(e){ return []; }
+  finally{ if(tm) clearTimeout(tm); }
+}
 /* who: { pid, me }; api: getP, getG, isFriend(pid, profile), push(to, profile, event), limit(key, n) */
 export async function agendaOp(db, b, who, api){
   const pid = who.pid, me = who.me, op = b.op, no = (error)=>({ ok: false, error });
@@ -211,6 +239,12 @@ export async function agendaOp(db, b, who, api){
     if(g) await guestGone(db, [g.gk]);
     return { ok: true };
   }
+  if(op === 'geo'){   // 4.185: places that fit what is typed so far
+    const qy = str(b.q, 80).replace(/[\u0000-\u001f<>]/g, '');
+    if(qy.length < 3) return { ok: true, l: [] };
+    if(!(await api.limit('aggeo|' + pid, 800))) return no('limit');
+    return { ok: true, l: await geoFind(qy, !!b.nl) };
+  }
   const s = await sesGet(db, b.id);
   if(!s || (s.by !== pid && !(s.inv || {})[pid])) return no('gone');
   if(op === 'ses') return { ok: true, ses: sesOut(s, pid) };
@@ -222,7 +256,7 @@ export async function agendaOp(db, b, who, api){
     e.st = st; e.msg = msg; e.t = Date.now(); if(me.name) e.n = me.name;
     const h0 = s.host || '';
     if(st === 'ok' && b.host && !s.host) s.host = pid; else if(s.host === pid && (st === 'no' || b.host === false)) s.host = '';
-    if((s.host || '') !== h0) s.at = '';   // 4.171: another place: the old address goes
+    if((s.host || '') !== h0 && !s.al) s.at = '';   // 4.171: another place: the old address goes (4.185: not a location given on its own)
     await sesPut(db, s).run();
     if(was !== [e.st, e.msg, s.host === pid].join('|')){
       const p = await api.getP(s.by), day = playDay(s.d, b.nl);
@@ -258,6 +292,25 @@ export async function agendaOp(db, b, who, api){
       for(const [x, e] of Object.entries(s.inv)){ if(e.st === 'no' || e.g) continue; const p = await api.getP(x); if(p) await api.push(x, p, { k: 'playoff', xid: s.id, d: s.d, x: (b.nl ? 'zegt de afspraak af van ' : 'calls off the game of ') + playDay(s.d, b.nl) }); }
     }
     return { ok: true, ses: sesOut(s, pid) };
+  }
+  if(op === 'gone'){   // 4.185: out of my list. A night still to come: the one who asked calls it off, another player no longer joins
+    if(!(await api.limit('aggone|' + pid, 200))) return no('limit');
+    if(!closed(s)){
+      if(s.by === pid){
+        s.off = Date.now(); await sesPut(db, s).run();
+        for(const [x, e] of Object.entries(s.inv)){ if(e.st === 'no' || e.g) continue; const p = await api.getP(x); if(p) await api.push(x, p, { k: 'playoff', xid: s.id, d: s.d, x: (b.nl ? 'zegt de afspraak af van ' : 'calls off the game of ') + playDay(s.d, b.nl) }); }
+      } else {
+        const e = s.inv[pid];
+        if(e && e.st !== 'no'){
+          const was = e.st; e.st = 'no'; e.msg = ''; e.t = Date.now(); if(me.name) e.n = me.name;
+          if(s.host === pid){ s.host = ''; if(!s.al) s.at = ''; }
+          await sesPut(db, s).run();
+          if(was === 'ok'){ const p = await api.getP(s.by); if(p) await api.push(s.by, p, { k: 'playans', xid: s.id, d: s.d, st: 'no', m: '', host: 0, x: (b.nl ? 'kan niet op ' : 'cannot make it on ') + playDay(s.d, b.nl) }); }
+        }
+      }
+    }
+    await db.prepare('DELETE FROM ag_in WHERE pid = ? AND id = ?').bind(pid, s.id).run();
+    return { ok: true, gone: 1 };
   }
   /* ---- 4.143: the chat of a game night ---- */
   const mem = members(s), inChat = (mem.length > 1 || guestIn(s)) && mem.includes(pid);
@@ -299,8 +352,16 @@ export async function agendaOp(db, b, who, api){
   if(op === 'place'){   // 4.171: every member may say the night is at their place, with the address; only the chat's players read it
     if(closed(s)) return no('shut');
     if(!(await api.limit('agplace|' + pid, 60))) return no('limit');
-    if(b.mine === false){ if(s.host === pid){ s.host = ''; s.at = ''; await sesPut(db, s).run(); } return { ok: true, ses: sesOut(s, pid) }; }
-    s.host = pid; s.at = str(b.at, 160).replace(/[\u0000-\u001f<>]/g, '');
+    if(b.loc){   // 4.185: the location on its own: where it is, whoever's place that is (empty = no location)
+      s.at = str(b.at, 160).replace(/[\u0000-\u001f<>]/g, '');
+      if(b.mine === true){ s.host = pid; if(me.name){ if(s.by === pid) s.bn = me.name; else if(s.inv[pid]) s.inv[pid].n = me.name; } }
+      else if(b.mine === false && s.host === pid) s.host = '';
+      if(s.at && s.host !== pid) s.al = 1; else delete s.al;   // an address of my own place goes when I no longer host; another stands on its own
+      await sesPut(db, s).run();
+      return { ok: true, ses: sesOut(s, pid) };
+    }
+    if(b.mine === false){ if(s.host === pid){ s.host = ''; s.at = ''; delete s.al; await sesPut(db, s).run(); } return { ok: true, ses: sesOut(s, pid) }; }
+    s.host = pid; s.at = str(b.at, 160).replace(/[\u0000-\u001f<>]/g, ''); delete s.al;
     if(me.name){ if(s.by === pid) s.bn = me.name; else if(s.inv[pid]) s.inv[pid].n = me.name; }
     await sesPut(db, s).run();
     return { ok: true, ses: sesOut(s, pid) };
@@ -461,7 +522,7 @@ export async function agendaFeed(db, tok){
     const about = (names.length ? T('Met ', 'With ') + names.join(', ') : '') + (s.note ? '\n' + s.note : '');
     L.push('BEGIN:VEVENT', 'UID:' + s.id + '@deckhand', 'DTSTAMP:' + icsUtc(x.u || Date.now()), 'LAST-MODIFIED:' + icsUtc(x.u || Date.now()),
       'DTSTART:' + icsAt(s.d, s.f), 'DTEND:' + icsAt(s.d, s.t, s.t <= s.f), 'SUMMARY:' + icsText(title));
-    if(where) L.push('LOCATION:' + icsText(s.at || where));   // 4.171: the address, when the host gave one
+    if(where || (s.at && s.al)) L.push('LOCATION:' + icsText((s.at && (s.host || s.al) ? s.at : '') || where));   // 4.171: the address, when one was given
     if(about) L.push('DESCRIPTION:' + icsText(about));
     L.push('STATUS:CONFIRMED', 'TRANSP:OPAQUE', 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsText(title), 'TRIGGER:-PT1H', 'END:VALARM', 'END:VEVENT');
   }
@@ -474,7 +535,7 @@ export async function agendaForget(db, pid){
   for(const x of mine) l.push(db.prepare('DELETE FROM ag_in WHERE id = ?').bind(x.id), db.prepare('DELETE FROM ag_msg WHERE id = ?').bind(x.id), db.prepare('DELETE FROM ag_ses WHERE id = ?').bind(x.id));
   for(const x of (await db.prepare('SELECT id FROM ag_in WHERE pid = ?').bind(pid).all()).results || []){
     const s = await sesGet(db, x.id); if(!s || s.by === pid || !s.inv[pid]) continue;
-    delete s.inv[pid]; if(s.host === pid){ s.host = ''; s.at = ''; } if(s.seen) delete s.seen[pid]; l.push(sesPut(db, s));
+    delete s.inv[pid]; if(s.host === pid){ s.host = ''; if(!s.al) s.at = ''; } if(s.seen) delete s.seen[pid]; l.push(sesPut(db, s));
   }
   l.push(db.prepare('DELETE FROM ag_in WHERE pid = ?').bind(pid), db.prepare('DELETE FROM ag_msg WHERE pid = ?').bind(pid));   // what they wrote in a chat goes too
   l.push(db.prepare('DELETE FROM ag_feed WHERE pid = ?').bind(pid));   // 4.145: and their calendar link stops
