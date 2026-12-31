@@ -204,6 +204,20 @@ export async function agendaOp(db, b, who, api){
     }
     return { ok: true, ses: sesOut(s, pid) };
   }
+  if(op === 'more'){   // 4.170: one more player for a night that stands; who asked, or who joins, may ask a friend along
+    if(s.by !== pid && (s.inv[pid] || {}).st !== 'ok') return no('own');
+    if(closed(s)) return no('off');
+    const x = String(b.to || ''); if(!PID.test(x) || x === pid || x === s.by) return no('to');
+    if(s.inv[x]) return { ok: true, ses: sesOut(s, pid) };
+    if(Object.keys(s.inv).length >= MAX_TO) return no('full');
+    if(!(await api.limit('aginv|' + pid, 40))) return no('limit');
+    const c = await circle(), p = await api.getP(x);
+    if(!p || !((c.friends.has(x) && api.isFriend(x, p)) || c.mates.has(x))) return no('to');
+    s.inv[x] = { n: p.name || '', st: '', msg: '', t: 0 };
+    await db.batch([sesPut(db, s), db.prepare('INSERT OR IGNORE INTO ag_in (pid, id, d) VALUES (?, ?, ?)').bind(x, s.id, s.d)]);
+    await api.push(x, p, { k: 'play', xid: s.id, d: s.d, f: s.f, host: s.host ? 1 : 0, x: (b.nl ? 'nodigt je uit om te spelen op ' : 'invites you to play on ') + playDay(s.d, b.nl) + ', ' + s.f });
+    return { ok: true, ses: sesOut(s, pid) };
+  }
   if(op === 'sweb'){   // 4.147: my own game night, open to who has my link or not
     if(s.by !== pid) return no('own');
     const on = b.on ? !!(await db.prepare('SELECT k FROM ag_web WHERE pid = ?').bind(pid).first()) : false;
