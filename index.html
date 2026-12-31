@@ -1042,7 +1042,8 @@ html.scan-on .overlay.sc-under{visibility:hidden !important;}
 #scanScreen .sc-foot > *{flex:1;margin:0;}
 #scanScreen .sc-list{flex:0 0 auto;height:128px;min-height:0;overflow:hidden;display:flex;flex-direction:column-reverse;gap:6px;}   /* 4.180: the two newest cards */
 #scanScreen .sc-row{flex:0 0 auto;}
-#scanScreen .sc-row .sc-tx{order:1;} #scanScreen .sc-row > img, #scanScreen .sc-row > .sc-ph{order:2;} #scanScreen .sc-row .sc-q{order:3;}   /* 4.180: the name first, the picture by the foil button */
+#scanScreen .sc-row .sc-tx{order:1;} #scanScreen .sc-row .sc-set{order:2;flex:none;display:flex;align-items:center;justify-content:center;min-width:24px;} #scanScreen .sc-row > img, #scanScreen .sc-row > .sc-ph{order:3;} #scanScreen .sc-row .sc-q{order:4;}
+#scanScreen .sc-set img.set-ico{height:20px !important;max-width:30px !important;margin:0;} #scanScreen .sc-set .set-chip{font-size:10px;}   /* 4.180: the name first, the picture by the foil button */
 #scanScreen .sc-list .sc-empty{padding:0 6px;line-height:61px;}
 /* 4.21: the list folds to one row (the newest card); the arrow opens it over the whole screen */
 #scanScreen.sc-open .sc-panel{position:absolute;inset:0;z-index:3;padding-top:calc(10px + env(safe-area-inset-top));}
@@ -6439,7 +6440,13 @@ html:not(.desk) #cardSheetOverlay{animation:dhRise .22s cubic-bezier(.2,.8,.2,1)
 @media (prefers-reduced-motion:reduce){ #cardSheetOverlay{animation:none !important;} }
 /* ── 4.45 · owned badge: a count; red when the other decks use them all ── */
 .cb-own{font-size:12.5px;letter-spacing:-0.02em;font-weight:900;}
-.cb-own.cb-used{background:linear-gradient(135deg, var(--danger), color-mix(in srgb, var(--danger) 55%, #000));}
+.cb-own{width:auto;min-width:22px;padding:0 6px;border-radius:11px;box-sizing:border-box;white-space:nowrap;}
+.cb-own.cb-used{background:linear-gradient(135deg, var(--gold), color-mix(in srgb, var(--gold) 58%, #000));color:#241A04;}
+.cb-own.cb-miss{width:22px;padding:0;background:#15100D;color:color-mix(in srgb, var(--danger) 62%, #fff);box-shadow:inset 0 0 0 2px var(--danger), 0 1px 4px rgba(0,0,0,0.55);}
+/* 4.181: on a collection tile, how many of these copies sit in decks */
+.col-use{gap:3px;background:linear-gradient(135deg, var(--gold), color-mix(in srgb, var(--gold) 58%, #000));color:#241A04;}
+.col-use.all{background:linear-gradient(135deg, var(--danger), color-mix(in srgb, var(--danger) 55%, #000));color:#fff;}
+.col-use svg{width:12px;height:12px;flex:none;}
 /* ── 4.136 · sell list, Wants at friends ── */
 #colSellPage .sl-tile{gap:0;}
 .sl-im{position:relative;display:block;width:100%;margin:0;padding:0;border:none;background:none;cursor:pointer;border-radius:11px;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none;}
@@ -7099,6 +7106,12 @@ html.td .gp-body, html.desk .gp-body{flex-direction:column;}
 .gp-read .off{opacity:.32;}
 .gp-read .dead .gp-av{filter:grayscale(1);}
 .gp-ch{position:relative;touch-action:pan-y;cursor:crosshair;margin-top:12px;-webkit-user-select:none;user-select:none;}
+/* 4.181: a chart opened large */
+.chb{position:fixed;inset:0;z-index:2000;background:var(--ink);overflow:hidden;}
+.chb-stage{position:absolute;top:0;left:0;transform-origin:0 0;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:16px 60px 16px 16px;}
+.chb-fit{position:relative;flex:none;}
+.chb-fit > *{touch-action:none !important;}
+.chb-x{position:absolute;top:10px;right:10px;width:40px;height:40px;border-radius:50%;background:var(--ink-2);border:1.5px solid var(--brass);color:var(--brass);font:700 16px/1 'Inter',sans-serif;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;}
 .gp-ch svg{display:block;width:100%;overflow:visible;pointer-events:none;}
 .gp-ch text{font:12px 'Inter',sans-serif;fill:var(--sub-text);}
 .gp-ch .g{stroke:var(--ink-text);stroke-opacity:.14;}
@@ -8375,7 +8388,7 @@ document.addEventListener('click', (e)=>{
     const b = state.colFilter.binder || 'all';
     const _vnl = appLang() === 'nl';
     const title = b === 'all' ? (_vnl ? 'Mijn collectie' : 'My Collection') : (b === '__wants__' ? (_vnl ? 'Gezocht' : 'Wants') : ((state.collection.binders.find(x=>x.id === b) || {}).name || (_vnl ? 'Map' : 'Binder')));
-    openPriceHistory(title + (_vnl ? ' — totale waarde' : ' — total value'), '__col:' + b);
+    openPriceHistory(title + (b === '__wants__' ? (_vnl ? ' — totale waarde' : ' — total value') : (_vnl ? ' — prijsverloop' : ' — price trend')), '__col:' + b);   // 4.181: the chart follows prices, not what you add
   }
   if(e.target && e.target.id === 'blSuggestLands'){ const d = getDeck(state.activeDeckId); if(d) openLandSuggest(d); }
   if(e.target && e.target.id === 'proxyExport'){ const d = getDeck(state.activeDeckId); if(d) openProxySheet(d); }
@@ -12445,13 +12458,23 @@ function deckUseQty(name){
   return state._useQty.get(name) || 0;
 }
 function ownBadgeHtml(c){
-  const n = ownedQty(c.name); if(!n) return '';
-  let used = deckUseQty(c.name);
+  // 4.181: "free / owned". Green: a copy is free. Gold: you own it, but other
+  // decks hold every copy. Red ring: a card of this deck you do not own.
+  const n = ownedQty(c.name), nl = appLang() === 'nl';
+  let used = deckUseQty(c.name), mine = 0, uses = false;
   const cur = state.screen === 'decklist' ? getDeck(state.activeDeckId) : null;
-  if(cur && !cur._view){ used -= copiesIn(cur.cards, c.name); try{ used -= copiesIn(deckLeaders(cur), c.name); }catch(e){} }
-  const all = used >= n, nl = appLang() === 'nl';
-  const tt = all ? (nl ? `${n} in je collectie, allemaal in andere decks` : `${n} in your collection, all in other decks`) : (nl ? `${n} in je collectie` : `${n} in your collection`);
-  return `<i class="cb cb-own${all ? ' cb-used' : ''}" title="${tt}">${n > 99 ? '99+' : n}</i>`;
+  if(cur && !cur._view){
+    try{ uses = !cur.collected && deckUsesCollection(cur); }catch(e){ uses = !cur.collected; }
+    mine = copiesIn(cur.cards, c.name); try{ mine += copiesIn(deckLeaders(cur), c.name); }catch(e){}
+    if(uses) used -= mine;
+  }
+  if(!n){
+    if(!mine || cur.collected || /\bBasic\b/.test(String(c.type_line || ''))) return '';
+    return `<i class="cb cb-own cb-miss" title="${nl ? 'Niet in je collectie' : 'Not in your collection'}">0</i>`;
+  }
+  const free = Math.max(0, n - Math.max(0, used)), cap = (v)=>v > 99 ? '99+' : v;
+  const tt = free ? (nl ? `${free} vrij van de ${n} in je collectie` : `${free} free of the ${n} in your collection`) : (nl ? `${n} in je collectie, allemaal in andere decks` : `${n} in your collection, all in other decks`);
+  return `<i class="cb cb-own${free ? '' : ' cb-used'}" title="${tt}">${cap(free)}/${cap(n)}</i>`;
 }
 function ownedNames(){
   if(!state._ownedSet) state._ownedSet = new Set((state.collection.items||[]).map(it=>it.name));
@@ -13012,7 +13035,7 @@ try{ applyTd(); }catch(e){}   // 4.70: classic scrolling, as soon as the storage
    localStorage.getItem/setItem: this layer answers those keys from memory
    and writes them through to the big store. Settings, flags and the sync
    link stay in the small store. Old copies move over once, on first start. */
-const LS_BIG = new Set(['scanShots', 'tradeSaves', 'edhMiss', 'priceHist', 'tileThumbs', 'printPrefs', 'printPrefsPlaced', 'otags', 'saltCache', 'admPool', 'admFreshNames', 'prices', 'setIcons', 'creatureTypes', 'formatSnap', 'fmtLeg', 'fmtBans', 'cmdrBans', 'gcList', 'searchHist', 'proxyFound', 'proxyPrinted', 'fbLog', 'scanList', 'globalTags', 'folders', 'packages', 'pkgFold', 'trade', 'priceWatch', 'draft', 'draftNames', 'logEndings', 'colPic', 'tagRecency', 'deadTags', 'spoilerSeen', 'ubBanSets', 'scanHist', 'scanPlaced', 'colNew']);
+const LS_BIG = new Set(['scanShots', 'tradeSaves', 'edhMiss', 'priceHist', 'colTrend', 'tileThumbs', 'printPrefs', 'printPrefsPlaced', 'otags', 'saltCache', 'admPool', 'admFreshNames', 'prices', 'setIcons', 'creatureTypes', 'formatSnap', 'fmtLeg', 'fmtBans', 'cmdrBans', 'gcList', 'searchHist', 'proxyFound', 'proxyPrinted', 'fbLog', 'scanList', 'globalTags', 'folders', 'packages', 'pkgFold', 'trade', 'priceWatch', 'draft', 'draftNames', 'logEndings', 'colPic', 'tagRecency', 'deadTags', 'spoilerSeen', 'ubBanSets', 'scanHist', 'scanPlaced', 'colNew']);
 const LS_BIG_MARK = LS_PREFIX + 'lsBig';
 const _lsBig = new Map(), _lsBigPend = new Map(), _lsBigDirty = new Set(), _lsBigEarly = [];
 let _lsBigState = 0;   // 0 loading, 1 ready, 2 no big store (plain localStorage)
@@ -13147,10 +13170,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.180';
+const APP_VERSION = '4.181';
 const CHANGELOG_NOTES = {
-  en: ['Dice really roll: bounce off the edges', 'Coin: Deckhand logo and a Phyrexian 1', 'Scanner shows your last two cards', 'Scan row: picture next to the foil key', 'Binder rules: one row may be enough', 'Friends only see cards not in decks'],
-  nl: ['Dobbelstenen rollen echt, met stuiteren', 'Munt: Deckhand-logo en Phyrexian 1', 'Scanner toont je laatste twee kaarten', 'Scanrij: plaatje naast de foil-knop', 'Mapregels: één rij mag genoeg zijn', 'Vrienden zien alleen vrije kaarten']
+  en: ['Scanner: foil only via the foil button', 'Scan rows show the set symbol', 'Add a card: live list with prices', 'Add a card: language and own picture', 'Tap a chart for a large sideways view', 'Collection chart: price changes only', 'Card marks: free copies of what you own', 'Collection: how many copies are in decks'],
+  nl: ['Scanner: foil alleen via de foil-knop', 'Scanrijen tonen het set-symbool', 'Kaart toevoegen: live lijst met prijzen', 'Kaart toevoegen: taal en eigen foto', 'Tik op een grafiek voor groot en liggend', 'Collectiegrafiek: alleen prijswijziging', 'Kaartteken: vrij van wat je hebt', 'Collectie: hoeveel er in decks zitten']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -13159,6 +13182,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2026-12-31';
 const CHANGELOG_HISTORY = [
+  { v: '4.180', d: '2026-12-31', en: ['Dice really roll: bounce off the edges', 'Coin: Deckhand logo and a Phyrexian 1', 'Scanner shows your last two cards', 'Scan row: picture next to the foil key', 'Binder rules: one row may be enough', 'Friends only see cards not in decks'], nl: ['Dobbelstenen rollen echt, met stuiteren', 'Munt: Deckhand-logo en Phyrexian 1', 'Scanner toont je laatste twee kaarten', 'Scanrij: plaatje naast de foil-knop', 'Mapregels: één rij mag genoeg zijn', 'Vrienden zien alleen vrije kaarten'] },
   { v: '4.179', d: '2026-12-31', en: ['Scan list: no stray scrolling', 'Scan list stays put when a card goes', 'Swipe down folds the scan list away', 'Swipe up while scanning opens the list', 'Proxy photo: slower, not of your hand'], nl: ['Scanlijst: geen los scrollen meer', 'Scanlijst blijft staan bij weghalen', 'Veeg omlaag klapt de scanlijst in', 'Veeg omhoog tijdens scannen opent hem', 'Proxy-foto: trager, niet van je hand'] },
   { v: '4.178', d: '2026-12-31', en: ['Life counter: dice roll over the table', 'Pick which dice, how many, and a bonus', 'Coins: several, until fail or success', 'The total shows big; a tap clears it', 'Rolls land in the history'], nl: ['Life counter: stenen rollen over tafel', 'Kies welke stenen, hoeveel en een bonus', 'Munten: meerdere, tot mis of tot raak', 'Het totaal groot in beeld; tik sluit', 'Worpen komen in de historie'] },
   { v: '4.177', d: '2026-12-31', en: ['Swiping between pages: smooth and fast', 'Extras far left, life counter far right', 'News: swipe right for Extras', 'Forgot password? A code by email', 'New account: confirm your email', 'Sign-in remembers your email address', 'Collection page opens faster'], nl: ['Vegen tussen pagina’s: soepel en snel', 'Links Extra’s, rechts de life counter', 'Nieuws: veeg naar rechts voor Extra’s', 'Wachtwoord vergeten? Code per e-mail', 'Nieuw account: bevestig je e-mailadres', 'Inloggen onthoudt je e-mailadres', 'Collectie-pagina opent sneller'] },
@@ -19450,7 +19474,7 @@ function collectionPageHtml(){
   const totalEur = wantsMode ? items.reduce((a,it)=>a+(it.eur||0)*(it.qty||1),0) : _statItems.reduce((a,it)=>a+(it.eur||0)*it.qty,0);
   return `<main class="col-main"${fbMode ? ' id="colFbPage"' : sellMode ? ' id="colSellPage"' : ''}>${sellMode ? sellDockHtml() : ''}
     <div class="searchbar" style="margin-bottom:8px;"><input id="colSearchQ" enterkeyhint="search" placeholder="${trS('Card name…')}" value="${escapeHtml(f.q||'')}" autocomplete="off" style="padding-right:36px;"><button class="in-chev" id="colChev" title="${trS('Advanced filter')}">${state.colAdvOpen?'▴':'▾'}</button><button id="colSortBtn" class="ghost-btn${colSortGet() !== 'name' ? ' active' : ''}" title="${appLang() === 'nl' ? 'Sorteren' : 'Sort by'}" aria-label="${appLang() === 'nl' ? 'Sorteren' : 'Sort by'}" style="padding:0 11px;flex:none;">${SORT_ICON}</button>${isDesk() || !fbMode ? '' : `<button type="button" id="colTradeBtn" class="ghost-btn" title="${appLang() === 'nl' ? 'Ruilen' : 'Trade'}" aria-label="${appLang() === 'nl' ? 'Ruilen' : 'Trade'}" style="padding:0 11px;flex:none;"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5v17M7.5 20.5h9M4 7h16M12 4.6l-1.2 2.4h2.4z"/><path d="M6 7l-3 6.5a3 3 0 0 0 6 0z"/><path d="M18 7l-3 6.5a3 3 0 0 0 6 0z"/></svg></button>`}</div>
-    ${(state._capNote = sellMode ? '' : '€' + totalEur.toFixed(2), !sellMode && !colFilterActive() && notePrice('__col:' + (state.colFilter.binder || 'all'), totalEur), '')}
+    ${(state._capNote = sellMode ? '' : '€' + totalEur.toFixed(2), !sellMode && !colFilterActive() && (notePrice('__col:' + (state.colFilter.binder || 'all'), totalEur), colTrendNote()), '')}
     <div id="colAdvBox" style="${state.colAdvOpen?'':'display:none;'}">${(()=>{
       const sets = colSetPairs(_wants);
       const setOpts = [{v:'',l:'All sets'}].concat(sets.map(([code,name])=>({v:code, l:name, icons:setIconHtml(code)})));
@@ -19485,11 +19509,11 @@ function collectionPageHtml(){
         </div>
       </div>` : `
       <button class="sr-tile col-tile ${state.colSel && state.colSel.has(_idxOf.get(it))?'csel':''}" data-ci="${_idxOf.get(it)}">
-        <img loading="lazy" class="${it.border_color==='white'?'wb-card':''}" src="${it.img}" alt="${escapeHtml(it.name)}">${it.qty>1?`<span class="vg-qty">×${it.qty}</span>`:''}${it.foil?'<i class="foil-star col-foil" title="Foil">✨</i>':''}${state.colSel && state.colSel.has(_idxOf.get(it))?'<span class="csel-mark">✓</span>':''}${collectionMarkHtml(it, _colLegalCodes)}${colNewMarkHtml(it)}
+        <img loading="lazy" class="${it.border_color==='white'?'wb-card':''}" src="${it.img}" alt="${escapeHtml(it.name)}">${it.qty>1?`<span class="vg-qty">×${it.qty}</span>`:''}${it.foil?'<i class="foil-star col-foil" title="Foil">✨</i>':''}${state.colSel && state.colSel.has(_idxOf.get(it))?'<span class="csel-mark">✓</span>':''}${collectionMarkHtml(it, _colLegalCodes)}${colNewMarkHtml(it)}${colUseMarkHtml(it)}
         <div class="col-tile-info">
           <div class="l1">${escapeHtml(it.name)}</div>
           ${(!f.binder && colFilterActive()) || f.binder === '__all__' ? `<div class="l2 col-bnd">${inlIco('binder', 13)}${escapeHtml(it.binder ? (binderName(it.binder) || trS('Binder')) : trS('No binder'))}</div>` : ''}
-          <div class="l2" style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml((it.set||'').toUpperCase())}${it.cn?' #'+escapeHtml(it.cn):''} · ${escapeHtml(it.cond)}</span>${it.eur!=null?`<span style="color:var(--brass);font-family:'JetBrains Mono',monospace;flex:none;">€${(it.eur*it.qty).toFixed(2)}</span>`:''}</div>
+          <div class="l2" style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml((it.set||'').toUpperCase())}${it.cn?' #'+escapeHtml(it.cn):''} · ${escapeHtml(it.cond)}${colLangTag(it) ? ' · ' + escapeHtml(colLangTag(it)) : ''}</span>${it.eur!=null?`<span style="color:var(--brass);font-family:'JetBrains Mono',monospace;flex:none;">€${(it.eur*it.qty).toFixed(2)}</span>`:''}</div>
         </div>
       </button>`)
     : `<div class="empty-note" style="margin-top:20px;">${sellMode ? (appLang() === 'nl' ? 'Niets te verkopen met dit filter.' : 'Nothing to sell with this filter.') : wantsMode && !colFilterActive() && state.collection.wantsFrom === 'fav' && !wantDecks().length ? (appLang() === 'nl' ? 'Nog geen deck met een ster.' : 'No deck has a star yet.') : wantsMode && !colFilterActive() ? 'Nothing on the Wants list — every card in your decks is in your collection.' : (!f.binder && state.collection.items.length && !colFilterActive()) ? '' : (wantsMode || state.collection.items.length)?'Nothing matches these filters.':'Your collection is empty. Search above, or use "Add to collection" on any card in the app.'}</div>`}
@@ -21111,7 +21135,7 @@ function renderColItemSheet(idx){
     <div class="panel-card">
       <div style="text-align:center;margin-bottom:8px;"><img class="${it.border_color==='white'?'wb-card':''}" src="${it.img}" alt="${escapeHtml(it.name)}" id="ciSheetImg" style="width:190px;cursor:pointer;"></div>
       <div class="panel-h" style="text-align:center;">${escapeHtml(it.name)}</div>
-      <p class="hint" style="text-align:center;">${escapeHtml(it.set_name||it.set||'')}${it.cn?' · #'+escapeHtml(it.cn):''} · ${escapeHtml(condName)}${it.binder?' · '+escapeHtml(binderName(it.binder)||''):''}</p>
+      <p class="hint" style="text-align:center;">${escapeHtml(it.set_name||it.set||'')}${it.cn?' · #'+escapeHtml(it.cn):''} · ${escapeHtml(condName)}${colLangTag(it) ? ' · ' + escapeHtml(colLangTag(it)) : ''}${it.binder?' · '+escapeHtml(binderName(it.binder)||''):''}</p>
       <div class="action-row" style="margin:10px 0;">
         <button class="ghost-btn" id="ciQminus">−</button>
         <span style="align-self:center;min-width:44px;text-align:center;font-family:'JetBrains Mono',monospace;">×${it.qty}</span>
@@ -21221,6 +21245,22 @@ function renderColItemSheet(idx){
   });
   el.querySelector('#ciCloseSheet').addEventListener('click', closeTopOverlay);
 }
+/* 4.181: the language of a copy. The printing stays the same; where Scryfall
+   knows that printing in the language, its picture is used. */
+const COL_LANGS = [['en', 'English'], ['de', 'Deutsch'], ['fr', 'Fran\u00E7ais'], ['it', 'Italiano'], ['es', 'Espa\u00F1ol'], ['pt', 'Portugu\u00EAs'], ['ja', '\u65E5\u672C\u8A9E'], ['ko', '\uD55C\uAD6D\uC5B4'], ['ru', '\u0420\u0443\u0441\u0441\u043A\u0438\u0439'], ['zhs', '\u7B80\u4F53\u4E2D\u6587'], ['zht', '\u7E41\u9AD4\u4E2D\u6587'], ['ph', 'Phyrexian']];
+function colLangRowHtml(){ return `<div class="adv-row"><label>${appLang() === 'nl' ? 'Taal' : 'Language'}</label><select id="acLang" class="col-select">${COL_LANGS.map(([k, l])=>`<option value="${k}">${l}</option>`).join('')}</select></div>`; }
+function colLangTag(it){ return it && it.lang && it.lang !== 'en' ? String(it.lang).toUpperCase() : ''; }
+async function colLangApply(slim, lang, tryImg){
+  if(!lang || lang === 'en' || !COL_LANGS.some(x=>x[0] === lang)) return slim;
+  slim.lang = lang;
+  if(tryImg && slim.set && slim.cn){
+    try{
+      const r = await sfFetch(`${SF_BASE}/cards/${encodeURIComponent(slim.set)}/${encodeURIComponent(slim.cn)}/${lang}`);
+      if(r.ok){ const c = await r.json(); const im = c && c.lang === lang ? (cardImageMedRaw(c) || '') : ''; if(im) slim.img = im; }
+    }catch(e){}
+  }
+  return slim;
+}
 /* ---- Add to collection: printing, condition, amount, binder ---- */
 function openColAddCardSheet(){
   let el = document.getElementById('colAddSheet');
@@ -21259,7 +21299,14 @@ function openColAddCardSheet(){
   };
   let casT = null;
   document.getElementById('casQ').addEventListener('keydown', e=>{ if(e.key === 'Enter'){ clearTimeout(casT); doS(); } });
-  document.getElementById('casQ').addEventListener('input', ()=>{ clearTimeout(casT); casT = setTimeout(()=>{ if((document.getElementById('casQ')?.value || '').trim().length >= 3) doS(); }, 450); });
+  // 4.181: the live list (price at the right, the card itself at two hits or fewer); a pick opens the add window
+  const pick = async (name)=>{
+    const i = document.getElementById('casQ'); if(i){ i.value = name; try{ i.blur(); }catch(e){} }
+    clearTimeout(casT);
+    try{ const r = await sfFetch(`${SF_BASE}/cards/named?exact=${encodeURIComponent(name)}`, 0, false, false, true); if(r.ok){ openAddToCollection(await r.json()); return; } }catch(e){}
+    doS();
+  };
+  try{ wireNameSuggest(document.getElementById('casQ'), allCardNamesFor, pick); }catch(e){}
   requestAnimationFrame(()=>{ try{ document.getElementById('casQ').focus(); }catch(e){} });
 }
 /* Several cards into the collection at once (a multi-select's ＋ menu): one
@@ -21285,6 +21332,7 @@ function openAddManyToCollection(cards, onDone, many){
         <select id="acCond" class="col-select">${COL_CONDS.map(([k,l])=>`<option value="${k}" ${k==='NM'?'selected':''}>${l}</option>`).join('')}</select>
       </div>
       <div class="adv-row"><label>Foil</label><label class="ac-foil"><input type="checkbox" id="acFoil"> ✨ Foil</label></div>
+      ${colLangRowHtml()}
       <div class="adv-row"><label>${trS('Amount (each)')}</label>
         <div class="action-row" style="margin:0;">
           <button class="ghost-btn" id="acQminus" style="flex:none;width:44px;">\u2212</button>
@@ -21326,7 +21374,7 @@ function openAddManyToCollection(cards, onDone, many){
     const cond = document.getElementById('acCond').value;
     const qty = Math.max(1, +document.getElementById('acQty').value || 1);
     const memo = {};
-    const foil = !!document.getElementById('acFoil')?.checked;
+    const foil = !!document.getElementById('acFoil')?.checked, lang = document.getElementById('acLang')?.value;
     for(const card of cards){
       const slim = colFoilSlim(slimForCollection(card), card, foil || !!card._scanFoil);
       if(binder0 === '__wants__'){
@@ -21336,7 +21384,8 @@ function openAddManyToCollection(cards, onDone, many){
       }
       const binder = binder0 === '__auto__' ? await routeBinder({ ...slim, cond, qty }, memo) : binder0;
       const ownPic = String(slim.img || '').slice(0, 5) === 'data:';   // 4.173: a scanned proxy with its own photo
-      const same = ownPic ? null : state.collection.items.find(x=>x.name===slim.name && x.set===slim.set && x.cn===slim.cn && x.cond===cond && !!x.foil===!!slim.foil && (x.binder||null)===(binder||null) && String(x.img || '').slice(0, 5) !== 'data:');
+      await colLangApply(slim, lang, !ownPic && cards.length <= 20);
+      const same = ownPic ? null : state.collection.items.find(x=>x.name===slim.name && x.set===slim.set && x.cn===slim.cn && x.cond===cond && !!x.foil===!!slim.foil && (x.binder||null)===(binder||null) && (x.lang || 'en') === (slim.lang || 'en') && String(x.img || '').slice(0, 5) !== 'data:');
       if(same) same.qty += qty;
       else state.collection.items.unshift({ ...slim, cond, qty, binder, addedAt: Date.now() });
       state.collection.wantsManual = state.collection.wantsManual.filter(w=>w.name!==slim.name);
@@ -21515,25 +21564,9 @@ function scanFootFirst(lines){
   }
   return hit;
 }
-/* 4.155: cards since 2014 say it themselves at the foot: "ECL \u2022 EN" is a
-   normal card, "ECL \u2605 EN" a foil one. 1 = a star read between set and
-   language, -1 = a dot, 0 = neither */
-function scanFoilMark(lines){
-  const ix = scanSetCnIndex(); if(!ix || !lines.length) return 0;
-  const low = lines._footTop != null ? lines.filter(l=>l.cy >= lines._footTop) : lines;
-  const U = low.slice(-6).map(l=>l.t).join('\n').toUpperCase();
-  const re = /(?:^|[^A-Z0-9])([A-Z0-9]{3,5})[ \t]*([^\sA-Z0-9]{1,2})[ \t]*(?:EN|DE|FR|IT|ES|SP|PT|JA|JP|KO|RU|ZH|CS|CT|PH)(?![A-Z])/g;
-  let m, out = 0;
-  while((m = re.exec(U))){
-    if(!ix.sets.has(m[1])) continue;
-    if(/[\u2605\u2606\u2729-\u2730\u22C6\u2726\u2731-\u2736*+]/.test(m[2])) out = 1;
-    else if(!out && /[\u2022\u00B7.\u2219\u25CF\u2027\u00B0\-]/.test(m[2])) out = -1;
-  }
-  return out;
-}
 function scanRead(f){
   const r = scanRead0(f);
-  if(r){ try{ r.fm = scanFoilMark(r._lines || []); }catch(e){ r.fm = 0; } delete r._lines; }
+  if(r) delete r._lines;
   return r;
 }
 function scanRead0(f){
@@ -21815,7 +21848,7 @@ function scanEntryOf(c){
   const iu = c.image_uris || (c.card_faces && c.card_faces[0] && c.card_faces[0].image_uris) || {};
   const eur = c.prices && c.prices.eur != null && c.prices.eur !== '' ? +c.prices.eur : null;
   const ef = c.prices && c.prices.eur_foil != null && c.prices.eur_foil !== '' ? +c.prices.eur_foil : null;
-  return { n: c.name, s: c.set || '', cn: c.collector_number || '', id: c.id || '', eur: isNaN(eur) ? null : eur, ef: ef == null || isNaN(ef) ? null : ef, img: iu.small || iu.normal || cardImageMed(c) || '' };
+  return { n: c.name, s: c.set || '', cn: c.collector_number || '', id: c.id || '', r: c.rarity || '', eur: isNaN(eur) ? null : eur, ef: ef == null || isNaN(ef) ? null : ef, img: iu.small || iu.normal || cardImageMed(c) || '' };
 }
 /* 4.22: the toast sits on the card's text box and stays there until that
    spot shows another card; it fades while the spot shows nothing (a page
@@ -21982,15 +22015,13 @@ function scanFoilMove(k){
    and more often than the dot). The \u2728 button undoes it. */
 function scanFoilSee(cell, r, i){
   const lk = cell.lock; if(!lk || lk.foil) return;
-  if(r && r.fm > 0) lk.star = (lk.star || 0) + 1; else if(r && r.fm < 0) lk.dot = (lk.dot || 0) + 1;
-  const star = (lk.star || 0) >= 2 && (lk.star || 0) > (lk.dot || 0);
-  const sig = (star ? 's' : '') + lk.lvl + (lk.guess ? 'g' : '') + lk.k;
+  const sig = lk.lvl + (lk.guess ? 'g' : '') + lk.k;
   if(lk._fs === sig) return;   // nothing new to weigh
   lk._fs = sig;
   const it = scanListGet().find(x=>x.k === lk.k); if(!it || it.f) return;
   let fin = null; try{ const p = (lpPrintsFor({ name: it.n }) || []).find(x=>x.id === it.id); fin = p && p.finishes; }catch(e){}
-  const known = fin && fin.length, only = known && !fin.includes('nonfoil'), can = !known || fin.some(x=>x !== 'nonfoil');
-  if(!((only && !lk.guess) || (star && can))) return;
+  const only = fin && fin.length && !fin.includes('nonfoil');
+  if(!only || lk.guess) return;   // 4.181: only a printing that exists in foil alone; the star at the foot is no longer read (too unreliable)
   const tw = scanFoilMove(lk.k); if(!tw) return;
   lk.foil = 1; lk.k = tw.k;
   scanCellToast(i || 0, tw, false); scanPaintList(tw.k);
@@ -22446,6 +22477,7 @@ function scanPaintList(fresh){
   box.innerHTML = l.length ? l.slice().reverse().map(it=>`<div class="sc-row${it.k === fresh ? ' new' : ''}" data-sk="${it.k}">
       ${it.shot && shots[it.k] ? `<button type="button" class="sc-ph${it.own ? ' on' : ''}" data-so="${it.k}" title="${phT}" aria-label="${phT}" aria-pressed="${!!it.own}"><img src="${escapeHtml(it.own ? shots[it.k] : (it.img || shots[it.k]))}" alt=""><i>${SCAN_CAM}</i></button>` : it.img ? `<img src="${escapeHtml(it.img)}" alt="" loading="lazy">` : ''}
       <div class="sc-tx" data-sp="${it.k}"><b>${escapeHtml(it.n)}</b><span>${it.f ? '<em class="sc-foil">\u2728 Foil</em> \u00B7 ' : ''}${escapeHtml(String(it.s || '').toUpperCase())}${it.cn ? ' #' + escapeHtml(it.cn) : ''}${it.g ? `<em class="sc-guess" title="${T('Versie gegokt: tik om te kiezen', 'Printing guessed: tap to choose')}">?</em>` : ''}${scanEur(it) != null ? ' \u00B7 ' + fmtEur(scanEur(it)) : ''}</span></div>
+      ${it.s ? `<span class="sc-set">${setIcoHtml(it.s, it.r)}</span>` : ''}
       <div class="sc-q"><button type="button" class="sc-fb${it.f ? ' on' : ''}" data-sf="${it.k}" title="${it.f ? T('Eén terug naar normaal', 'One back to normal') : T('Eén als foil', 'One as foil')}">\u2728</button><button type="button" data-sm="${it.k}">\u2212</button><i>${it.q || 1}</i><button type="button" data-sa="${it.k}">\uFF0B</button></div>
     </div>`).join('') : `<div class="sc-empty">${_sc && _sc.grid ? T('Houd een bindervel in beeld.', 'Hold a binder page in view.') : T('Houd een kaart in het kader.', 'Hold a card inside the frame.')}</div>`;
   const c = document.getElementById('scCount'); if(c) c.textContent = n ? `${n} \u00B7 ` : '';
@@ -22865,13 +22897,15 @@ async function openAddToCollection(card){
     <main style="padding:14px;">
     <div class="panel-card">
       <div class="panel-h"><span class="ib">${ICONS.collection}</span>Add to collection</div>
-      <div style="text-align:center;margin:6px 0 10px;"><img class="${wbClass(card)}" src="${cardImageMed(card)}" alt="${escapeHtml(card.name)}" style="width:120px;"></div>
+      <div style="text-align:center;margin:6px 0 10px;"><img id="acImg" class="${wbClass(card)}" src="${cardImageMed(card)}" alt="${escapeHtml(card.name)}" style="width:120px;"></div>
       <p class="hint" style="margin-bottom:8px;text-align:center;">${escapeHtml(card.name)}</p>
+      <button type="button" class="ghost-btn" id="acPic" style="width:100%;margin:0 0 10px;">${inlIco('camera')}<span class="ac-pic-t">${trS('Use your own image…')}</span></button><input type="file" id="acPicFile" accept="image/*" style="display:none;">
       <div class="adv-row"><label>Printing</label><div id="acPdBox">${printsDropdownHtml('acPd', [card], 0, true)}</div></div>
       <div class="adv-row" style="margin-top:10px;"><label>Condition</label>
         <select id="acCond" class="col-select">${COL_CONDS.map(([k,l])=>`<option value="${k}" ${k==='NM'?'selected':''}>${l}</option>`).join('')}</select>
       </div>
       <div class="adv-row"><label>Foil</label><label class="ac-foil"><input type="checkbox" id="acFoil"> ✨ Foil</label></div>
+      ${colLangRowHtml()}
       <div class="adv-row"><label>Amount</label>
         <div class="action-row" style="margin:0;">
           <button class="ghost-btn" id="acQminus" style="flex:none;width:44px;">−</button>
@@ -22898,8 +22932,20 @@ async function openAddToCollection(card){
     const box = document.getElementById('acPdBox');
     if(!box) return;
     box.innerHTML = printsDropdownHtml('acPd', prints, sel, loadingPrints);
-    wirePrintsDropdown(box, 'acPd', (i)=>{ sel = i; paintPd(); });
+    wirePrintsDropdown(box, 'acPd', (i)=>{ sel = i; paintPd(); paintPic(); });
   };
+  // 4.181: your own picture for this copy (a photo or a file), as on a card in a deck
+  let ownPic = null;
+  const paintPic = ()=>{
+    const im = document.getElementById('acImg'), b = document.querySelector('#acPic .ac-pic-t');
+    if(im) im.src = ownPic || cardImageMed(prints[sel] || card);
+    if(b) b.textContent = ownPic ? (appLang() === 'nl' ? 'Eigen afbeelding weghalen' : 'Remove your own image') : trS('Use your own image…');
+  };
+  document.getElementById('acPic')?.addEventListener('click', ()=>{ if(ownPic){ ownPic = null; paintPic(); return; } document.getElementById('acPicFile')?.click(); });
+  document.getElementById('acPicFile')?.addEventListener('change', async (e)=>{
+    const f = e.target.files && e.target.files[0]; e.target.value = ''; if(!f) return;
+    try{ ownPic = await processCustomCardImage(f); paintPic(); }catch(err){ toast(appLang() === 'nl' ? 'Die afbeelding lukt niet.' : 'That image did not work.'); }
+  });
   paintPd();
   if(card.prints_search_uri){
     try{
@@ -22948,7 +22994,9 @@ async function openAddToCollection(card){
       if(state.screen==='collection') render();
       return;
     }
-    const same = state.collection.items.find(x=>x.name===slim.name && x.set===slim.set && x.cn===slim.cn && x.cond===cond && !!x.foil===!!slim.foil && (x.binder||null)===(binder||null));
+    await colLangApply(slim, document.getElementById('acLang')?.value, !ownPic);
+    if(ownPic) slim.img = ownPic;
+    const same = ownPic ? null : state.collection.items.find(x=>x.name===slim.name && x.set===slim.set && x.cn===slim.cn && x.cond===cond && !!x.foil===!!slim.foil && (x.binder||null)===(binder||null) && (x.lang || 'en') === (slim.lang || 'en') && String(x.img || '').slice(0, 5) !== 'data:');
     if(same){ same.qty += qty; }
     else state.collection.items.unshift({ ...slim, cond, qty, binder, addedAt: Date.now() });
     state.collection.wantsManual = state.collection.wantsManual.filter(w=>w.name!==slim.name);
@@ -25282,6 +25330,16 @@ function colDeckKeep(){
   rest.forEach((n, name)=>hold(name, n));
   _colKeepC = { t: Date.now(), m: keep };
   return keep;
+}
+/* 4.181: the mark on a collection tile: copies in decks / copies you have.
+   Gold while one is still free, red when the decks hold them all. The sign
+   is a deck: two cards, one behind the other. */
+const DECK_MARK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9.5" y="2" width="11" height="15.5" rx="2.2" fill="none" stroke="currentColor" stroke-width="2.2"/><rect x="3.5" y="6.5" width="11" height="15.5" rx="2.2" fill="currentColor"/></svg>';
+function colUseMarkHtml(it){
+  let k = 0; try{ k = colDeckKeep().get(it) || 0; }catch(e){}
+  if(!k) return '';
+  const q = it.qty || 1, nl = appLang() === 'nl'; k = Math.min(k, q);
+  return `<span class="card-badges"><i class="cb cb-own col-use${k >= q ? ' all' : ''}" title="${nl ? `${k} van ${q} in je decks` : `${k} of ${q} in your decks`}">${DECK_MARK_SVG}${k}/${q}</i></span>`;
 }
 /* a friend sees what is free in a binder: what you have, less what your decks use */
 function binderShareItems(bid){
@@ -42462,6 +42520,38 @@ function bracketLimits(b){
   if(b === 4) return { gc: R.gc4, fm: R.fm4, xt: null, c2: null, mld: 0 };
   return { gc: null, fm: null, xt: null, c2: null, mld: null };
 }
+/* 4.181: a tap on a line chart opens it large and lying down (on a phone
+   held upright the stage is turned a quarter). The chart itself moves into
+   the stage, so its own drawing and reading keep working; chartFx gives the
+   place of a touch along the chart, turned or not. */
+function chartFx(e, el){ const q = el.getBoundingClientRect(); return el.closest('.chb-rot') ? (e.clientY - q.top) / (q.height || 1) : (e.clientX - q.left) / (q.width || 1); }
+function chartBigWire(el, mode){
+  if(!el || el._cbW) return; el._cbW = 1; el.dataset.big = mode || 'scale';
+  let p = null;
+  el.addEventListener('pointerdown', (e)=>{ p = { x: e.clientX, y: e.clientY, t: Date.now() }; });
+  el.addEventListener('pointerup', (e)=>{ const q = p; p = null; if(!q || el.closest('#chartBig')) return; if(Math.abs(e.clientX - q.x) > 8 || Math.abs(e.clientY - q.y) > 8 || Date.now() - q.t > 450) return; chartBigOpen(el); });
+}
+function chartBigOpen(el){
+  if(!el || !el.parentNode || document.getElementById('chartBig')) return;
+  const rot = !isDesk() && innerHeight > innerWidth, SW = rot ? innerHeight : innerWidth, SH = rot ? innerWidth : innerHeight, nl = appLang() === 'nl';
+  const ov = document.createElement('div'); ov.id = 'chartBig'; ov.className = 'chb' + (rot ? ' chb-rot' : '');
+  ov.innerHTML = `<div class="chb-stage" style="width:${SW}px;height:${SH}px;${rot ? `transform:translateX(${innerWidth}px) rotate(90deg);` : ''}"><div class="chb-fit"></div><button type="button" class="chb-x" title="${nl ? 'Sluiten' : 'Close'}" aria-label="${nl ? 'Sluiten' : 'Close'}">\u2715</button></div>`;
+  document.body.appendChild(ov);
+  const fit = ov.querySelector('.chb-fit'), ph = document.createComment('chart'), st = el.style;
+  const keep = { w: st.width, mw: st.maxWidth, tf: st.transform, to: st.transformOrigin, m: st.margin };
+  const h0 = el.offsetHeight || 200, w0 = el.offsetWidth || 320, AW = SW - 76, AH = SH - 32;
+  el.parentNode.insertBefore(ph, el); fit.appendChild(el);
+  st.margin = '0'; st.maxWidth = 'none';
+  if(el.dataset.big === 'fit'){ const w = Math.min(AW, AH * w0 / h0); st.width = Math.round(w) + 'px'; }   // the picture keeps its shape
+  else { const k = Math.max(1, Math.min(AH / h0, 2.6)); st.width = Math.round(AW / k) + 'px'; st.transformOrigin = '0 0'; st.transform = 'scale(' + k.toFixed(3) + ')'; fit.style.width = AW + 'px'; fit.style.height = Math.round(h0 * k) + 'px'; }   // a chart of a fixed height: drawn wider, then enlarged
+  const close = ()=>{
+    st.width = keep.w; st.maxWidth = keep.mw; st.transform = keep.tf; st.transformOrigin = keep.to; st.margin = keep.m;
+    try{ if(ph.parentNode) ph.parentNode.insertBefore(el, ph); }catch(e){}
+    ph.remove(); ov.remove();
+  };
+  pushOverlay('chartBig', close);
+  ov.querySelector('.chb-x').addEventListener('click', (e)=>{ e.stopPropagation(); closeTopOverlay(); });
+}
 /* ── Price history ─ the daily breadcrumbs the recorder has been leaving
    since v421, drawn as a brass line. Young histories say so honestly. ── */
 function priceHistOf(name){
@@ -42481,7 +42571,8 @@ function openPriceHistory(card, key){
   if(ex) ex.remove();
   const el = document.createElement('div');
   el.className = 'overlay'; el.id = 'phOverlay';
-  const pts = priceHistOf(card._k);
+  let pts = priceHistOf(card._k), trendOn = false;
+  if(_key.startsWith('__col:') && _key !== '__col:__wants__'){ try{ const tp = colTrendPts(_key.slice(6)); if(tp){ pts = tp; trendOn = true; } }catch(e){} }   // 4.181
   let body, chart = null;
   if(pts.length < 2){
     body = `<div class="empty-note" style="padding:24px 12px;text-align:center;">${pts.length ? 'One price point so far (' + dmy(pts[0][0]) + ' · €' + Number(pts[0][1]).toFixed(2) + ').' : 'No history yet.'}<br>Recording runs daily as prices load — the line grows from here.</div>`;
@@ -42520,7 +42611,7 @@ function openPriceHistory(card, key){
     </svg>
     <div id="phTip" style="position:absolute;display:none;pointer-events:none;background:var(--pop-bg);border:1.5px solid var(--pop-line);border-radius:8px;padding:5px 9px;font-size:13px;line-height:1.35;white-space:nowrap;box-shadow:0 6px 16px rgba(0,0,0,0.45);color:var(--ink-text);"></div>
     </div>
-    <p class="hint" style="text-align:center;">${pts.length} ${appLang() === 'nl' ? 'dagen' : 'daily points'} · €${Number(pts[0][1]).toFixed(2)} → €${Number(pts[pts.length - 1][1]).toFixed(2)}<br><span style="font-size:12px;">${appLang() === 'nl' ? 'Tik op de lijn om een dag te lezen.' : 'Tap the line to read a day.'}</span></p>`;
+    <p class="hint" style="text-align:center;">${pts.length} ${appLang() === 'nl' ? 'dagen' : 'daily points'} · €${Number(pts[0][1]).toFixed(2)} → €${Number(pts[pts.length - 1][1]).toFixed(2)}<br><span style="font-size:12px;">${appLang() === 'nl' ? 'Tik voor groot. Sleep om een dag te lezen.' : 'Tap for large. Slide to read a day.'}${trendOn ? infoBtnHtml(appLang() === 'nl' ? 'Alleen prijsveranderingen van wat je nu hebt. Kaarten toevoegen of weghalen telt niet mee.' : 'Only price changes of what you have now. Adding or removing cards does not count.') : ''}</span></p>`;
   }
   let movers = '';
   if(_key.startsWith('__col:')){
@@ -42570,10 +42661,10 @@ function openPriceHistory(card, key){
   if(box){
     const svg = box.querySelector('svg'), tip = box.querySelector('#phTip');
     const guide = box.querySelector('#phGuide'), dot = box.querySelector('#phDot');
-    const show = (clientX)=>{
+    const show = (e)=>{
       const r = svg.getBoundingClientRect();
       if(!r.width) return;
-      const vx = (clientX - r.left) / r.width * chart.W;
+      const vx = chartFx(e, svg) * chart.W;
       let i = 0;
       chart.xs.forEach((xx, k)=>{ if(Math.abs(xx - vx) < Math.abs(chart.xs[i] - vx)) i = k; });
       const px = chart.xs[i], py = chart.ys[i];
@@ -42587,8 +42678,9 @@ function openPriceHistory(card, key){
       const tx = fx < 0.18 ? '0%' : fx > 0.82 ? '-100%' : '-50%';
       tip.style.transform = `translate(${tx}, ${fy < 0.4 ? '14px' : 'calc(-100% - 14px)'})`;
     };
-    box.addEventListener('pointerdown', e=>{ show(e.clientX); });
-    box.addEventListener('pointermove', e=>{ if(e.buttons || e.pointerType === 'touch') show(e.clientX); });
+    box.addEventListener('pointerdown', e=>{ show(e); });
+    box.addEventListener('pointermove', e=>{ if(e.buttons || e.pointerType === 'touch') show(e); });
+    chartBigWire(box, 'fit');
   }
 }
 /* ── Deck prices ─ the price in a deck's cap opens this page. ─────────────
@@ -49993,6 +50085,50 @@ async function prefetchBudgetData(d){
       }
     }
   }catch(e){}
+}
+/* 4.181: the collection's chart shows what PRICES did, not what you added.
+   Per day the app keeps, for the whole collection and for each binder, how
+   much the cards you held changed in price (colTrend.d); the chart ends at
+   today's value and walks back over those changes. snap = each copy's
+   price at the last look. A scope without days yet is seeded from the old
+   daily totals, where a jump of more than 5% in a day counts as cards
+   added or removed. */
+let _colTrend = null, _colTrendAt = 0, _colTrendT = null;
+function colTrendGet(){
+  if(!_colTrend){ try{ _colTrend = JSON.parse(localStorage.getItem(LS_PREFIX + 'colTrend') || 'null'); }catch(e){ _colTrend = null; } if(!_colTrend || typeof _colTrend !== 'object') _colTrend = {}; if(!_colTrend.d) _colTrend.d = {}; }
+  return _colTrend;
+}
+function colTrendKey(it){ return it.name + '|' + (it.set || '') + '|' + (it.cn || '') + '|' + (it.foil ? 1 : 0) + '|' + (it.lang || ''); }
+function colTrendNote(force){
+  const now = Date.now(); if(!force && now - _colTrendAt < 60000) return; _colTrendAt = now;
+  const t = colTrendGet(), day = new Date().toISOString().slice(0, 10), snap = {}, dl = {}, r2 = (v)=>Math.round(v * 100) / 100;
+  (state.collection.items || []).forEach(it=>{
+    if(!it || it.eur == null) return; const k = colTrendKey(it); snap[k] = it.eur;
+    const was = t.snap ? t.snap[k] : null; if(was == null || was === it.eur) return;
+    const ch = (it.eur - was) * (it.qty || 1); dl.all = (dl.all || 0) + ch; if(it.binder) dl[it.binder] = (dl[it.binder] || 0) + ch;
+  });
+  const scopes = new Set(['all'].concat((state.collection.binders || []).map(b=>b.id)));
+  scopes.forEach(sc=>{
+    let a = t.d[sc];
+    if(!a){   // the old daily totals, less the days cards came or went
+      const raw = priceHistOf('__col:' + sc); a = t.d[sc] = [];
+      raw.forEach((p, i)=>{ if(p[0] === day) return; const prev = i ? raw[i - 1][1] : 0, df = i ? p[1] - prev : 0; a.push([p[0], prev > 0 && Math.abs(df) <= prev * 0.05 ? r2(df) : 0]); });
+    }
+    const last = a[a.length - 1], v = dl[sc] || 0;
+    if(last && last[0] === day) last[1] = r2(last[1] + v); else { a.push([day, r2(v)]); if(a.length > 30) a.splice(0, a.length - 30); }
+  });
+  Object.keys(t.d).forEach(sc=>{ if(!scopes.has(sc)) delete t.d[sc]; });
+  t.snap = snap;
+  clearTimeout(_colTrendT);
+  _colTrendT = setTimeout(()=>{ try{ localStorage.setItem(LS_PREFIX + 'colTrend', JSON.stringify(_colTrend)); }catch(e){} }, 1500);
+}
+function colTrendPts(scope){
+  colTrendNote(true);
+  const a = colTrendGet().d[scope]; if(!a || !a.length) return null;
+  let v = (state.collection.items || []).reduce((x, it)=>x + (scope === 'all' || it.binder === scope ? (it.eur || 0) * (it.qty || 1) : 0), 0);
+  const out = [];
+  for(let i = a.length - 1; i >= 0; i--){ out.unshift([a[i][0], Math.round(v * 100) / 100]); v -= a[i][1]; }
+  return out;
 }
 /* Value-over-time foundation: every cheapest-price write leaves a daily
    breadcrumb per card, 30 days deep, saved debounced. The graphs arrive
@@ -60340,7 +60476,8 @@ function wireDeckCourse(d){
     if(at >= 0){ const rt = at > N * .7; h += `<line x1="${xx(at)}" x2="${xx(at)}" y1="${TP}" y2="${H - BT}" stroke="var(--ink-text)" stroke-opacity=".6"/>`; const vs = A.filter(x=>x[0][at] != null).map(x=>x[0][at]), hi = Math.max(...vs); A.forEach(([a, k])=>{ if(a[at] == null) return; const up = a[at] === hi && !(vs.length > 1 && vs[0] === vs[1] && k === C[1]); h += `<circle cx="${xx(at)}" cy="${yy(a[at])}" r="4.5" fill="${k}" stroke="var(--ink-2)" stroke-width="2"/><text class="v" x="${xx(at) + (rt ? -9 : 9)}" y="${Math.max(11, yy(a[at]) + (up ? -9 : 19))}" text-anchor="${rt ? 'end' : 'start'}">${a[at]}</text>`; }); }
     c.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" aria-hidden="true">${h}</svg>`;
   };
-  const mv = (e)=>{ const q = c.getBoundingClientRect(), W = c.clientWidth, i = Math.max(0, Math.min(N, Math.round(((e.clientX - q.left) / (q.width || 1) * W - L) / (W - L - R) * N))); if(i !== at){ at = i; draw(); } };
+  const mv = (e)=>{ const W = c.clientWidth, i = Math.max(0, Math.min(N, Math.round((chartFx(e, c) * W - L) / (W - L - R) * N))); if(i !== at){ at = i; draw(); } };
+  chartBigWire(c, 'scale');   // 4.181
   let down = false;
   c.addEventListener('pointerdown', (e)=>{ down = true; try{ c.setPointerCapture(e.pointerId); }catch(_){} mv(e); });
   c.addEventListener('pointermove', (e)=>{ if(down || e.pointerType === 'mouse') mv(e); });
@@ -60688,7 +60825,8 @@ function openProGame(id, back){   // back: what to show again when this page clo
     sh.querySelector('.gp-read').innerHTML = P.map((p, i)=>`<button type="button" data-gpp="${i}">${av(i, n > 4 ? 32 : 38)}<b></b><em>${escapeHtml(p.name)}</em></button>`).join('');
     readout();
     const to = (j)=>{ j = Math.max(0, Math.min(last, j)); if(j === cur && !from) return; cur = j; readout(); still(); };
-    const mv = (e)=>{ const q = ch.getBoundingClientRect(), W = ch.clientWidth, x = (e.clientX - q.left) / (q.width || 1) * W; to(Math.round((x - L) / (W - L - R) * last)); };
+    const mv = (e)=>{ const W = ch.clientWidth, x = chartFx(e, ch) * W; to(Math.round((x - L) / (W - L - R) * last)); };
+    chartBigWire(ch, 'scale');   // 4.181
     let down = false;
     ch.addEventListener('pointerdown', (e)=>{ down = true; try{ ch.setPointerCapture(e.pointerId); }catch(_){} mv(e); });
     ch.addEventListener('pointermove', (e)=>{ if(down || e.pointerType === 'mouse') mv(e); });
