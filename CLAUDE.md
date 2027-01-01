@@ -138,7 +138,8 @@ Lukt dat ook niet, zeg het de maker dan eerlijk en vraag of hij toch wil pushen.
 - **Meldingen** (in de app en push): zeggen per soort waar ze over gaan, en een tik opent de juiste plek in de app.
 - **Definities** (door de maker bevestigd; houd je eraan bij alles wat je bouwt):
   - **In gebruik:** een exemplaar dat in een main deck zit, de commander meegerekend. Maybeboard en sideboard tellen niet.
-  - **Want:** een kaart die vaker in de main decks zit dan in de collectie, welke printing ook. In Instellingen kiest de speler of alle decks meetellen of alleen decks met een ster.
+  - **Want:** een kaart die vaker in de main decks zit dan in de collectie, welke printing ook. Bij de Wants-map (lang indrukken) kiest de speler of alle decks meetellen of alleen decks met een ster.
+  - **Gebruikt collectie:** een schakelaar op een deck of zijn map, standaard uit. Staat hij ergens aan, dan tellen alleen decks waar hij aan staat mee voor In gebruik, Wants, de tekens op kaarten, de verkooplijst en wat een vriend als vrij ziet. Staat hij nergens aan, dan telt elk deck mee. In de code: `deckHoldsCopies()`.
   - **Over:** wat je hebt, min wat in gebruik, beloofd of uitgeleend is. Alleen dat komt op de verkooplijst.
   - **Beloofd:** een exemplaar in een verstuurd of geaccepteerd ruilverzoek.
   - **Bewaard deck van een ander:** telt niet mee voor Wants en niet als in gebruik.
