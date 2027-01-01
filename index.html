@@ -5306,7 +5306,12 @@ html:not(.desk) .app > main.xt-tiles > #kbHelpCell{display:none !important;}
 .app > main.xt-tiles > .settings-section.xt-grp-h{background:none !important;border:none !important;box-shadow:none !important;padding:10px 6px 0 !important;font-size:11px;font-weight:600;letter-spacing:0.18em;text-transform:uppercase;color:var(--sub-text);-webkit-text-fill-color:var(--sub-text);}
 /* 4.50: the + and the bell on card tiles are easier to hit */
 .add-btn.add-btn-slim{min-width:42px;height:36px;font-size:18px;border-radius:10px;}
-.want-bell{min-width:40px;height:36px;border-radius:18px;font-size:13.5px;}
+.want-bell{min-width:38px;height:38px;bottom:8px;border-radius:19px;font-size:13.5px;justify-content:center;box-sizing:border-box;}
+/* 4.194: without an alert it is a circle the size of the + beside it, with the bell in its middle */
+.want-bell:not(.on){width:38px;padding:0;}
+.want-bell:not(.on) svg{width:19px;height:19px;}
+.want-bell.on{padding:0 11px;}
+.want-bell.on svg{width:16px;height:16px;margin-right:0;}
 .xt-tiles .xt-tile .xt-chev{flex:0 0 auto;width:20px;height:20px;color:var(--sub-text);}
 .xt-upd{flex:0 0 auto;width:44px;height:44px;margin:-6px -4px -6px 0;padding:0;border:none;background:none;color:var(--brass);display:flex;align-items:center;justify-content:center;border-radius:50%;cursor:pointer;}
 .xt-upd svg{width:24px;height:24px;}
@@ -13393,10 +13398,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.193';
+const APP_VERSION = '4.194';
 const CHANGELOG_NOTES = {
-  en: ['Wants: only decks using the collection', 'Wants info says which decks count'],
-  nl: ['Wants: alleen decks met je collectie', 'Uitleg bij Wants noemt welke decks']
+  en: ['Price alert: the page stays put', 'Wants: + leaves the list where it was', 'Alert bell is round, beside the +'],
+  nl: ['Prijsalert: de pagina blijft staan', 'Wants: + laat de lijst op zijn plek', 'Alertbelletje is rond, naast de +']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -13405,6 +13410,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2027-01-01';
 const CHANGELOG_HISTORY = [
+  { v: '4.193', d: '2027-01-01', en: ['Wants: only decks using the collection', 'Wants info says which decks count'], nl: ['Wants: alleen decks met je collectie', 'Uitleg bij Wants noemt welke decks'] },
   { v: '4.192', d: '2027-01-01', en: ['Deck off the collection: no count marks', 'Count marks skip decks off collection', 'Tap a mark: only decks on collection', 'Sell list skips decks off collection', 'Budget gets ready quietly, once a week', 'Scryfall: calmer when a deck opens'], nl: ['Deck zonder collectie: geen tekens', 'Tekens tellen alleen collectie-decks', 'Tik op teken: alleen collectie-decks', 'Verkooplijst telt alleen die decks', 'Budget bereidt stil voor, 1× per week', 'Scryfall: rustiger bij openen deck'] },
   { v: '4.191', d: '2027-01-01', en: ['Binder menu: visibility is a slider', 'Wants menu: visibility is a slider', 'Collection: All cards and Wants first', 'Swiping pages starts without a wait', 'Swipe pages: a short drag is enough', 'A second quick swipe is no longer lost'], nl: ['Mapmenu: zichtbaarheid is een schuifje', 'Wants-menu: zichtbaarheid als schuifje', 'Collectie: Alle kaarten en Wants eerst', 'Vegen tussen pagina’s start direct', 'Pagina’s vegen: kort slepen is genoeg', 'Een tweede veeg gaat niet meer verloren'] },
   { v: '4.190', d: '2027-01-01', en: ['Tile menus read bottom-up on the phone', 'Deck and folder: settings in one menu', 'Settings: visibility, collection, life', 'A folder can be Public too', 'Deck menu: Set format is gone', 'Binder menu looks like the deck menu', 'Binder: own picture under cover art', 'Friends: My profile wears your banner', 'Friends: switch to show you offline', 'Friends: tap your ID to copy it'], nl: ['Tegelmenu’s lezen van onder naar boven', 'Deck en map: instellingen in één menu', 'Instellingen: zichtbaar, collectie, life', 'Een map kan nu ook Openbaar zijn', 'Deckmenu: Format kiezen is weg', 'Mapmenu ziet eruit als het deckmenu', 'Map: eigen plaatje onder Kies omslag', 'Vrienden: Mijn profiel met je banner', 'Vrienden: schakelaar Toon mij offline', 'Vrienden: tik op je ID om te kopiëren'] },
@@ -20979,13 +20985,16 @@ function fitColTileHeight(){
     let h = 0;
     for(const t of grid.children){
       const r = t.getBoundingClientRect();
-      if(r.height > 0 && r.bottom > 0 && r.top < window.innerHeight){ h = Math.max(h, r.height); }
+      if(r.height > 0 && r.bottom > 0 && r.top < window.innerHeight){
+        const inf = t.querySelector('.col-tile-info');   // 4.194: only a tile that is really drawn; one still held back shows the old guess
+        if(!inf || inf.getBoundingClientRect().height > 0) h = Math.max(h, r.height);
+      }
       if(h && r.top > window.innerHeight) break;
     }
     // The placeholder size is the CONTENT box: borders and padding come on top.
     const t0 = grid.firstElementChild, cs = t0 ? getComputedStyle(t0) : null;
     const extra = cs ? ['borderTopWidth','borderBottomWidth','paddingTop','paddingBottom'].reduce((a, k)=>a + (parseFloat(cs[k]) || 0), 0) : 0;
-    if(h > 60) document.querySelectorAll('.col-grid').forEach(g=>g.style.setProperty('--col-tile-h', (h - extra).toFixed(2) + 'px'));
+    if(h > 60) document.documentElement.style.setProperty('--col-tile-h', (h - extra).toFixed(2) + 'px');   // 4.194: on the root, so a redraw keeps it
   }catch(e){}
 }
 window.addEventListener('resize', ()=>{ if(state.screen === 'collection') fitColTileHeight(); });
@@ -20994,6 +21003,8 @@ function wireCollectionPage(){
   if(state.colFilter && state.colFilter.binder === COL_SELL) wireSell();   // 4.136
   if(state.colFilter && state.colFilter.binder === COL_FB) wireColFb();   // 4.18: plus the page's own search, filter and sort below
   requestAnimationFrame(()=>requestAnimationFrame(fitColTileHeight));
+  // 4.194: once more when the fonts are in: a tile measured in the stand-in font is a fraction off, and on a long list that adds up
+  if(!state._colFitFonts){ state._colFitFonts = true; try{ document.fonts.addEventListener('loadingdone', ()=>{ if(state.screen === 'collection') requestAnimationFrame(fitColTileHeight); }); }catch(e){} }
   ensureBinderFaces();
   document.querySelectorAll('[data-brinfo]').forEach(btn=>{
     const stop = (e)=>e.stopPropagation();
@@ -21114,10 +21125,7 @@ function wireCollectionPage(){
     if(el){ el.focus(); const v=el.value; el.value=''; el.value=v; }
   }, 380); }); }
   const wireWantTiles = (root)=>{
-  root.querySelectorAll('[data-wantbell]').forEach(btn=>{
-    btn.addEventListener('pointerdown', (e)=>e.stopPropagation());
-    btn.addEventListener('click', (e)=>{ e.stopPropagation(); e.preventDefault(); openPriceWatchSheet(btn.dataset.wantbell); });
-  });
+  root.querySelectorAll('[data-wantbell]').forEach(pwPillWire);
   root.querySelectorAll('[data-wanthave]').forEach(btn=>{
     btn.addEventListener('pointerdown', (e)=>e.stopPropagation());
     btn.addEventListener('click', (e)=>{ e.stopPropagation(); e.preventDefault(); wantGotIt(btn.dataset.wanthave); });
@@ -21465,7 +21473,7 @@ async function wantGotIt(name){
     saveCollection();
     if(pwAll()[slim.name]){ delete pwAll()[slim.name]; pwSave(); }
     toast(`${slim.name} \u2192 ${brBinderName(bid)}`);
-    if(state.screen === 'collection') render();
+    if(state.screen === 'collection') colRenderKeep(slim.name);   // 4.194: the list stays where it was
   }, { noCustom: true });
 }
 async function wantCardFor(name){
@@ -56090,6 +56098,42 @@ function pwPillHtml(name){
   if(pwHit(name)) return `<button type="button" class="want-bell on hit" data-wantbell="${nm}">✓ ${pwEur(pwNow(name))}</button>`;
   return `<button type="button" class="want-bell on" data-wantbell="${nm}">${ICONS.bell}${pwEur(w.max)}</button>`;
 }
+/* 4.194: draw the Wants page again and leave the reader where they were. A card on screen keeps its place; the
+   scroll position alone does not do that, because the rows above are drawn at a guessed height first. */
+function colRenderKeep(skip){
+  let key = null, top = 0;
+  const tiles = ()=>Array.from(document.querySelectorAll('.col-grid .want-tile')), nameOf = t=>{ const b = t.querySelector('[data-wantbell]'); return b ? b.dataset.wantbell : null; };
+  try{
+    if(state.screen === 'collection'){
+      // the first one in the page's own order: when a card leaves, the ones before it do not move
+      for(const t of tiles()){ const r = t.getBoundingClientRect(), k = nameOf(t); if(k && k !== skip && r.bottom > 60 && r.top < window.innerHeight - 60){ key = k; top = r.top; break; } }
+    }
+  }catch(e){}
+  const y = window.scrollY;
+  render();
+  if(key == null){ try{ window.scrollTo(0, y); }catch(e){} return; }
+  const put = ()=>{ try{ const t = tiles().find(x=>nameOf(x) === key); if(t){ const d = t.getBoundingClientRect().top - top; if(Math.abs(d) > 0.5) window.scrollBy(0, d); } }catch(e){} };
+  // the rows settle over a few frames (held-back tiles get their real height): follow until they rest, and let go at the first touch
+  put();
+  let left = 36, stop = false; const off = ()=>{ stop = true; };
+  ['touchstart', 'pointerdown', 'wheel', 'keydown'].forEach(k=>window.addEventListener(k, off, { once: true, passive: true, capture: true }));
+  const step = ()=>{ if(stop || state.screen !== 'collection') return; put(); if(--left > 0) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+function pwPillWire(btn){
+  btn.addEventListener('pointerdown', (e)=>e.stopPropagation());
+  btn.addEventListener('click', (e)=>{ e.stopPropagation(); e.preventDefault(); openPriceWatchSheet(btn.dataset.wantbell); });
+}
+/* 4.194: an alert set or taken off changes only its own button. The whole page was drawn again for it, and on a
+   long Wants list that sent the reader to the foot (the rows above are drawn at a guessed height first). */
+function pwPillRefresh(name){
+  document.querySelectorAll('.want-bell').forEach(b=>{
+    if(b.dataset.wantbell !== name) return;
+    const t = document.createElement('template'); t.innerHTML = pwPillHtml(name);
+    const nb = t.content.firstElementChild; if(!nb) return;
+    pwPillWire(nb); b.replaceWith(nb);
+  });
+}
 function openPriceWatchSheet(name){
   const nl = appLang() === 'nl', w = pwAll()[name], now = pwNow(name);
   document.getElementById('pwSheet')?.remove();
@@ -56124,12 +56168,12 @@ function openPriceWatchSheet(name){
     try{ document.activeElement && document.activeElement.blur(); }catch(e){}
     pwAll()[name] = { max: Math.round(v * 100) / 100, t: Date.now() };
     pwSave();
-    after = ()=>{ render(); toast(nl ? `Alert gezet: ${name} onder ${pwEur(v)}.` : `Alert set: ${name} under ${pwEur(v)}.`); };
+    after = ()=>{ pwPillRefresh(name); toast(nl ? `Alert gezet: ${name} onder ${pwEur(v)}.` : `Alert set: ${name} under ${pwEur(v)}.`); };
     close();
   });
   el.querySelector('#pwOff')?.addEventListener('click', ()=>{
     delete pwAll()[name]; pwSave();
-    after = ()=>render();
+    after = ()=>pwPillRefresh(name);
     close();
   });
 }
