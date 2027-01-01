@@ -13393,10 +13393,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.192';
+const APP_VERSION = '4.193';
 const CHANGELOG_NOTES = {
-  en: ['Deck off the collection: no count marks', 'Count marks skip decks off collection', 'Tap a mark: only decks on collection', 'Sell list skips decks off collection', 'Budget gets ready quietly, once a week', 'Scryfall: calmer when a deck opens'],
-  nl: ['Deck zonder collectie: geen tekens', 'Tekens tellen alleen collectie-decks', 'Tik op teken: alleen collectie-decks', 'Verkooplijst telt alleen die decks', 'Budget bereidt stil voor, 1× per week', 'Scryfall: rustiger bij openen deck']
+  en: ['Wants: only decks using the collection', 'Wants info says which decks count'],
+  nl: ['Wants: alleen decks met je collectie', 'Uitleg bij Wants noemt welke decks']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -13405,6 +13405,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2027-01-01';
 const CHANGELOG_HISTORY = [
+  { v: '4.192', d: '2027-01-01', en: ['Deck off the collection: no count marks', 'Count marks skip decks off collection', 'Tap a mark: only decks on collection', 'Sell list skips decks off collection', 'Budget gets ready quietly, once a week', 'Scryfall: calmer when a deck opens'], nl: ['Deck zonder collectie: geen tekens', 'Tekens tellen alleen collectie-decks', 'Tik op teken: alleen collectie-decks', 'Verkooplijst telt alleen die decks', 'Budget bereidt stil voor, 1× per week', 'Scryfall: rustiger bij openen deck'] },
   { v: '4.191', d: '2027-01-01', en: ['Binder menu: visibility is a slider', 'Wants menu: visibility is a slider', 'Collection: All cards and Wants first', 'Swiping pages starts without a wait', 'Swipe pages: a short drag is enough', 'A second quick swipe is no longer lost'], nl: ['Mapmenu: zichtbaarheid is een schuifje', 'Wants-menu: zichtbaarheid als schuifje', 'Collectie: Alle kaarten en Wants eerst', 'Vegen tussen pagina’s start direct', 'Pagina’s vegen: kort slepen is genoeg', 'Een tweede veeg gaat niet meer verloren'] },
   { v: '4.190', d: '2027-01-01', en: ['Tile menus read bottom-up on the phone', 'Deck and folder: settings in one menu', 'Settings: visibility, collection, life', 'A folder can be Public too', 'Deck menu: Set format is gone', 'Binder menu looks like the deck menu', 'Binder: own picture under cover art', 'Friends: My profile wears your banner', 'Friends: switch to show you offline', 'Friends: tap your ID to copy it'], nl: ['Tegelmenu’s lezen van onder naar boven', 'Deck en map: instellingen in één menu', 'Instellingen: zichtbaar, collectie, life', 'Een map kan nu ook Openbaar zijn', 'Deckmenu: Format kiezen is weg', 'Mapmenu ziet eruit als het deckmenu', 'Map: eigen plaatje onder Kies omslag', 'Vrienden: Mijn profiel met je banner', 'Vrienden: schakelaar Toon mij offline', 'Vrienden: tik op je ID om te kopiëren'] },
   { v: '4.189', d: '2027-01-01', en: ['Deck box icon is wider still'], nl: ['Deckbox-icoon is nog iets breder'] },
@@ -18922,7 +18923,7 @@ function openDeckSetMenu(d, at){
     visTriItem(()=>deckVis(d), (k)=>deckSetVis(d, k)),
     {label:useCollLabel(), sw:true, on:deckUsesCollection(d), fn:(on)=>{   // the deck's own choice goes before its folder's
       delete d.useColl; if(deckUsesCollection(d) !== !!on) d.useColl = on ? 1 : 0;
-      scheduleSave(d); state._useQty = null; }},
+      scheduleSave(d); state._useQty = null; try{ _trM.clear(); _trNd = null; _needAll = null; }catch(e){} }},   // 4.193: Wants follow
     {label:lifeSwLabel(), sw:true, on:deckInLife(d), fn:(on)=>{   // 4.187: the deck's own choice goes before its folder's
       delete d.life; if(deckInLife(d) !== !!on) d.life = on ? 1 : 0;
       scheduleSave(d); try{ if(profKey(false)) profPublishSoon(); }catch(e){} }}
@@ -18973,7 +18974,7 @@ function openFolderSetMenu(id, at){
     visTriItem(()=>folderVis(id), (k)=>folderSetVis(id, k)),
     {label:useCollLabel(), sw:true, on:isF ? !!fp().useColl : !!f.useColl, fn:(on)=>{
       if(isF) putF('useColl', on); else { if(on) f.useColl = true; else delete f.useColl; saveFolders(); }
-      state._useQty = null; }},   // 4.47: the owned badges recount
+      state._useQty = null; try{ _trM.clear(); _trNd = null; _needAll = null; }catch(e){} }},   // 4.47: the owned badges recount; 4.193: Wants follow
     {label:lifeSwLabel(), sw:true, on:isF ? !fp().noLife : !f.noLife, fn:(on)=>{   // 4.187
       if(isF) putF('noLife', !on); else { if(on) delete f.noLife; else f.noLife = true; saveFolders(); try{ if(profKey(false)) profPublishSoon(); }catch(e){} } }}
   ], { bu: true, same: true });
@@ -19699,7 +19700,9 @@ function binderName(id){
    belong to the main deck; maybeboard, sideboard and basic lands do not
    count. Which decks count is a setting: all of them, or those with a star.
    What you added or took off by hand sticks. */
-function wantDecks(){ const l = (state.decksIndex || []).filter(d=>d && !d.collected); return state.collection.wantsFrom === 'fav' ? l.filter(d=>d && d.fav) : l; }
+/* 4.193: a deck that does not use the collection asks nothing of it either: it makes no Wants (as it holds no
+   copies, 4.192). With "Uses collection" on nowhere, every deck counts as before. */
+function wantDecks(){ const l = (state.decksIndex || []).filter(d=>d && !d.collected && deckHoldsCopies(d)); return state.collection.wantsFrom === 'fav' ? l.filter(d=>d && d.fav) : l; }
 function mainNeed(decks){
   const m = new Map();
   decks.forEach(d=>{ const dn = d.name || 'Untitled deck';
@@ -19739,7 +19742,7 @@ function openWantsSet(){
   const el = xSheet('wantsSetSheet', `<div class="xn-acts"><button type="button" class="primary-btn" data-xclose>${T('Klaar', 'Done')}</button></div>
     <p class="hint" style="margin:0;" id="wsN">${w.reduce((a, x)=>a + x.qty, 0)} ${T('kaarten op je Wants', 'cards on your Wants')}${fav && !n ? ' \u00b7 ' + T('geen deck heeft een ster', 'no deck has a star') : ''}</p>
     <div class="seg">${[['', T('Alle decks', 'All decks')], ['fav', T('Met ster', 'With a star') + ` (${n})`]].map(([v, t])=>`<button type="button" class="${(v === 'fav') === fav ? 'active' : ''}" data-wsf="${v}">${t}</button>`).join('')}</div>
-    <div class="bc-head"><div><b>${T('Welke decks tellen mee?', 'Which decks count?')} ${infoBtnHtml(T('Een kaart staat op je Wants als hij vaker in je main decks zit dan in je collectie, welke printing ook. De commander telt mee. Maybeboard, sideboard, basislanden en decks die je van een ander bewaarde niet.', 'A card is on your Wants when your main decks hold more copies than your collection, whatever the printing. The commander counts. Maybeboard, sideboard, basic lands and decks you saved from someone else do not.'))}</b></div></div>`, 9000);
+    <div class="bc-head"><div><b>${T('Welke decks tellen mee?', 'Which decks count?')} ${infoBtnHtml(T('Een kaart staat op je Wants als hij vaker in je main decks zit dan in je collectie, welke printing ook. De commander telt mee. Maybeboard, sideboard, basislanden en decks die je van een ander bewaarde niet.' + (collDecksOnly() ? ' Alleen decks die je collectie gebruiken tellen mee.' : ''), 'A card is on your Wants when your main decks hold more copies than your collection, whatever the printing. The commander counts. Maybeboard, sideboard, basic lands and decks you saved from someone else do not.' + (collDecksOnly() ? ' Only decks that use your collection count.' : '')))}</b></div></div>`, 9000);
   el.querySelectorAll('[data-wsf]').forEach(b=>b.addEventListener('click', ()=>{ if(b.dataset.wsf) state.collection.wantsFrom = 'fav'; else delete state.collection.wantsFrom; try{ _trM.clear(); _trNd = null; }catch(e){} saveCollection(); if(state.screen === 'collection'){ try{ const y = window.scrollY; render(); window.scrollTo(0, y); }catch(e){} } openWantsSet(); }));
 }
 /* 4.99: the Set filter lists the sets of the cards on THIS page (it always
