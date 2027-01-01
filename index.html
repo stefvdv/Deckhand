@@ -10862,6 +10862,16 @@ let _sfCoolUntil = 0, _sfFastFails = 0;
    (search, named, random, collection) -- the 80ms cadence is for the rest.
    Those four keep at least SF_HEAVY_GAP apart; still one lane, one at a time. */
 const SF_HEAVY_GAP = 560;
+/* 4.192: a search nobody is waiting for (warming up Budget, refreshing a remembered answer: the caller says
+   "quiet") keeps 1.5 s from the card request before it. And the lookups sent as a POST (prices, printings) take a turn on the same clock: they
+   went around it, so a deck that was priced while its searches ran asked more than twice a second all the same. */
+const SF_QUIET_GAP = 1500;
+function _sfHeavyReserve(quiet){
+  const gap = Math.max(SF_HEAVY_GAP * (_sfCooling() ? 2 : 1), quiet ? SF_QUIET_GAP : 0), now = Date.now();
+  const at = Math.max(now, _sfHeavyAt + gap);
+  _sfHeavyAt = at;
+  return { at, wait: at - now };
+}
 let _sfHeavyAt = 0, _sfFastErrRun = 0;
 function _sfIsHeavy(url){ return /\/cards\/(search|named|random|collection)\b/.test(String(url)); }
 function _sfCooling(){ return Date.now() < _sfCoolUntil; }
@@ -11163,7 +11173,7 @@ async function _bulkNamedServe(url){
     return { ok: true, status: 200, _bulk: true, json: async ()=>card, text: async ()=>JSON.stringify(card) };
   }catch(e){ return null; }
 }
-function sfFetch(url, attempt, bg, fresh, front){
+function sfFetch(url, attempt, bg, fresh, front, quiet){
   // 1.126: paused by Scryfall -- answer at once, never knock
   if(sfPaused()){
     if(/\/cards\/named\?/.test(String(url))) return _bulkNamedServe(url).then(r=>r || sfPausedResponse(), ()=>sfPausedResponse());
@@ -11174,12 +11184,12 @@ function sfFetch(url, attempt, bg, fresh, front){
   if(_netDown && /\/cards\/named\?/.test(String(url))){
     return _bulkNamedServe(url).then(r=>{
       if(r){ try{ sfJournal('BULK 200 (offline) ' + String(url).replace(/^https?:\/\/[^/]*/, '').slice(0, 70)); }catch(e){} return r; }
-      return _sfEnqueue(url, attempt, bg, fresh, front);
+      return _sfEnqueue(url, attempt, bg, fresh, front, quiet);
     });
   }
-  return _sfEnqueue(url, attempt, bg, fresh, front);
+  return _sfEnqueue(url, attempt, bg, fresh, front, quiet);
 }
-function _sfEnqueue(url, attempt, bg, fresh, front){
+function _sfEnqueue(url, attempt, bg, fresh, front, quiet){
   // `front` puts the job at the head of its lane: still strictly one request
   // at a time at the same 80ms cadence — only the ORDER changes. Used for
   // what the person is looking at right now (the open card sheet's rulings
@@ -11187,7 +11197,7 @@ function _sfEnqueue(url, attempt, bg, fresh, front){
   return new Promise((resolve, reject)=>{
     let _screen = '';
     try{ _screen = state.screen || ''; }catch(e){}
-    const job = { url, attempt: attempt || 0, bg: !!bg, fresh: !!fresh, born: Date.now(), screen: _screen, resolve, reject };
+    const job = { url, attempt: attempt || 0, bg: !!bg, fresh: !!fresh, quiet: !!(quiet && bg), born: Date.now(), screen: _screen, resolve, reject };
     const lane = job.bg ? _sfQ.lo : _sfQ.hi;
     if(front) lane.unshift(job); else lane.push(job);
     _sfPump();
@@ -11233,6 +11243,7 @@ async function _sfPump(){
         if(myGen !== _sfGen) return;
       }
       const job = _sfQ.hi.length ? _sfQ.hi.shift() : _sfQ.lo.shift();
+      if(!job) continue;   // 4.192: the lanes were emptied while this loop waited (a page was left)
       if(sfPaused()){ _sfAnswerPaused(job); continue; }   // 1.126 (a retry queued before the pause)
       if(Date.now() - job.born > 90000){
         const served = /\/cards\/named\?/.test(String(job.url)) ? await _bulkNamedServe(job.url) : null;
@@ -11240,11 +11251,19 @@ async function _sfPump(){
         continue;
       }
       if(_sfIsHeavy(job.url)){
-        const wait = _sfHeavyAt + SF_HEAVY_GAP * (_sfCooling() ? 2 : 1) - Date.now();
-        if(wait > 0) await new Promise(r=>setTimeout(r, wait));
-        _sfHeavyAt = Date.now();
+        const quiet = !!job.quiet;
+        const before = _sfHeavyAt, slot = _sfHeavyReserve(quiet);
+        let wait = slot.wait, bumped = false;
+        while(wait > 0){
+          const step = quiet ? Math.min(wait, 120) : wait;
+          await new Promise(r=>setTimeout(r, step));
+          wait -= step; _sfBeat = Date.now();
+          if(myGen !== _sfGen) break;
+          if(quiet && wait > 0 && _sfQ.hi.length){ bumped = true; break; }   // what the player waits for goes first
+        }
         _sfBeat = Date.now();
         if(myGen !== _sfGen){ (job.bg ? _sfQ.lo : _sfQ.hi).unshift(job); return; }
+        if(bumped){ if(_sfHeavyAt === slot.at) _sfHeavyAt = before; _sfQ.lo.unshift(job); continue; }
       }
       const t0 = Date.now();
       let res = null, err = null;
@@ -12341,7 +12360,7 @@ function sellItems(){
   if(!S.deck){
     const pins = new Map(), rest = new Map();
     // 4.138: in use = in a main deck, the commander with it; not the maybeboard, not a deck you saved from someone else
-    (state.decksIndex || []).forEach(d=>{ const dd = getDeck(d.id) || d; if(dd.collected || d.collected) return; deckLeaders(dd).concat(dd.cards || []).forEach(c=>{ if(!c || !c.name || !by.has(c.name)) return;
+    (state.decksIndex || []).forEach(d=>{ const dd = getDeck(d.id) || d; if(dd.collected || d.collected || !deckHoldsCopies(dd)) return; deckLeaders(dd).concat(dd.cards || []).forEach(c=>{ if(!c || !c.name || !by.has(c.name)) return;
       if(c.pin && c.set){ const k = c.name + '|' + c.set + '|' + (c.collector_number || ''), p = pins.get(k); if(p) p.n++; else pins.set(k, { c, n: 1 }); } else rest.set(c.name, (rest.get(c.name) || 0) + 1); }); });
     pins.forEach(p=>hold(p.c.name, p.n, it=>it.set === p.c.set && String(it.cn || '') === String(p.c.collector_number || '')));
     rest.forEach((n, name)=>hold(name, n));
@@ -12629,11 +12648,17 @@ function ownedQty(name){
 function deckUseQty(name){
   if(!state._useQty){
     const m = new Map(), add = (c)=>{ if(c && c.name) m.set(c.name, (m.get(c.name) || 0) + 1); };
-    (state.decksIndex || []).forEach(d=>{ if(!d || d._view || d.collected) return; try{ if(!deckUsesCollection(d)) return; }catch(e){} (d.cards || []).forEach(add); try{ deckLeaders(d).forEach(add); }catch(e){} });   // 4.47: only decks that use the collection, like the proxy sheet
-    state._useQty = m;
+    let any = false;
+    (state.decksIndex || []).forEach(d=>{ if(!d || d._view || d.collected) return; try{ if(!deckUsesCollection(d)) return; }catch(e){} any = true; (d.cards || []).forEach(add); try{ deckLeaders(d).forEach(add); }catch(e){} });   // 4.47: only decks that use the collection, like the proxy sheet
+    state._useQty = m; state._anyUse = any;
   }
   return state._useQty.get(name) || 0;
 }
+/* 4.192: "Uses collection" decides which decks hold copies of your collection -- for the count marks on cards
+   (in a deck and in the collection), for the deck names a tap on a mark gives, for the sell list and for what a
+   friend sees as free. A player who has that switch on nowhere keeps what there was: every deck counts. */
+function collDecksOnly(){ if(!state._useQty) deckUseQty(''); return !!state._anyUse; }
+function deckHoldsCopies(d){ try{ return !collDecksOnly() || deckUsesCollection(d); }catch(e){ return true; } }
 function ownBadgeHtml(c){
   // 4.181: "free / owned". Green: a copy is free. Gold: you own it, but other
   // decks hold every copy. Red ring: a card of this deck you do not own.
@@ -12644,6 +12669,7 @@ function ownBadgeHtml(c){
     try{ uses = !cur.collected && deckUsesCollection(cur); }catch(e){ uses = !cur.collected; }
     mine = copiesIn(cur.cards, c.name); try{ mine += copiesIn(deckLeaders(cur), c.name); }catch(e){}
     if(uses) used -= mine;
+    if(!uses && !cur.collected && collDecksOnly()) return '';   // 4.192: this deck stays out of the collection: no count marks in it
   }
   if(!n){
     if(!mine || cur.collected || /\bBasic\b/.test(String(c.type_line || ''))) return '';
@@ -12659,6 +12685,7 @@ function deckHoldersOf(name){
   const out = [];
   (state.decksIndex || []).forEach(d=>{
     if(!d || d._view) return; const dd = getDeck(d.id) || d; if(dd.collected || d.collected) return;
+    if(!deckHoldsCopies(dd)) return;   // 4.192
     let n = 0; try{ n = copiesIn(dd.cards, name) + copiesIn(deckLeaders(dd), name); }catch(e){}
     if(n) out.push({ name: dd.name || d.name || 'Deck', n });
   });
@@ -12851,11 +12878,11 @@ async function _searchAndVerifyLegal(baseClause, sortOrder, limit, opts){
     if(_queryCache.has(qcKey)) return { results: _noUnset(_queryCache.get(qcKey).slice()), error: false };
     const disk = await qdbGet(qcKey);
     if(disk && (Date.now() - (disk.t||0)) < SWR_SERVE && Array.isArray(disk.v)){
-      if((Date.now() - (disk.t||0)) > QCACHE_TTL && !_qRevalidating.has(qcKey)){
+      if((Date.now() - (disk.t||0)) > (opts.ttl || QCACHE_TTL) && !_qRevalidating.has(qcKey)){
         // Stale but serviceable: hand it over now, re-run the search quietly in
         // the background lane so tomorrow's visit is fresh.
         _qRevalidating.add(qcKey);
-        searchAndVerifyLegal(baseClause, sortOrder, limit, Object.assign({}, opts, {_revalidate:true, bg:true, onPart:null, live:null}))
+        searchAndVerifyLegal(baseClause, sortOrder, limit, Object.assign({}, opts, {_revalidate:true, bg:true, quiet:true, onPart:null, live:null}))
           .catch(()=>{}).finally(()=>_qRevalidating.delete(qcKey));
       }
       _queryCache.set(qcKey, disk.v);
@@ -12887,7 +12914,7 @@ async function _searchAndVerifyLegal(baseClause, sortOrder, limit, opts){
       if(opts.live && !opts.live()) return { results: out.slice(), error: true };   // 4.109: another search took over
       guard++;
       let res = null;
-      try{ res = await sfFetch(next, 0, !!opts.bg); }
+      try{ res = await sfFetch(next, 0, !!opts.bg, false, false, !!opts.quiet); }
       catch(e){ return { results: out.slice(), error: true }; }   // dead line: ANSWER, never throw
       if(!res.ok){
         if(opts.all && res.superseded) return { results: out.slice(), error: true };   // the page was left: not an answer
@@ -12956,7 +12983,7 @@ async function _searchAndVerifyLegal(baseClause, sortOrder, limit, opts){
   const grab = async (u)=>{   // 4.109: with opts.all every page, not only the first
     const data = [];
     for(let next = u, p = 0; next && p < (opts.all ? 9 : 1); p++){
-      const res = await sfFetch(next, 0, !!opts.bg);
+      const res = await sfFetch(next, 0, !!opts.bg, false, false, !!opts.quiet);
       if(!res.ok){ if(res.status === 404) break; throw (res.status === 400 ? 'BAD_QUERY' : res.status); }
       const dd = await res.json();
       (dd.data || []).forEach(c=>data.push(c));
@@ -13366,10 +13393,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.191';
+const APP_VERSION = '4.192';
 const CHANGELOG_NOTES = {
-  en: ['Binder menu: visibility is a slider', 'Wants menu: visibility is a slider', 'Collection: All cards and Wants first', 'Swiping pages starts without a wait', 'Swipe pages: a short drag is enough', 'A second quick swipe is no longer lost'],
-  nl: ['Mapmenu: zichtbaarheid is een schuifje', 'Wants-menu: zichtbaarheid als schuifje', 'Collectie: Alle kaarten en Wants eerst', 'Vegen tussen pagina’s start direct', 'Pagina’s vegen: kort slepen is genoeg', 'Een tweede veeg gaat niet meer verloren']
+  en: ['Deck off the collection: no count marks', 'Count marks skip decks off collection', 'Tap a mark: only decks on collection', 'Sell list skips decks off collection', 'Budget gets ready quietly, once a week', 'Scryfall: calmer when a deck opens'],
+  nl: ['Deck zonder collectie: geen tekens', 'Tekens tellen alleen collectie-decks', 'Tik op teken: alleen collectie-decks', 'Verkooplijst telt alleen die decks', 'Budget bereidt stil voor, 1× per week', 'Scryfall: rustiger bij openen deck']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -13378,6 +13405,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2027-01-01';
 const CHANGELOG_HISTORY = [
+  { v: '4.191', d: '2027-01-01', en: ['Binder menu: visibility is a slider', 'Wants menu: visibility is a slider', 'Collection: All cards and Wants first', 'Swiping pages starts without a wait', 'Swipe pages: a short drag is enough', 'A second quick swipe is no longer lost'], nl: ['Mapmenu: zichtbaarheid is een schuifje', 'Wants-menu: zichtbaarheid als schuifje', 'Collectie: Alle kaarten en Wants eerst', 'Vegen tussen pagina’s start direct', 'Pagina’s vegen: kort slepen is genoeg', 'Een tweede veeg gaat niet meer verloren'] },
   { v: '4.190', d: '2027-01-01', en: ['Tile menus read bottom-up on the phone', 'Deck and folder: settings in one menu', 'Settings: visibility, collection, life', 'A folder can be Public too', 'Deck menu: Set format is gone', 'Binder menu looks like the deck menu', 'Binder: own picture under cover art', 'Friends: My profile wears your banner', 'Friends: switch to show you offline', 'Friends: tap your ID to copy it'], nl: ['Tegelmenu’s lezen van onder naar boven', 'Deck en map: instellingen in één menu', 'Instellingen: zichtbaar, collectie, life', 'Een map kan nu ook Openbaar zijn', 'Deckmenu: Format kiezen is weg', 'Mapmenu ziet eruit als het deckmenu', 'Map: eigen plaatje onder Kies omslag', 'Vrienden: Mijn profiel met je banner', 'Vrienden: schakelaar Toon mij offline', 'Vrienden: tik op je ID om te kopiëren'] },
   { v: '4.189', d: '2027-01-01', en: ['Deck box icon is wider still'], nl: ['Deckbox-icoon is nog iets breder'] },
   { v: '4.188', d: '2027-01-01', en: ['Scanner reads the card’s foot enlarged', 'Scanner: a number must be read twice', 'Android app 2.16 for the scanner', 'Laptop/tablet: new commander window', 'Commander window: decks as big tiles', 'Commander window: one search field', 'Commander window: smaller keyboard'], nl: ['Scanner leest voet van de kaart vergroot', 'Scanner: nummer moet twee keer kloppen', 'Android-app 2.16 voor de scanner', 'Laptop/tablet: nieuw commander-venster', 'Commander-venster: decks als tegels', 'Commander-venster: één zoekveld', 'Commander-venster: kleiner toetsenbord'] },
@@ -25885,7 +25913,7 @@ function colDeckKeep(){
     if(fits) take(l.filter(fits)); if(n > 0) take(l.slice().sort((a, b)=>(brItemEur(a) || 0) - (brItemEur(b) || 0)));
   };
   const pins = new Map(), rest = new Map();
-  (state.decksIndex || []).forEach(d=>{ const dd = getDeck(d.id) || d; if(dd.collected || d.collected) return; deckLeaders(dd).concat(dd.cards || []).forEach(c=>{ if(!c || !c.name || !by.has(c.name)) return;
+  (state.decksIndex || []).forEach(d=>{ const dd = getDeck(d.id) || d; if(dd.collected || d.collected || !deckHoldsCopies(dd)) return; deckLeaders(dd).concat(dd.cards || []).forEach(c=>{ if(!c || !c.name || !by.has(c.name)) return;
     if(c.pin && c.set){ const k = c.name + '|' + c.set + '|' + (c.collector_number || ''), p = pins.get(k); if(p) p.n++; else pins.set(k, { c, n: 1 }); } else rest.set(c.name, (rest.get(c.name) || 0) + 1); }); });
   pins.forEach(p=>hold(p.c.name, p.n, it=>it.set === p.c.set && String(it.cn || '') === String(p.c.collector_number || '')));
   rest.forEach((n, name)=>hold(name, n));
@@ -50459,12 +50487,23 @@ function addPairToDeckValidated(d, pr, refreshFn){
 async function postWithTimeout(url, body, ms){
   const toSf = /scryfall\.com/.test(String(url));
   if(toSf && sfPaused()) return sfPausedResponse();   // 1.126
+  // 4.192: it takes its turn on the clock of the card requests (never more than 6 s of waiting)
+  if(toSf && _sfIsHeavy(url)){
+    const slot = _sfHeavyReserve(false);
+    if(slot.wait > 0) await new Promise(r=>setTimeout(r, Math.min(slot.wait, 6000)));
+    if(sfPaused()) return sfPausedResponse();
+  }
   const ctl = new AbortController();
   const timer = setTimeout(()=>ctl.abort(), ms || 10000);
+  const t0 = Date.now(), path = String(url).replace(/^https?:\/\/[^/]*/, '').slice(0, 60);
   try{
     const r = await fetch(url, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body), signal: ctl.signal });
+    if(toSf){ try{ sfJournal('POST ' + r.status + ' ' + (Date.now() - t0) + 'ms ' + path); }catch(e){} }
     if(toSf && sfShouldPause(r)) sfStartPause(r);
     return r;
+  } catch(err){
+    if(toSf){ try{ sfJournal('POST ' + (err && err.name === 'AbortError' ? 'TIMEOUT' : 'ERR') + ' ' + (Date.now() - t0) + 'ms ' + path); }catch(e){} }
+    throw err;
   } finally {
     clearTimeout(timer);
   }
@@ -50878,23 +50917,31 @@ async function prefetchBudgetData(d){
     const idClause = d.admiral ? idClauseForDeck(d) : '';
     const poolCache = (state._budgetPoolCache = state._budgetPoolCache || {});
     const union = new Set(); Object.values(tags).forEach(a=>a.forEach(t=>union.add(t)));
+    /* 4.192: this is work nobody asked for yet, so it is done quietly: in the waiting lane, one search at a time and
+       well apart; what was found is kept for a week; and it stops when the deck is left (it goes on the next time).
+       Until now it asked some 25 searches in a row each day a deck was opened -- and Scryfall shut the door. */
+    const QUIET = { bg: true, quiet: true, ttl: 7 * 24 * 3600 * 1000 }, here = ()=>state.screen === 'decklist' && state.activeDeckId === d.id;
+    let left = false;
     await runLimited(Array.from(union), async (tag)=>{
       const ck = 'f' + BUDGET_FLOOR + '|' + idClause + '|' + tag;
-      if(poolCache[ck]) return;
+      if(poolCache[ck] || left) return;
+      if(!here() || sfPaused()){ left = true; return; }
       try{
-        const r = await searchAndVerifyLegal((idClause + ' eur<=' + BUDGET_FLOOR + ' otag:' + tag).trim(), 'edhrec', 60);
-        poolCache[ck] = ((r && r.results) || []).filter(x=>isNonlandFront(x) && !isBanned(x) && underLine(x));
+        const r = await searchAndVerifyLegal((idClause + ' eur<=' + BUDGET_FLOOR + ' otag:' + tag).trim(), 'edhrec', 60, QUIET);
+        if(r && !r.error) poolCache[ck] = ((r && r.results) || []).filter(x=>isNonlandFront(x) && !isBanned(x) && underLine(x));
       }catch(e){}
-    }, 2);
-    if(priced.some(isL)){
+    }, 1);
+    if(!left && priced.some(isL)){
       const ck = 'f' + BUDGET_FLOOR + '|' + idClause + '|land';
       if(!poolCache[ck]){
-        try{
-          const r = await searchAndVerifyLegal((idClause + ' t:land eur<=' + BUDGET_FLOOR).trim(), 'edhrec', 120);
-          poolCache[ck] = ((r && r.results) || []).filter(x=>!isBanned(x) && underLine(x));
+        if(!here() || sfPaused()) left = true;
+        else try{
+          const r = await searchAndVerifyLegal((idClause + ' t:land eur<=' + BUDGET_FLOOR).trim(), 'edhrec', 120, QUIET);
+          if(r && !r.error) poolCache[ck] = ((r && r.results) || []).filter(x=>!isBanned(x) && underLine(x));
         }catch(e){}
       }
     }
+    if(left) state._budgetPrefetched[d.id] = false;
   }catch(e){}
 }
 /* 4.181: the collection's chart shows what PRICES did, not what you added.
