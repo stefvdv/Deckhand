@@ -13398,10 +13398,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.194';
+const APP_VERSION = '4.195';
 const CHANGELOG_NOTES = {
-  en: ['Price alert: the page stays put', 'Wants: + leaves the list where it was', 'Alert bell is round, beside the +'],
-  nl: ['Prijsalert: de pagina blijft staan', 'Wants: + laat de lijst op zijn plek', 'Alertbelletje is rond, naast de +']
+  en: ['Binders: sort by card type', 'Card type: same order as the decklist', 'Also in friends’ shared collections'],
+  nl: ['Mappen: sorteren op kaarttype', 'Kaarttype: volgorde van de decklist', 'Ook bij gedeelde collecties']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -13410,6 +13410,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2027-01-01';
 const CHANGELOG_HISTORY = [
+  { v: '4.194', d: '2027-01-01', en: ['Price alert: the page stays put', 'Wants: + leaves the list where it was', 'Alert bell is round, beside the +'], nl: ['Prijsalert: de pagina blijft staan', 'Wants: + laat de lijst op zijn plek', 'Alertbelletje is rond, naast de +'] },
   { v: '4.193', d: '2027-01-01', en: ['Wants: only decks using the collection', 'Wants info says which decks count'], nl: ['Wants: alleen decks met je collectie', 'Uitleg bij Wants noemt welke decks'] },
   { v: '4.192', d: '2027-01-01', en: ['Deck off the collection: no count marks', 'Count marks skip decks off collection', 'Tap a mark: only decks on collection', 'Sell list skips decks off collection', 'Budget gets ready quietly, once a week', 'Scryfall: calmer when a deck opens'], nl: ['Deck zonder collectie: geen tekens', 'Tekens tellen alleen collectie-decks', 'Tik op teken: alleen collectie-decks', 'Verkooplijst telt alleen die decks', 'Budget bereidt stil voor, 1× per week', 'Scryfall: rustiger bij openen deck'] },
   { v: '4.191', d: '2027-01-01', en: ['Binder menu: visibility is a slider', 'Wants menu: visibility is a slider', 'Collection: All cards and Wants first', 'Swiping pages starts without a wait', 'Swipe pages: a short drag is enough', 'A second quick swipe is no longer lost'], nl: ['Mapmenu: zichtbaarheid is een schuifje', 'Wants-menu: zichtbaarheid als schuifje', 'Collectie: Alle kaarten en Wants eerst', 'Vegen tussen pagina’s start direct', 'Pagina’s vegen: kort slepen is genoeg', 'Een tweede veeg gaat niet meer verloren'] },
@@ -20225,12 +20226,12 @@ function binderRulesList(b){
    card type, and sorted by name, mana value or price (b.view). The grid is
    bottom-up, so the first group and the first card sit at the foot. */
 const BR_GROUPS = ['none', 'color', 'rarity', 'finish', 'type'];
-const BR_SORTS = ['name', 'price', 'priceLow', 'mv', 'release', 'new', 'qty'];   // 4.59: release date   // 4.14: more ways, and a sort button on the page
+const BR_SORTS = ['name', 'price', 'priceLow', 'mv', 'type', 'release', 'new', 'qty'];   // 4.195: card type   // 4.59: release date   // 4.14: more ways, and a sort button on the page
 function brViewLabels(){
   const nl = appLang() === 'nl';
   return {
     group: { none: nl ? 'Geen groepen' : 'No groups', color: nl ? 'Kleur(en)' : 'Color(s)', rarity: 'Rarity', finish: nl ? 'Foil / geen foil' : 'Foil / non-foil', type: nl ? 'Kaarttype' : 'Card type' },
-    sort: { name: nl ? 'Alfabetisch (A–Z)' : 'Alphabetical (A–Z)', mv: nl ? 'Mana value (laag–hoog)' : 'Mana value (low–high)', price: nl ? 'Prijs (hoog–laag)' : 'Price (high–low)',
+    sort: { name: nl ? 'Alfabetisch (A–Z)' : 'Alphabetical (A–Z)', mv: nl ? 'Mana value (laag–hoog)' : 'Mana value (low–high)', type: nl ? 'Kaarttype' : 'Card type', price: nl ? 'Prijs (hoog–laag)' : 'Price (high–low)',
       priceLow: nl ? 'Prijs (laag–hoog)' : 'Price (low–high)', release: nl ? 'Releasedatum (nieuwste eerst)' : 'Release date (newest first)', new: nl ? 'Nieuwst toegevoegd' : 'Newest added', qty: nl ? 'Meeste exemplaren' : 'Most copies' }
   };
 }
@@ -20272,8 +20273,32 @@ function brItemMv(it){
   }catch(e){}
   return null;
 }
+/* 4.195: sort by card type, in the decklist's own order (categoryOf): creatures, planeswalkers, battles, instants,
+   sorceries, artifacts, enchantments, lands, and the rest last. A land that is also something else is a land, as in
+   a Commander deck. A copy without a type line asks the card database on the device. */
+const BR_TYPE_SORT = ['Creature', 'Planeswalker', 'Battle', 'Instant', 'Sorcery', 'Artifact', 'Enchantment'];
+function brItemTypeLine(it){
+  if(it && it.type_line) return String(it.type_line);
+  try{
+    const ix = (typeof _bulkIdx !== 'undefined') ? _bulkIdx : null;
+    if(ix && ix.byName){
+      const nm = String((it && it.name) || '').toLowerCase();
+      const bc = ix.byName.get(nm) || (nm.indexOf(' // ') > 0 ? ix.byName.get(nm.slice(0, nm.indexOf(' // '))) : null);
+      if(bc && bc.tl) return String(bc.tl);
+    }
+  }catch(e){}
+  return '';
+}
+function brTypeRank(it){
+  const tl = brItemTypeLine(it).split('//')[0];
+  if(!tl.trim()) return BR_TYPE_SORT.length + 2;
+  if(/\bLand\b/.test(tl)) return BR_TYPE_SORT.length;
+  const i = BR_TYPE_SORT.findIndex(t=>tl.includes(t));
+  return i >= 0 ? i : BR_TYPE_SORT.length + 1;
+}
 function binderSortItems(items, sort){
   const nm = (a, b2)=>String(a.name || '').localeCompare(String(b2.name || ''));
+  if(sort === 'type'){ const rk = new Map(); items.forEach(it=>rk.set(it, brTypeRank(it))); return items.sort((a, b2)=>rk.get(a) - rk.get(b2) || nm(a, b2)); }
   if(sort === 'mv') return items.sort((a, b2)=>{ const x = brItemMv(a), y = brItemMv(b2); return (x == null ? 99 : x) - (y == null ? 99 : y) || nm(a, b2); });
   if(sort === 'price') return items.sort((a, b2)=>{ const x = brItemEur(a), y = brItemEur(b2); return (y == null ? -1 : y) - (x == null ? -1 : x) || nm(a, b2); });
   if(sort === 'priceLow') return items.sort((a, b2)=>{ const x = brItemEur(a), y = brItemEur(b2); return (x == null ? 1e9 : x) - (y == null ? 1e9 : y) || nm(a, b2); });
@@ -27385,7 +27410,7 @@ function sharedPageHtml(){
 /* ---------- 4.171: Shared collections: find a card in everything your friends share.
    The search bar and the normal advanced filter look through every binder
    your friends show you; a hit opens that card in that friend's binder. ---------- */
-const SHC_SORTS = ['name', 'price', 'priceLow', 'mv', 'release', 'qty'];
+const SHC_SORTS = ['name', 'price', 'priceLow', 'mv', 'type', 'release', 'qty'];
 const shcBlank = ()=>({ who: '', type: '', set: '', colors: {}, colorMode: 'all', rarity: {}, legal: '', eurMin: 0, eurMax: null });
 const _shc = { q: '', sort: 'name', adv: false, f: shcBlank(), mem: new Map(), busy: 0, cap: 120, fail: 0 };
 function shcFiltOn(){ const f = _shc.f; return !!(f.who || f.type || f.set || f.legal || f.eurMin > 0 || f.eurMax != null || Object.values(f.colors).some(Boolean) || Object.values(f.rarity).some(Boolean)); }
