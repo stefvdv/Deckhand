@@ -459,7 +459,7 @@ export async function onProfileApi(req, env, json, underLimit){
       const o = x.sender === pid ? x.recipient : x.sender, p = await getP(o);
       if(p) (x.sender === pid ? sent : inc).push({ pid: o, name: p.name || '', handle: o + '@deckhand', cpic: p.cpic || '', ...looks(p), t: x.t });
     }
-    return json({ ok: true, pid, now: Date.now(), friends: out, inc, out: sent, fed: who.acct ? await fedList(env, pid) : undefined, me: { name: me.name || '', handle: me.handle || '', address: who.acct ? pid + '@deckhand' : '', ...looks(me), ...about(me), joined: (await joinedOf(db, [pid]))[pid] || 0 } });
+    return json({ ok: true, pid, now: Date.now(), friends: out, inc, out: sent, fed: who.acct ? await fedList(env, pid) : undefined, me: { name: me.name || '', handle: me.handle || '', address: who.acct ? pid + '@deckhand' : '', ...looks(me), ...about(me), joined: (await joinedOf(db, [pid]))[pid] || 0, off: me.prefs && me.prefs.seen === false ? 1 : undefined } });   // 4.190: off = friends see me as offline (the seen switch)
   }
   if(a === 'deck'){
     const fp = String(body.pid || ''), id = String(body.id || '');
