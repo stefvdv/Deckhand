@@ -6544,13 +6544,23 @@ html:not(.desk) #cardSheetOverlay{animation:dhRise .22s cubic-bezier(.2,.8,.2,1)
 .cb-own.cb-used{background:linear-gradient(135deg, var(--gold), color-mix(in srgb, var(--gold) 58%, #000));color:#241A04;}
 .cb-own.cb-miss{width:22px;padding:0;background:#15100D;color:color-mix(in srgb, var(--danger) 62%, #fff);box-shadow:inset 0 0 0 2px var(--danger), 0 1px 4px rgba(0,0,0,0.55);}
 /* 4.181: on a collection tile, how many of these copies sit in decks */
-.col-use{gap:3px;background:linear-gradient(135deg, var(--gold), color-mix(in srgb, var(--gold) 58%, #000));color:#241A04;}
+.col-use{gap:3px;}   /* 4.201: green like the other count marks; red (.all) when the decks ask for more than you have */
 .col-use.all{background:linear-gradient(135deg, var(--danger), color-mix(in srgb, var(--danger) 55%, #000));color:#fff;}
 .col-use svg{width:12px;height:12px;flex:none;}
 /* 4.183: the count marks a size up, and a tap on one tells which decks hold the card */
 .cb-own{height:26px;min-width:26px;padding:0 8px;border-radius:13px;font-size:14.5px;position:relative;pointer-events:auto;cursor:pointer;-webkit-tap-highlight-color:transparent;}
 .cb-own::after{content:"";position:absolute;inset:-8px;}
 .cb-own.cb-miss{width:26px;}
+/* 4.201: red = no copy of the collection is left for this deck */
+.cb-own.cb-short{background:linear-gradient(135deg, var(--danger), color-mix(in srgb, var(--danger) 55%, #000));color:#fff;}
+/* 4.201: the decks a card is in, one a row, with a tick or a cross; as wide as the longest name needs */
+.toast.toast-list{left:3vw;right:3vw;width:fit-content;max-width:94vw;margin:0 auto;box-sizing:border-box;white-space:normal;transform:translateY(16px);padding:10px 16px;}
+.toast.toast-list.show{transform:translateY(-4px);}
+.tl-row{display:flex;align-items:center;gap:9px;min-width:0;line-height:1.5;}
+.tl-n{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.tl-m{flex:none;width:16px;text-align:center;font-style:normal;font-weight:900;font-size:15px;}
+.tl-m.ok{color:var(--rise);}
+.tl-m.no{color:color-mix(in srgb, var(--danger) 62%, #fff);}
 .col-use svg{width:14px;height:14px;}
 .vg-qty{font-size:15.5px;padding:3px 9px;}
 /* 4.182: why a card is in no binder */
@@ -10311,6 +10321,7 @@ setInterval(()=>{
 }, 250);
 function toast(msg, ms){
   const t = document.getElementById('toast');
+  t.classList.remove('toast-list');   // 4.201
   t.textContent = msg; t.classList.add('show');
   // Multi-line toasts (deck issues) get reading time proportional to length.
   const hold = typeof ms === 'number' && ms > 0 ? ms : Math.min(6500, 1700 + Math.max(0, String(msg).length - 40) * 30);
@@ -12675,41 +12686,76 @@ function deckUseQty(name){
    friend sees as free. A player who has that switch on nowhere keeps what there was: every deck counts. */
 function collDecksOnly(){ if(!state._useQty) deckUseQty(''); return !!state._anyUse; }
 function deckHoldsCopies(d){ try{ return !collDecksOnly() || deckUsesCollection(d); }catch(e){ return true; } }
-function ownBadgeHtml(c){
-  // 4.181: "free / owned". Green: a copy is free. Gold: you own it, but other
-  // decks hold every copy. Red ring: a card of this deck you do not own.
-  const n = ownedQty(c.name), nl = appLang() === 'nl';
-  let used = deckUseQty(c.name), mine = 0, uses = false;
-  const cur = state.screen === 'decklist' ? getDeck(state.activeDeckId) : null;
-  if(cur && !cur._view){
-    try{ uses = !cur.collected && deckUsesCollection(cur); }catch(e){ uses = !cur.collected; }
-    mine = copiesIn(cur.cards, c.name); try{ mine += copiesIn(deckLeaders(cur), c.name); }catch(e){}
-    if(uses) used -= mine;
-    if(!uses && !cur.collected && collDecksOnly()) return '';   // 4.192: this deck stays out of the collection: no count marks in it
+/* 4.201: the count mark reads "in decks / in your collection", and its colour says whether THIS deck has its copy.
+   The copies of the collection go to the decks the card has been in the longest; a move to the maybeboard or a
+   removal ends that time, also when the card comes back later.
+     green  the collection has a copy for every deck that plays the card
+     gold   too few copies, but this deck is one of the first: it has its copy
+     red    too few copies and none is left for this deck (or none in the collection at all)
+   Outside a deck (collection, search, maybeboard, someone else's deck) there is no gold: too few is red. */
+function cardSinceIn(d, name){
+  const log = d.changelog || [], sig = log.length + '|' + ((log[0] && log[0].ts) || 0);
+  if(!d._sinceM || d._sinceSig !== sig){
+    const m = new Map();
+    for(const e of log){   // newest first: the first entry of a name decides
+      if(!e || !e.name || e.undone || e.viaUndo || m.has(e.name)) continue;
+      const t = e.type;
+      if(t === 'add' || t === 'toMain' || t === 'admiral') m.set(e.name, e.ts || 0);
+      else if(t === 'remove' || t === 'toMaybe' || (t === 'admiralOff' && e.to !== 'main')) m.set(e.name, -1);
+    }
+    try{ Object.defineProperty(d, '_sinceM', { value: m, writable: true, enumerable: false, configurable: true }); Object.defineProperty(d, '_sinceSig', { value: sig, writable: true, enumerable: false, configurable: true }); }catch(e){ return (m.get(name) > 0) ? m.get(name) : (d.createdAt || 0); }
   }
-  if(!n){
-    if(!mine || cur.collected || /\bBasic\b/.test(String(c.type_line || ''))) return '';
-    return `<i class="cb cb-own cb-miss" data-own="${escapeHtml(c.name)}" title="${nl ? 'Niet in je collectie' : 'Not in your collection'}">0</i>`;
-  }
-  const free = Math.max(0, n - Math.max(0, used)), cap = (v)=>v > 99 ? '99+' : v;
-  const tt = free ? (nl ? `${free} vrij van de ${n} in je collectie` : `${free} free of the ${n} in your collection`) : (nl ? `${n} in je collectie, allemaal in andere decks` : `${n} in your collection, all in other decks`);
-  return `<i class="cb cb-own${free ? '' : ' cb-used'}" data-own="${escapeHtml(c.name)}" title="${tt}">${cap(free)}/${cap(n)}</i>`;
+  const v = d._sinceM.get(name);
+  return v > 0 ? v : (d.createdAt || 0);   // nothing in the log (an old or imported deck): as old as the deck
 }
-/* 4.183: a tap on a count mark says which of your decks hold the card
-   (main deck and commander; a saved deck of someone else does not count) */
-function deckHoldersOf(name){
-  const out = [];
-  (state.decksIndex || []).forEach(d=>{
+function cardUse(name){
+  deckUseQty('');   // the cache lives and dies with the counts
+  const own = ownedQty(name), rows = [];
+  const M = state._useQty; if(!M._use || M._useFor !== state._ownedQty){ M._use = new Map(); M._useFor = state._ownedQty; }   // also new when the collection changed
+  let r = M._use.get(name); if(r) return r;
+  (state.decksIndex || []).forEach((d, i)=>{
     if(!d || d._view) return; const dd = getDeck(d.id) || d; if(dd.collected || d.collected) return;
-    if(!deckHoldsCopies(dd)) return;   // 4.192
+    if(!deckHoldsCopies(dd)) return;
     let n = 0; try{ n = copiesIn(dd.cards, name) + copiesIn(deckLeaders(dd), name); }catch(e){}
-    if(n) out.push({ name: dd.name || d.name || 'Deck', n });
+    if(n) rows.push({ id: dd.id, name: dd.name || d.name || 'Deck', n, at: cardSinceIn(dd, name), i });
   });
-  return out;
+  rows.sort((a, b)=>(a.at - b.at) || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));   // a tie: always the same deck first
+  let left = own, used = 0;
+  rows.forEach(x=>{ x.got = Math.min(x.n, left); left -= x.got; x.ok = x.got >= x.n; used += x.n; });
+  r = { own, used, rows }; M._use.set(name, r); return r;
 }
-function countMarkToast(el){   // 4.186: the deck names only
+function ownBadgeHtml(c){
+  const u = cardUse(c.name), n = u.own, nl = appLang() === 'nl', cap = (v)=>v > 99 ? '99+' : v;
+  const cur = state.screen === 'decklist' ? getDeck(state.activeDeckId) : null;
+  let row = null;
+  if(cur && !cur._view && !cur.collected){
+    if(!deckHoldsCopies(cur)) return '';   // 4.192: this deck stays out of the collection: no count marks in it
+    row = u.rows.find(x=>x.id === cur.id) || null;
+  }
+  let cls = '';
+  if(row){   // a card of this deck
+    if(!n){ if(/\bBasic\b/.test(String(c.type_line || ''))) return ''; cls = ' cb-short'; }
+    else if(u.used > n) cls = row.ok ? ' cb-used' : ' cb-short';
+  } else {
+    if(!n) return '';
+    if(u.used > n) cls = ' cb-short';
+  }
+  const tt = nl ? `In ${u.used} ${u.used === 1 ? 'deck' : 'decks'} \u00b7 ${n} in je collectie` : `In ${u.used} ${u.used === 1 ? 'deck' : 'decks'} \u00b7 ${n} in your collection`;
+  return `<i class="cb cb-own${cls}" data-own="${escapeHtml(c.name)}" title="${tt}">${cap(u.used)}/${cap(n)}</i>`;
+}
+/* 4.183: a tap on a count mark says which of your decks hold the card (main deck and commander; a saved deck of
+   someone else does not count). 4.201: one deck a row, oldest first, with a tick where the collection has the
+   copy for that deck and a cross where it has not. */
+function deckHoldersOf(name){ return cardUse(name).rows.map(x=>({ name: x.name, n: x.n, ok: x.ok })); }
+function toastHtml(html, ms, cls){
+  const t = document.getElementById('toast');
+  t.innerHTML = html; t.className = 'toast' + (cls ? ' ' + cls : ''); void t.offsetWidth; t.classList.add('show');
+  clearTimeout(toast._h); toast._h = setTimeout(()=>t.classList.remove('show'), ms || 4500);
+}
+function countMarkToast(el){
   const h = deckHoldersOf(el.dataset.own || '');
-  toast(h.length ? h.map(x=>x.name).join(', ') : (appLang() === 'nl' ? 'In geen van je decks' : 'In none of your decks'), 4500);
+  if(!h.length){ toast(appLang() === 'nl' ? 'In geen van je decks' : 'In none of your decks', 4500); return; }
+  toastHtml(h.map(x=>`<span class="tl-row"><i class="tl-m ${x.ok ? 'ok' : 'no'}" aria-hidden="true">${x.ok ? '\u2713' : '\u2715'}</i><span class="tl-n">${escapeHtml(x.name)}${x.n > 1 ? ' \u00d7' + x.n : ''}</span></span>`).join(''), 5500, 'toast-list');
 }
 document.addEventListener('click', (e)=>{
   const m = e.target && e.target.closest ? e.target.closest('.cb-own[data-own]') : null; if(!m) return;
@@ -13409,10 +13455,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.200';
+const APP_VERSION = '4.201';
 const CHANGELOG_NOTES = {
-  en: ['PC: page stays put when a window closes', 'PC: decklist stays put after a change', 'Classic layout: deck keeps its place', 'Search: results stay after a change'],
-  nl: ['Pc: pagina blijft staan na een venster', 'Pc: decklist blijft staan na wijziging', 'Klassiek: deck houdt zijn plek vast', 'Zoeken: resultaten blijven staan']
+  en: ['Card marks: in decks / in collection', 'Green, yellow or red per deck', 'Collection marks: green or red only', 'Tap a mark: decks with tick or cross'],
+  nl: ['Kaarttekens: in decks / in collectie', 'Groen, geel of rood per deck', 'Collectie: tekens alleen groen of rood', 'Tik op teken: decks met vink of kruis']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -13421,6 +13467,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2027-01-02';
 const CHANGELOG_HISTORY = [
+  { v: '4.200', d: '2027-01-02', en: ['PC: page stays put when a window closes', 'PC: decklist stays put after a change', 'Classic layout: deck keeps its place', 'Search: results stay after a change'], nl: ['Pc: pagina blijft staan na een venster', 'Pc: decklist blijft staan na wijziging', 'Klassiek: deck houdt zijn plek vast', 'Zoeken: resultaten blijven staan'] },
   { v: '4.199', d: '2027-01-02', en: ['To collection: pick your own image too', 'A deck card keeps its own image', 'PC: printing headings span the row'], nl: ['Naar collectie: ook je eigen afbeelding', 'Deckkaart houdt zijn eigen afbeelding', 'Pc: kopjes bij versies over hele rij'] },
   { v: '4.198', d: '2027-01-02', en: ['PC: pick cards by dragging the mouse', 'Works in collection, binders, decklist', 'Dragging back lets cards go again'], nl: ['Pc: kaarten kiezen door te slepen', 'Werkt in collectie, mappen en decklist', 'Terugslepen laat kaarten weer los'] },
   { v: '4.197', d: '2027-01-02', en: ['Collection: other device can’t wipe adds', 'Two devices: collections are combined', 'A removed card stays removed'], nl: ['Collectie: ander toestel wist niets meer', 'Twee toestellen: collecties samengevoegd', 'Een weggehaalde kaart blijft weg'] },
@@ -26079,14 +26126,14 @@ function colDeckKeep(){
   return keep;
 }
 /* 4.181: the mark on a collection tile: copies in decks / copies you have.
-   Gold while one is still free, red when the decks hold them all. The sign
+   4.201: by card name, green while the collection has enough, red when the decks ask for more. The sign
    is a deck box (4.183; wider in 4.185 and 4.189), the same as the Decks icon in the nav bar. */
 const DECK_MARK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 9.5h16"/><path d="M10 9.5a2 2 0 0 0 4 0"/></svg>';
 function colUseMarkHtml(it){
-  let k = 0; try{ k = colDeckKeep().get(it) || 0; }catch(e){}
-  if(!k) return '';
-  const q = it.qty || 1, nl = appLang() === 'nl'; k = Math.min(k, q);
-  return `<span class="card-badges"><i class="cb cb-own col-use${k >= q ? ' all' : ''}" data-own="${escapeHtml(it.name)}" title="${nl ? `${k} van ${q} in je decks` : `${k} of ${q} in your decks`}">${DECK_MARK_SVG}${k}/${q}</i></span>`;
+  let u = null; try{ u = cardUse(it.name); }catch(e){}
+  if(!u || !u.used) return '';
+  const nl = appLang() === 'nl', cap = (v)=>v > 99 ? '99+' : v;
+  return `<span class="card-badges"><i class="cb cb-own col-use${u.used > u.own ? ' all' : ''}" data-own="${escapeHtml(it.name)}" title="${nl ? `In ${u.used} ${u.used === 1 ? 'deck' : 'decks'} \u00b7 ${u.own} in je collectie` : `In ${u.used} ${u.used === 1 ? 'deck' : 'decks'} \u00b7 ${u.own} in your collection`}">${DECK_MARK_SVG}${cap(u.used)}/${cap(u.own)}</i></span>`;
 }
 /* a friend sees what is free in a binder: what you have, less what your decks use */
 function binderShareItems(bid){
