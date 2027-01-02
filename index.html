@@ -13475,10 +13475,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.206';
+const APP_VERSION = '4.207';
 const CHANGELOG_NOTES = {
-  en: ['Card: Add to collection is In collection', 'In collection: shows how many you have', 'In collection: Save sets the amount', 'Export list: tap it to type in it'],
-  nl: ['Kaart: In collectie i.p.v. toevoegen', 'In collectie: toont hoeveel je hebt', 'In collectie: Opslaan zet het aantal', 'Exportlijst: tik erin om te typen']
+  en: ['Collection: changes show at once', 'Card: the tile behind it follows', 'Card: the count mark follows too', 'Search: tile marks follow at once'],
+  nl: ['Collectie: wijziging meteen zichtbaar', 'Kaart: de tegel erachter loopt mee', 'Kaart: het teken op de kaart ook', 'Zoeken: tekens op tegels lopen mee']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -13487,6 +13487,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2027-01-02';
 const CHANGELOG_HISTORY = [
+  { v: '4.206', d: '2027-01-02', en: ['Card: Add to collection is In collection', 'In collection: shows how many you have', 'In collection: Save sets the amount', 'Export list: tap it to type in it'], nl: ['Kaart: In collectie i.p.v. toevoegen', 'In collectie: toont hoeveel je hebt', 'In collectie: Opslaan zet het aantal', 'Exportlijst: tik erin om te typen'] },
   { v: '4.205', d: '2027-01-02', en: ['Collection menu: Export as a list', 'Export: choose which binders go in', 'Export: loose cards are a choice too'], nl: ['Collectiemenu: Exporteer als lijst', 'Export: kies welke mappen meedoen', 'Export: losse kaarten ook te kiezen'] },
   { v: '4.204', d: '2027-01-02', en: ['Binder menu: Export as a list', 'Export follows your filter', 'Wants: Sell list is gone from the menu', 'Packages: camera beside the field'], nl: ['Mapmenu: Exporteer als lijst', 'Export volgt je filter', 'Wants: Verkooplijst is uit het menu', 'Pakketten: camera naast het veld'] },
   { v: '4.203', d: '2027-01-02', en: ['Deck: camera stands beside the add bar', 'Trade: camera stands beside the bar', 'Collection menu: Scan cards', 'In a binder: Scan cards in the menu'], nl: ['Deck: camera staat naast de balk', 'Ruilen: camera staat naast de balk', 'Collectiemenu: Kaarten scannen', 'In een map: Kaarten scannen in menu'] },
@@ -20924,7 +20925,7 @@ function openBinderWhy(it){
   el.querySelector('#bwGo')?.addEventListener('click', async ()=>{
     brSheetClose('binderWhy');
     const to = await routeBinder(it, {}); if(!to) return;
-    const nm = brBinderName(to); moveItemToBinder(it, to); saveCollection(); state._colDirty = true;
+    const nm = brBinderName(to); moveItemToBinder(it, to); saveCollection(); state._colDirty = true; liveRefresh();
     toast(`${it.name} \u2192 ${nm}`);
     setTimeout(()=>{ try{ if(document.getElementById('colItemOverlay')) closeTopOverlay(); }catch(e){} }, 380);
   });
@@ -21845,7 +21846,7 @@ async function refreshColCardSheet(idx){
       // Heal older copies whose stored art was poisoned by the preference
       // override: the image must always match the copy's own set/number.
       const rawImg = cardImageMedRaw(full);
-      if(rawImg && it.img !== rawImg){ it.img = rawImg; it.border_color = full.border_color || ''; saveCollection(); state._colDirty = true; }
+      if(rawImg && it.img !== rawImg){ it.img = rawImg; it.border_color = full.border_color || ''; saveCollection(); state._colDirty = true; liveRefresh(); }
       openCardInfo(full, colOpts);
     }
   }catch(e){}
@@ -21926,7 +21927,7 @@ function renderColItemSheet(idx){
       // which once stored another printing's art under this copy's set line.
       it.img = cardImageMedRaw(p); it.eur = printEur(p); it.border_color = p.border_color||'';
       saveCollection();
-      state._colDirty = true;
+      state._colDirty = true; liveRefresh();
       renderColItemSheet(idx);
     });
   };
@@ -21953,8 +21954,8 @@ function renderColItemSheet(idx){
       if(r2.ok) openCardInfo(await r2.json());
     }catch(e){}
   });
-  el.querySelector('#ciQplus').addEventListener('click', ()=>{ it.qty++; saveCollection(); state._colDirty = true; renderColItemSheet(idx); });
-  el.querySelector('#ciQminus').addEventListener('click', ()=>{ if(it.qty>1){ it.qty--; saveCollection(); state._colDirty = true; renderColItemSheet(idx); } });
+  el.querySelector('#ciQplus').addEventListener('click', ()=>{ it.qty++; saveCollection(); state._colDirty = true; liveRefresh(); renderColItemSheet(idx); });
+  el.querySelector('#ciQminus').addEventListener('click', ()=>{ if(it.qty>1){ it.qty--; saveCollection(); state._colDirty = true; liveRefresh(); renderColItemSheet(idx); } });
   el.querySelector('#ciWhy')?.addEventListener('click', (e)=>{ e.stopPropagation(); openBinderWhy(it); });   // 4.182
   el.querySelector('#ciMoveB').addEventListener('click', (e)=>{
     e.stopPropagation();
@@ -21981,7 +21982,7 @@ function renderColItemSheet(idx){
           survivor = twin;
         }
         saveCollection();
-        state._colDirty = true;
+        state._colDirty = true; liveRefresh();
         toast(trS('Moved.'));
         renderColItemSheet(state.collection.items.indexOf(survivor));
       }, { ok: trS('Move') });
@@ -21996,14 +21997,14 @@ function renderColItemSheet(idx){
     const twin = state.collection.items.find(x=>x !== it && x.name === it.name && x.set === it.set && (x.cn || '') === (it.cn || '') && x.cond === it.cond && !!x.foil === !!it.foil && (x.binder || null) === (it.binder || null));
     let survivor = it;
     if(twin){ twin.qty += it.qty; state.collection.items.splice(state.collection.items.indexOf(it), 1); survivor = twin; }
-    saveCollection(); state._colDirty = true;
+    saveCollection(); state._colDirty = true; liveRefresh();
     renderColItemSheet(state.collection.items.indexOf(survivor));
   });
   el.querySelector('#ciDel').addEventListener('click', ()=>{
     const q = appLang()==='nl' ? it.name+' uit je collectie verwijderen?' : 'Remove '+it.name+' from your collection?';
     openInAppConfirm(q, (ok)=>{
       if(!ok) return;
-      state.collection.items.splice(idx,1); saveCollection(); state._colDirty = true; closeTopOverlay();
+      state.collection.items.splice(idx,1); saveCollection(); state._colDirty = true; liveRefresh(); closeTopOverlay();
     }, { danger:true, ok: trS('Delete') });
   });
   el.querySelector('#ciCloseSheet').addEventListener('click', closeTopOverlay);
@@ -23935,7 +23936,7 @@ async function openAddToCollection(card){
     saveCollection();
     toast(target > 0 ? (acNl ? `${card.name}: ${target} in je collectie.` : `${card.name}: ${target} in your collection.`) : (acNl ? `${card.name} is uit je collectie gehaald.` : `${card.name} is out of your collection.`));
     closeTopOverlay();
-    try{ if(state.screen === 'collection' || state.screen === 'decklist') render(); }catch(e){}   // the count marks follow
+    liveRefresh(card.name);   // the count marks follow
   }
   async function finishAdd(p, binder){
     const cond = document.getElementById('acCond').value;
@@ -23962,7 +23963,7 @@ async function openAddToCollection(card){
     saveCollection();
     toast(binder ? `${slim.name} ×${qty} → ${brBinderName(binder)}` : `${slim.name} ×${qty} added to your collection.`);
     closeTopOverlay();
-    if(state.screen==='collection' || state.screen === 'decklist') render();   // 4.206: the count marks follow
+    liveRefresh(slim.name);   // 4.206: the count marks follow (4.207: on the big card too)
   }
 }
 
@@ -24756,6 +24757,57 @@ function colNewMarkHtml(it){
   if(!v || v === '__wants__' || _cnPeek || _cnLast !== 'c|' + v || (v === '__all__' && it.binder)) return '';
   let on = false; try{ on = colNewCards(v).has(colNewKey(it)); }catch(e){}
   return on ? `<span class="col-new">${colNewLabel()}</span>` : '';
+}
+/* 4.207: what you change in a window shows in the list behind it at once. The collection waited for its window
+   to close, and the card detail view never told the list at all: a tile kept saying ×2 after one copy had gone.
+   One repaint per frame, however many changes. The collection page is drawn again (render() keeps its place,
+   4.200); a decklist gets its list and its count marks again, not a whole new page; any other list (search
+   results, recommendations …) gets the tile refresh that the card was opened with. name: the card that changed. */
+let _liveRaf = 0, _liveLast = null;
+const _liveNames = new Set();
+function liveRefresh(name){
+  if(name) _liveNames.add(name);
+  if(_liveRaf) return;
+  _liveRaf = requestAnimationFrame(()=>{
+    _liveRaf = 0;
+    const names = new Set(_liveNames); _liveNames.clear();
+    try{
+      if(state.screen === 'collection') render();
+      else {
+        if(state.screen === 'decklist'){
+          const dd = getDeck(state.activeDeckId);
+          if(dd && document.getElementById('decklistBox')){
+            refreshDecklistBox(dd);
+            // the commander stands outside that list: its mark is put right in place
+            const ld = deckLeaders(dd) || [];
+            document.querySelectorAll('#builderBody .vg-card[data-loc="admiral"], #builderBody .vg-card[data-loc="partner"]').forEach(t=>{
+              const im = t.querySelector('img[alt]'), c = im && ld.find(x=>x && x.name === im.getAttribute('alt'));
+              if(c) liveMarkPut(t, c);
+            });
+          }
+        }
+        const L = _liveLast;
+        if(L && L.scr === state.screen && L.card && names.has(L.card.name)) L.fn(L.card);
+      }
+    }catch(e){}
+    try{ liveMarks(); }catch(e){}
+  });
+}
+/* one count mark, made again where it stands: changed, taken away, or put there for the first time */
+function liveMarkPut(host, c){
+  const t = document.createElement('template'); t.innerHTML = ownBadgeHtml(c);
+  const nw = t.content.firstElementChild, old = host.querySelector('.cb-own:not(.col-use)');
+  if(old && nw){ if(old.outerHTML !== nw.outerHTML) old.replaceWith(nw); }
+  else if(old) old.remove();
+  else if(nw){
+    let rail = host.querySelector('.card-badges');
+    if(!rail){ rail = document.createElement('span'); rail.className = 'card-badges'; host.appendChild(rail); }
+    rail.appendChild(nw);
+  }
+}
+/* the count mark on the big card of an open card detail view follows too */
+function liveMarks(){
+  document.querySelectorAll('#cardSheetOverlay main.card-detail .cd-hero').forEach(h=>{ if(h._liveCard) liveMarkPut(h, h._liveCard); });
 }
 function saveCollection(){
   try{ colNewDiff(); }catch(e){}
@@ -31323,7 +31375,7 @@ function openSpwList(code, all){
     else if(b.id === 'spwWant'){
       const col = state.collection, have = wants(); let n = 0; col.wantsManual = col.wantsManual || []; col.wantsExclude = col.wantsExclude || [];
       p.forEach(c=>{ col.wantsExclude = col.wantsExclude.filter(k=>k !== c.name); if(!have.has(c.name)){ col.wantsManual.push(slimForCollection(c)); n++; } });
-      saveCollection(); state._colDirty = true;
+      saveCollection(); state._colDirty = true; liveRefresh();
       toast(n ? T(`${n} ${n === 1 ? 'kaart staat' : 'kaarten staan'} op je Wants`, `${n} ${n === 1 ? 'card is' : 'cards are'} on your Wants`) : T('Deze staan al op je Wants', 'These are on your Wants already'));
     }
   });
@@ -36385,6 +36437,7 @@ function renderCardSheet(d, card, loc, idx){
   document.getElementById('dcImg')?.addEventListener('click', (e)=>{ if(tapByTouch(e)) return; showCardPreview(card, cardImageLarge(card)); });   // 4.150: touch pinches instead
   cardPinchWire(el);
   csHoldShare(document.getElementById('dcImg'), card, cardCmtFn(d, card));   // 4.45; 4.112: the comments too
+  try{ const lh = el.querySelector('main.card-detail .cd-hero'); if(lh) lh._liveCard = card; _liveLast = null; }catch(e){}   // 4.207
   try{ csInfoPanel(el, { card, d, loc }); }catch(e){}
   try{ csFootNav(el); }catch(e){}   // 4.51
   try{ csArtWire(el, card); }catch(e){}   // 4.46
@@ -37575,7 +37628,7 @@ function csInfoPanel(el, cfg){
   if(deckStep) csDeckStep(panel.querySelector('.csi-step'), card, d, cfg.refreshFn);
   document.addEventListener('pointerdown', function off(ev){ if(!panel.isConnected){ document.removeEventListener('pointerdown', off, true); return; } if(!menu.hidden && !menu.contains(ev.target) && !ev.target.closest('.csi-more')) menu.hidden = true; }, true);
   const n = panel.querySelector('.csi-n');
-  const recount = ()=>{ if(n && count) n.textContent = count(); };
+  const recount = ()=>{ if(n && count) n.textContent = count(); try{ liveMarks(); }catch(e){} };   // 4.207: the mark on the big card follows
   (plus ? panel.querySelector('.csi-plus') : null)?.addEventListener('click', ()=>{ plus.click(); setTimeout(recount, 60); });
   (minus ? panel.querySelector('.csi-minus') : null)?.addEventListener('click', (e)=>{
     if(!minusAsk || minusAsk.length < 2){ minus.click(); setTimeout(recount, 60); return; }
@@ -41332,6 +41385,7 @@ function openCardInfo(card, opts){
     </main>
   </div>`);
   pinSheetToFoot(el);
+  try{ const lh = el.querySelector('main.card-detail .cd-hero'); if(lh) lh._liveCard = card; _liveLast = typeof opts.refreshFn === 'function' ? { fn: opts.refreshFn, card, scr: state.screen } : null; }catch(e){}   // 4.207
   requestAnimationFrame(()=>fitSheetTitle(el.querySelector('.topbar .sheet-title')));
   document.getElementById('ciImg').addEventListener('click', (e)=>{ if(tapByTouch(e)) return; showCardPreview(card, colIdx!=null ? cardImageLargeRaw(card) : cardImageLarge(card)); });   // 4.150: touch pinches instead
   cardPinchWire(el);
@@ -41351,7 +41405,7 @@ function openCardInfo(card, opts){
   document.getElementById('ciLend')?.addEventListener('click', ()=>openXNew('lend', { card: card.name }));   // 4.0
   document.getElementById('ciAddOne')?.addEventListener('click', ()=>{
     const it = state.collection.items[colIdx]; if(!it) return;
-    it.qty = (it.qty || 1) + 1; saveCollection(); state._colDirty = true;
+    it.qty = (it.qty || 1) + 1; saveCollection(); state._colDirty = true; liveRefresh();
     toast(`${it.name} — now ×${it.qty}`);
   });
   document.getElementById('ciRemOne')?.addEventListener('click', ()=>{
@@ -41359,11 +41413,11 @@ function openCardInfo(card, opts){
     it.qty = (it.qty || 1) - 1;
     if(it.qty <= 0){
       state.collection.items.splice(colIdx, 1);
-      saveCollection(); state._colDirty = true;
+      saveCollection(); state._colDirty = true; liveRefresh();
       toast(`${it.name} removed from your collection.`);
       closeTopOverlay(); return;
     }
-    saveCollection(); state._colDirty = true;
+    saveCollection(); state._colDirty = true; liveRefresh();
     toast(`${it.name} — now ×${it.qty}`);
   });
   document.getElementById('ciPrint2')?.addEventListener('click', ()=>{
@@ -41378,14 +41432,14 @@ function openCardInfo(card, opts){
       if(pe != null) it.eur = parseFloat(pe);
       it.foil = chosen._foilPick ? true : undefined;   // picking the foil version makes this copy a foil
       // 1.39: this copy is its own printing -- no app-wide pick from here
-      saveCollection(); state._colDirty = true;
+      saveCollection(); state._colDirty = true; liveRefresh();
       toast(`Now showing the ${chosen.set_name}${chosen._foilPick?' ✨ foil':''} printing.`);
       openCardInfo(chosen, { colIdx: colIdx, _replace: true, _ppApplied: true });
     }, { onCustom: (custom)=>{
       // 1.18: your own image dresses THIS copy only
       const it = state.collection.items[colIdx]; if(!it) return;
       it.img = custom.image_uris.normal;
-      saveCollection(); state._colDirty = true;
+      saveCollection(); state._colDirty = true; liveRefresh();
     } }), 40);
   });
   document.getElementById('ciPrint')?.addEventListener('click', ()=>openPrintingBrowse(card, opts));
