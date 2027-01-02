@@ -8,7 +8,12 @@
    them says so with z: 1; for any other the server unpacks. 'pack' packs what
    was stored before that, a little at a time, without counting as a change.
    4.81: only a signed-in device syncs. A link code still works for as long as
-   players are held on a version from before that (codes = true). */
+   players are held on a version from before that (codes = true).
+   4.197: the collection is one piece, and "the newest change wins" let a
+   device that had not seen the account's copy yet write its older one over
+   it (cards added elsewhere were gone). An app that says g: 1 is refused
+   that write: it gets the account's copy back, puts the two together and
+   sends again. Only a backup that is put back (f: 1) still replaces it. */
 import { idOf } from '../netlify/functions/sync.mjs';
 import { ensureTables } from './store.js';
 import { pack, unpack, isPacked } from './pack.js';
@@ -18,6 +23,7 @@ const PAGE = 1_500_000;          // characters per answer page (the app asks for
 const MAX_DOC = 60_000_000;
 const MAX_KEY = 160;
 const MAX_PIECE = 1_900_000;     // one D1 row holds up to 2 MB
+const GUARDED = new Set(['collection']);
 
 export async function syncHandle(body, db, codes){
   if(!db) return { status: 503, json: { ok: false, error: 'store' } };
@@ -34,28 +40,34 @@ export async function syncHandle(body, db, codes){
   const incoming = (body.changes && typeof body.changes === 'object') ? body.changes : {};
   const keys = Object.keys(incoming).filter(k=>typeof k === 'string' && k && k.length <= MAX_KEY);
 
-  let rev = 0, applied = new Set();
+  const guard = !!body.g;
+  let rev = 0, applied = new Set(), refused = [];
   for(let attempt = 0; attempt < 5; attempt++){
     rev = await revOf();
     // what the store holds now for the pieces that came in
     const cur = new Map();
     for(let i = 0; i < keys.length; i += 90){
       const part = keys.slice(i, i + 90);
-      const r = await db.prepare(`SELECT k, t FROM sync_key WHERE id = ? AND k IN (${part.map(()=>'?').join(',')})`).bind(id, ...part).all();
-      (r.results || []).forEach(x=>cur.set(x.k, +x.t));
+      const r = await db.prepare(`SELECT k, t, r FROM sync_key WHERE id = ? AND k IN (${part.map(()=>'?').join(',')})`).bind(id, ...part).all();
+      (r.results || []).forEach(x=>cur.set(x.k, { t: +x.t, r: +x.r || 0 }));
     }
-    applied = new Set();
+    applied = new Set(); refused = [];
     const newRev = rev + 1, stmts = [], put = [];
     let grow = 0;
     for(const k of keys){
       const c = incoming[k];
       if(!c || typeof c.t !== 'number' || !isFinite(c.t)) continue;
-      if(cur.has(k) && !(c.t > cur.get(k))) continue;          // the newest change wins
+      const have = cur.get(k); let t = c.t;
+      if(guard && GUARDED.has(k) && have){
+        if(!c.f && have.r > since){ refused.push(k); continue; }   // this device has not seen what the account holds
+        if(!(t > have.t)) t = have.t + 1;                          // it has: its change counts, whatever its clock says
+      }
+      else if(have && !(c.t > have.t)) continue;               // the newest change wins
       if(!c.del && typeof c.v !== 'string') continue;
       if(!c.del && c.v.length > MAX_PIECE) return { status: 413, json: { ok: false, error: 'size' } };
       applied.add(k); grow += c.del ? 0 : c.v.length;
       put.push(db.prepare('INSERT INTO sync_key (id, k, t, r, del, v) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id, k) DO UPDATE SET t = excluded.t, r = excluded.r, del = excluded.del, v = excluded.v')
-        .bind(id, k, c.t, newRev, c.del ? 1 : 0, c.del ? null : c.v));
+        .bind(id, k, t, newRev, c.del ? 1 : 0, c.del ? null : c.v));
     }
     if(!applied.size) break;
     if(grow > 200_000 || (grow > 0 && newRev % 16 === 0)){   // 4.151: also every sixteenth write (it was only checked for one big write, so many small ones grew without end)
@@ -93,7 +105,7 @@ export async function syncHandle(body, db, codes){
   if(!more && list.length === 400) more = true;
   if(more && last) more = { r: +last.r, k: last.k };
   else more = null;
-  return { status: 200, json: { ok: true, rev, changes: out, more } };
+  return { status: 200, json: refused.length ? { ok: true, rev, changes: out, more, refused } : { ok: true, rev, changes: out, more } };
 }
 /* Pack a few pieces from before 4.88, from `after` on. Only the text changes:
    the same time and revision, and only when nobody wrote it in between. */

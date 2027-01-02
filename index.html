@@ -13398,18 +13398,19 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.196';
+const APP_VERSION = '4.197';
 const CHANGELOG_NOTES = {
-  en: ['Binder groups by type match the sort', 'A land that is a creature: with lands', 'No stored type: card database decides'],
-  nl: ['Mapgroepen op type volgen sortering', 'Land dat ook wezen is: bij de lands', 'Geen type bewaard: database beslist']
+  en: ['Collection: other device can’t wipe adds', 'Two devices: collections are combined', 'A removed card stays removed'],
+  nl: ['Collectie: ander toestel wist niets meer', 'Twee toestellen: collecties samengevoegd', 'Een weggehaalde kaart blijft weg']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
    above and set APP_DATE. The start-up note shows every release since the
    player's last visit; Extras -> What's new shows the past month (the
    button appears once there is a history: 1.0 is the starting point). */
-const APP_DATE = '2027-01-01';
+const APP_DATE = '2027-01-02';
 const CHANGELOG_HISTORY = [
+  { v: '4.196', d: '2027-01-01', en: ['Binder groups by type match the sort', 'A land that is a creature: with lands', 'No stored type: card database decides'], nl: ['Mapgroepen op type volgen sortering', 'Land dat ook wezen is: bij de lands', 'Geen type bewaard: database beslist'] },
   { v: '4.195', d: '2027-01-01', en: ['Binders: sort by card type', 'Card type: same order as the decklist', 'Also in friends’ shared collections'], nl: ['Mappen: sorteren op kaarttype', 'Kaarttype: volgorde van de decklist', 'Ook bij gedeelde collecties'] },
   { v: '4.194', d: '2027-01-01', en: ['Price alert: the page stays put', 'Wants: + leaves the list where it was', 'Alert bell is round, beside the +'], nl: ['Prijsalert: de pagina blijft staan', 'Wants: + laat de lijst op zijn plek', 'Alertbelletje is rond, naast de +'] },
   { v: '4.193', d: '2027-01-01', en: ['Wants: only decks using the collection', 'Wants info says which decks count'], nl: ['Wants: alleen decks met je collectie', 'Uitleg bij Wants noemt welke decks'] },
@@ -24226,7 +24227,7 @@ function colStoreReady(){
     if(big === undefined){ _colReadyDone = true; return; }   // no big store: the small one as before
     _colIdb = true;
     let txt = null; try{ txt = localStorage.getItem(LS_PREFIX+'collection'); }catch(e){}
-    if(txt){ colMoveToBig(txt); _colReadyDone = true; return; }   // state.collection already holds it
+    if(txt){ colMoveToBig(txt); _colReadyDone = true; colBaseBoot(txt); return; }   // state.collection already holds it
     let v = null; try{ v = big ? colNorm(JSON.parse(big)) : null; }catch(e){}
     if(v){
       const early = state.collection;
@@ -24240,6 +24241,7 @@ function colStoreReady(){
       state._ownedSet = state._ownedQty = state._ownedEur = null;
     }
     _colReadyDone = true;
+    if(v && !_colEarly) colBaseBoot(big);   // 4.197
     if(_colEarly) saveCollection();
     try{ if(v && (state.screen === 'collection' || state.screen === 'decklist')) render(); }catch(e){}
   })();
@@ -53748,7 +53750,17 @@ async function syncApply(changes){
       if(m[k] && m[k].t === 0.5 && !c.del && (k === 'collection' || k === 'folders')){   // 4.123: this device joins the account: both are put together
         const more = await syncJoin(k, c.v);
         if(more != null){
+          if(k === 'collection') colBaseSet(c.v);
           other.add(k); const st = syncState(); if(st){ st.sent = st.sent || {}; st.sent[k] = Math.max(c.t, st.sent[k] || 0); }
+          if(more){ m[k] = { t: Math.max(Date.now(), c.t + 1) }; resend = true; } else m[k] = { t: c.t };
+          continue;
+        }
+      }
+      if(k === 'collection' && !c.del){                    // 4.197: put together, never replaced by an older copy
+        const st = syncState(), pend = !!(m[k] && m[k].t > ((st && st.sent && st.sent[k]) || 0));
+        const more = await colTake(c.v, pend);
+        if(more != null){
+          other.add(k); if(st){ st.sent = st.sent || {}; st.sent[k] = Math.max(c.t, st.sent[k] || 0); }
           if(more){ m[k] = { t: Math.max(Date.now(), c.t + 1) }; resend = true; } else m[k] = { t: c.t };
           continue;
         }
@@ -53792,6 +53804,135 @@ async function syncApply(changes){
   try{ state._ownedSet = state._ownedQty = state._ownedEur = null; }catch(e){}
   if(decks) try{ state.decksIndex.sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0)); }catch(e){}
   return decks + other.size;
+}
+/* 4.197: the collection is never replaced by a copy that lacks what this
+   device holds. Until now the whole collection was one piece and the newest
+   save won: a device that had not yet seen the cards scanned on the phone,
+   and then saved by itself (a card that changes binder after a price move),
+   wrote its older collection over the phone's. Now the server refuses such a
+   write (worker/sync.js) and hands back the account's copy; this device puts
+   the two together and sends again.
+   Putting together goes by three copies: B, what this device and the account
+   last agreed on (kept in the big store); L, what this device holds now;
+   S, what the account holds. What changed here since B is carried over onto
+   S: cards added or taken out, cards moved, binders, Wants. Where only the
+   account changed something, the account's stands. So a card removed on one
+   device stays removed, and the same card added on two devices counts both. */
+let _colBase = null;
+function colHash(x){ let h = 2166136261; for(let i = 0; i < x.length; i++){ h ^= x.charCodeAt(i); h = Math.imul(h, 16777619); } return x.length + ':' + (h >>> 0).toString(36); }
+async function colBaseGet(){
+  const st = syncState(); if(!st || !st.cb) return null;
+  if(_colBase && _colBase.cb === st.cb) return _colBase.txt;
+  let raw = null; try{ raw = await bigGet('colBase'); }catch(e){}
+  if(typeof raw === 'string'){ const i = raw.indexOf('\n'); if(i > 0 && raw.slice(0, i) === st.cb){ _colBase = { cb: st.cb, txt: raw.slice(i + 1) }; return _colBase.txt; } }
+  return null;
+}
+function colBaseSet(txt){
+  const st = syncState(); if(!st || typeof txt !== 'string' || !txt) return;
+  if(!st.cb){ st.cb = Date.now().toString(36) + Math.random().toString(36).slice(2, 8); syncSaveState(); }   // a fresh sign-in or a backup put back starts without one: the old copy no longer counts
+  _colBase = { cb: st.cb, txt };
+  if(_colIdb){ try{ bigPut('colBase', st.cb + '\n' + txt); }catch(e){} }
+}
+/* at start: nothing here waits to go up, so what is stored is what was agreed */
+function colBaseBoot(txt){
+  try{
+    const st = syncState(); if(!st || !st.acct || st.cb || typeof txt !== 'string' || !txt) return;
+    const m = syncMeta().collection; if(!m || m.t === 0.5 || m.t > ((st.sent && st.sent.collection) || 0)) return;
+    colBaseSet(txt);
+  }catch(e){}
+}
+// one card, whatever binder it is in (a copy with its own photo is a card of its own)
+function colCardKey(it){
+  const img = String(it.img || '');
+  return [it.name || '', it.set || '', it.cn || '', it.foil ? 1 : 0, it.cond || '', it.lang || 'en', img.slice(0, 5) === 'data:' ? img.length + ':' + img.slice(-16) : ''].join('|');
+}
+function colMerge3(B, L, S){
+  const js = JSON.stringify, SEP = '\u0001';
+  const idx = (c)=>{ const d = new Map(), r = new Map(); ((c && c.items) || []).forEach(it=>{ if(!it || !it.name) return; const k = colCardKey(it), bn = it.binder || ''; let m = d.get(k); if(!m){ m = new Map(); d.set(k, m); } m.set(bn, (m.get(bn) || 0) + (it.qty || 1)); if(!r.has(k + SEP + bn)) r.set(k + SEP + bn, it); }); return { d, r }; };
+  const iB = idx(B), iL = idx(L), iS = idx(S);
+  const same = (a, b)=>{ const x = a ? a.size : 0, y = b ? b.size : 0; if(x !== y) return false; if(!x) return true; for(const [k, v] of a) if(b.get(k) !== v) return false; return true; };
+  const tot = (m)=>{ let n = 0; if(m) m.forEach(v=>{ n += v; }); return n; };
+  let changed = false; const want = new Map();
+  // per card: how many, and in which binders
+  new Set([...iL.d.keys(), ...iS.d.keys()]).forEach(k=>{
+    const b = iB.d.get(k), l = iL.d.get(k), s = iS.d.get(k);
+    if(same(l, b) || same(l, s)){ if(s) want.set(k, s); return; }         // nothing changed here (or the same thing): the account's
+    if(same(s, b)){ changed = true; if(l) want.set(k, l); return; }       // only changed here: this device's
+    const w = new Map(s || []), d = tot(l) - tot(b);                      // changed on both sides: the account's, plus or minus the copies of here
+    if(d > 0){
+      let left = d; const gains = []; (l || new Map()).forEach((q, bn)=>{ const g = q - ((b && b.get(bn)) || 0); if(g > 0) gains.push([bn, g]); });
+      for(const [bn, g] of gains){ if(left <= 0) break; const n = Math.min(g, left); w.set(bn, (w.get(bn) || 0) + n); left -= n; }
+      if(left > 0){ const bn = gains.length ? gains[0][0] : [...l.keys()][0]; w.set(bn, (w.get(bn) || 0) + left); }
+    } else if(d < 0){
+      let left = -d; const lost = []; (b || new Map()).forEach((q, bn)=>{ if(q - ((l && l.get(bn)) || 0) > 0) lost.push(bn); });
+      for(const bn of lost.concat([...w.keys()].filter(x=>lost.indexOf(x) < 0))){ if(left <= 0) break; const have = w.get(bn) || 0, n = Math.min(have, left); if(n > 0){ if(have > n) w.set(bn, have - n); else w.delete(bn); left -= n; } }
+    }
+    if(!same(w, s)) changed = true;
+    if(w.size) want.set(k, w);
+  });
+  // what a card says (note, picture, legality ...): this device's when only this device changed it
+  const attr = (it)=>{ const o = Object.assign({}, it); delete o.qty; delete o.eur; delete o.binder; return js(o); };
+  const make = (k, bn, q)=>{
+    const id = k + SEP + bn, sI = iS.r.get(id), lI = iL.r.get(id), bI = iB.r.get(id);
+    let src = sI || lI || iS.r.get([...iS.r.keys()].find(x=>x.indexOf(k + SEP) === 0)) || iL.r.get([...iL.r.keys()].find(x=>x.indexOf(k + SEP) === 0));
+    if(sI && lI && bI && attr(lI) !== attr(sI) && attr(sI) === attr(bI)){ src = lI; changed = true; }
+    const it = Object.assign({}, src); it.qty = q; if((it.binder || '') !== bn) it.binder = bn || null;
+    return it;
+  };
+  const rest = [], front = [], done = new Set();
+  const walk = (c, into)=>((c && c.items) || []).forEach(it=>{ if(!it || !it.name) return; const k = colCardKey(it), bn = it.binder || '', id = k + SEP + bn; if(done.has(id)) return; done.add(id); const w = want.get(k), q = w && w.get(bn); if(q > 0) into.push(make(k, bn, q)); });
+  walk(S, rest); walk(L, front);                      // what is new here stands in front, as it did
+  want.forEach((w, k)=>w.forEach((q, bn)=>{ if(!done.has(k + SEP + bn) && q > 0){ done.add(k + SEP + bn); front.push(make(k, bn, q)); } }));
+  const items = front.concat(rest);
+  // binders
+  const byId = (c)=>new Map(((c && c.binders) || []).filter(x=>x && x.id).map(x=>[x.id, x]));
+  const bB = byId(B), bL = byId(L), bS = byId(S), binders = [];
+  ((S && S.binders) || []).forEach(x=>{
+    if(!x || !x.id) return;
+    const l = bL.get(x.id), b = bB.get(x.id);
+    if(!l && b){ if(js(x) === js(b)){ changed = true; return; } binders.push(x); return; }   // taken away here (unless the account changed it since)
+    if(l && b && js(l) !== js(b) && js(x) === js(b)){ binders.push(l); changed = true; return; }   // changed here only
+    binders.push(x);
+  });
+  ((L && L.binders) || []).forEach(x=>{ if(x && x.id && !bS.has(x.id) && !bB.has(x.id)){ binders.push(x); changed = true; } });   // new here
+  const have = new Set(binders.map(x=>x.id));
+  items.forEach(it=>{ if(it.binder && !have.has(it.binder)){ const x = bS.get(it.binder) || bL.get(it.binder); if(x){ binders.push(x); have.add(x.id); } else it.binder = null; } });   // a binder that still holds cards stays
+  // the rest
+  const out = Object.assign({}, S, { items, binders });
+  const list3 = (p, key)=>{
+    const b = (B && B[p]) || [], l = (L && L[p]) || [], s = (S && S[p]) || [], kb = new Set(b.map(key)), kl = new Set(l.map(key)), ks = new Set(s.map(key));
+    const o = s.filter(x=>!(kb.has(key(x)) && !kl.has(key(x)))); if(o.length !== s.length) changed = true;
+    l.forEach(x=>{ if(!kb.has(key(x)) && !ks.has(key(x))){ o.push(x); changed = true; } });
+    return o;
+  };
+  out.wantsManual = list3('wantsManual', x=>x && x.name); out.wantsExclude = list3('wantsExclude', x=>x);
+  const skip = { items: 1, binders: 1, wantsManual: 1, wantsExclude: 1 };
+  new Set([...Object.keys(L || {}), ...Object.keys(B || {})]).forEach(p=>{
+    if(skip[p]) return;
+    if(js(L[p]) !== js(B[p]) && js(S[p]) === js(B[p])){ if(L[p] === undefined) delete out[p]; else out[p] = L[p]; changed = true; }
+  });
+  return changed ? { out, changed: true } : { out: S, changed: false };
+}
+/* The account's collection comes in. True: this device held something the
+   account did not, it goes up again; false: taken as it is; null: unreadable. */
+async function colTake(v, pend){
+  let S = null; try{ S = colNorm(JSON.parse(v)); }catch(e){}
+  if(!S) return null;
+  const L = state.collection, st = syncState();
+  let base = await colBaseGet();
+  if(st && st.colTry && st.colTry.indexOf(colHash(v)) >= 0) base = v;   // an answer that never arrived: this is what this device sent itself
+  if(st && st.colTry){ delete st.colTry; syncSaveState(); }
+  let B = null; if(base){ try{ B = colNorm(JSON.parse(base)); }catch(e){} }
+  let out = S, more = false;
+  if(L && Array.isArray(L.items)){
+    if(B){ const r = colMerge3(B, L, S); out = r.out; more = r.changed; }
+    else if(pend){ const j = await syncJoin('collection', v); if(j != null){ colBaseSet(v); return j; } }   // no agreed copy on this device yet: nothing is dropped
+  }
+  const txt = more ? JSON.stringify(out) : v;
+  if(_colIdb && await bigPut('collection', txt)){ try{ _lsDelRaw.call(localStorage, LS_PREFIX + 'collection'); }catch(e){} }
+  else{ try{ _lsSetRaw.call(localStorage, LS_PREFIX + 'collection', txt); }catch(e){ storeErrNote('collectie (sync)', e); } }
+  state.collection = out; colBaseSet(v);
+  return more;
 }
 /* 4.88: long pieces travel and rest packed ("~z1:" + base64 of deflate), the
    same as worker/pack.js. A piece is only sent packed when it unpacks to
@@ -53859,9 +54000,13 @@ async function syncRun(why){
     const since = st.rev || 0;
     let res = null;
     for(const parcel of parcels){
-      res = await syncCall({ op: 'sync', since, z: syncCanZ() ? 1 : 0, changes: await syncMapV(parcel, syncPack) });
+      const pc = parcel.collection && !parcel.collection.del && typeof parcel.collection.v === 'string' ? parcel.collection : null;
+      if(pc){ if(st.own) pc.f = 1; st.colTry = (st.colTry || []).concat(colHash(pc.v)).slice(-4); syncSaveState(); }   // 4.197
+      res = await syncCall({ op: 'sync', since, g: 1, z: syncCanZ() ? 1 : 0, changes: await syncMapV(parcel, syncPack) });
+      const no = new Set(res.refused || []);               // the account holds a copy this device has not seen: it comes along, is put together and sent again
       st.sent = st.sent || {};
-      Object.keys(parcel).forEach(k=>{ st.sent[k] = parcel[k].t; });
+      Object.keys(parcel).forEach(k=>{ if(!no.has(k)) st.sent[k] = parcel[k].t; });
+      if(pc && !no.has('collection')){ delete st.colTry; colBaseSet(pc.v); }
       got += await syncApply(await syncMapV(res.changes, syncUnpack));
       syncSaveState();
     }
@@ -53872,6 +54017,7 @@ async function syncRun(why){
     }
     st.rev = res ? (res.rev || 0) : st.rev;
     st.last = Date.now(); st.err = null;
+    if(st.own && !(pend.collection && (res && res.refused || []).indexOf('collection') >= 0)) delete st.own;
     syncSaveState();
     if(got){
       const typing = document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
@@ -54555,7 +54701,7 @@ async function restoreFromFile(file){
         const now = Date.now(), m = {};
         keys.map(k=>k.slice(LS_PREFIX.length)).filter(k=>k !== PROF_LS && (k.indexOf('deck:') === 0 || SYNC_KEYS.has(k))).forEach(k=>{ m[k] = { t: now }; });
         _lsSetRaw.call(localStorage, LS_PREFIX + 'syncMeta', JSON.stringify(m));
-        _lsSetRaw.call(localStorage, LS_PREFIX + 'syncState', JSON.stringify({ acct: who.id, rev: 0, sent: {}, last: 0, at: now }));
+        _lsSetRaw.call(localStorage, LS_PREFIX + 'syncState', JSON.stringify({ acct: who.id, rev: 0, sent: {}, last: 0, at: now, own: 1 }));   // 4.197: own = it replaces the account's collection
       }
     }catch(e){
       _syncQuiet--;
