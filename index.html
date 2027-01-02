@@ -4414,8 +4414,11 @@ html.desk .dk-desk .dk-add #dkAddSort::before, html.desk .dk-desk .dk-add #dkAdd
 .searchbar > #dkAddSort::before{content:none !important;}
 .searchbar > .in-chev.sb-scan::before{content:none !important;}   /* 4.161: the camera is its own drawing */
 html.desk .sb-scan{display:none !important;}                      /* a PC has no scanner */
-.pkg-find > .pkg-scan{flex:none;width:36px;height:40px;margin-right:-6px;padding:0;background:none;border:none;color:var(--sub-text);display:flex;align-items:center;justify-content:center;cursor:pointer;}
-.pkg-find > .pkg-scan svg{width:20px;height:20px;}
+/* 4.204: the camera is a box of its own right of the find field, as beside every search bar */
+.pkg-find-row{display:flex;align-items:center;gap:8px;}
+.pkg-find-row > .pkg-find{flex:1 1 auto;min-width:0;}
+.pkg-find-row > .pkg-cam{flex:0 0 44px;width:44px;height:44px;margin:0;padding:0;display:flex;align-items:center;justify-content:center;background:transparent;border:1px solid var(--hair-2);border-radius:10px;box-shadow:none;color:var(--sub-text);cursor:pointer;}
+.pkg-find-row > .pkg-cam svg{width:20px;height:20px;stroke-width:1.8;}
 .searchbar > #dkAddFilt + #dkAddSort{margin-left:0 !important;}   /* side by side, as the Search page's filter and sort */   /* its own sort icon, not the bar's funnel mask */
 /* 1.137 PC: the add bar's filter sheet opens under the deck bars */
 html.desk .app > main > #advSlot.dk-adv-slot > .adv-panel{top:calc(var(--top-h) + 58px) !important;}
@@ -6068,6 +6071,7 @@ html.tag-typing:not(.desk) body > .overlay{bottom:0 !important;}
 /* 4.202: the export window of a binder: four switches in two columns, and the list to read */
 .cx-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 18px;}
 .cx-sw{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 2px;cursor:pointer;font-size:15px;color:var(--ink-text);}
+.cx-filt{margin-top:4px;font-size:13px;color:var(--brass);}
 .cx-text{min-height:150px;max-height:38vh;margin:0;white-space:pre;overflow:auto;resize:none;}
 #colExportSheet .xn-acts button{display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;}
 #colExportSheet .xn-acts .ib{display:inline-flex;}
@@ -13465,10 +13469,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.203';
+const APP_VERSION = '4.204';
 const CHANGELOG_NOTES = {
-  en: ['Deck: camera stands beside the add bar', 'Trade: camera stands beside the bar', 'Collection menu: Scan cards', 'In a binder: Scan cards in the menu'],
-  nl: ['Deck: camera staat naast de balk', 'Ruilen: camera staat naast de balk', 'Collectiemenu: Kaarten scannen', 'In een map: Kaarten scannen in menu']
+  en: ['Binder menu: Export as a list', 'Export follows your filter', 'Wants: Sell list is gone from the menu', 'Packages: camera beside the field'],
+  nl: ['Mapmenu: Exporteer als lijst', 'Export volgt je filter', 'Wants: Verkooplijst is uit het menu', 'Pakketten: camera naast het veld']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -13477,6 +13481,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2027-01-02';
 const CHANGELOG_HISTORY = [
+  { v: '4.203', d: '2027-01-02', en: ['Deck: camera stands beside the add bar', 'Trade: camera stands beside the bar', 'Collection menu: Scan cards', 'In a binder: Scan cards in the menu'], nl: ['Deck: camera staat naast de balk', 'Ruilen: camera staat naast de balk', 'Collectiemenu: Kaarten scannen', 'In een map: Kaarten scannen in menu'] },
   { v: '4.202', d: '2027-01-02', en: ['Price filter: two handles, from and to', 'Binders: export as a text list', 'Export: pick amount, set, number, foil', 'Collection: back from binder keeps spot'], nl: ['Prijsfilter: twee stippen, van en tot', 'Mappen: exporteren als tekstlijst', 'Export: kies aantal, set, nummer, foil', 'Collectie: terug uit map houdt je plek'] },
   { v: '4.201', d: '2027-01-02', en: ['Card marks: in decks / in collection', 'Green, yellow or red per deck', 'Collection marks: green or red only', 'Tap a mark: decks with tick or cross'], nl: ['Kaarttekens: in decks / in collectie', 'Groen, geel of rood per deck', 'Collectie: tekens alleen groen of rood', 'Tik op teken: decks met vink of kruis'] },
   { v: '4.200', d: '2027-01-02', en: ['PC: page stays put when a window closes', 'PC: decklist stays put after a change', 'Classic layout: deck keeps its place', 'Search: results stay after a change'], nl: ['Pc: pagina blijft staan na een venster', 'Pc: decklist blijft staan na wijziging', 'Klassiek: deck houdt zijn plek vast', 'Zoeken: resultaten blijven staan'] },
@@ -21128,14 +21133,21 @@ function openBinderLongMenu(binder, x, y){
 /* 4.202: a binder, All cards or the Wants as a plain text list for another website. One line a card:
    "2 Sol Ring (C21) 263 *F*". Each extra (amount, set, number, foil) has its own switch; with all of them off
    the list is card names alone. Lines that read the same are one line. */
-function colExportRows(id){
+/* 4.204: with the binder open on the page, the list is what the page shows: the filter (price, set, colours, name…)
+   counts. From a tile on the overview it is the whole binder. */
+function colExportShown(id){ return state.screen === 'collection' && state.colFilter.binder === id && colFilterActive(); }
+function colExportRows(id, shown){
+  const codes = shown ? new Set((activeLegalSetCodes() || []).map(c=>String(c).toLowerCase())) : null;
   if(id === '__wants__'){
-    return computeWants().map(w=>{
+    const l = shown ? wantsInSet(computeWants()).filter(it=>colMatch(it, codes)) : computeWants();
+    const inSet = shown && state.colFilter.set && _lp;   // a set is chosen: the Wants show that set's printing
+    return l.map(w=>{
+      if(inSet){ const pr = wantPrinting(w.name); if(pr) return { name: w.name, qty: w.qty || 1, set: String(pr.set || '').toUpperCase(), cn: String(pr.collector_number || ''), foil: false }; }
       const src = state._wantsSrc && state._wantsSrc.get(w.name), pin = !!(src && src.pin && src.set);   // a printing only where the deck chose one
       return { name: w.name, qty: w.qty || 1, set: pin ? String(src.set).toUpperCase() : '', cn: pin ? String(src.collector_number || '') : '', foil: !!(pin && src._foilPick) };
     });
   }
-  return (state.collection.items || []).filter(it=>it && it.name && (id === '__all__' || it.binder === id))
+  return (shown ? colFilteredItems() : (state.collection.items || []).filter(it=>it && it.name && (id === '__all__' || it.binder === id)))
     .map(it=>({ name: it.name, qty: it.qty || 1, set: String(it.set || '').toUpperCase(), cn: String(it.cn || ''), foil: !!it.foil }));
 }
 function colExportText(rows, o){
@@ -21148,14 +21160,14 @@ function openColExport(id){
   const b = (state.collection.binders || []).find(x=>x.id === id);
   const title = id === '__all__' ? T('Alle kaarten', 'All cards') : id === '__wants__' ? 'Wants' : (b ? b.name : '');
   const o = state._colExp = state._colExp || { q: true, set: true, cn: true, foil: true };
-  const rows = colExportRows(id), total = rows.reduce((a, r)=>a + r.qty, 0);
-  if(!rows.length){ toast(T('Hier zitten geen kaarten in.', 'There are no cards in here.')); return; }
+  const shown = colExportShown(id), rows = colExportRows(id, shown), total = rows.reduce((a, r)=>a + r.qty, 0);
+  if(!rows.length){ toast(shown ? T('Je filter laat geen kaarten over.', 'Your filter leaves no cards.') : T('Hier zitten geen kaarten in.', 'There are no cards in here.')); return; }
   const sw = (k, l)=>`<label class="cx-sw"><span>${l}</span><span class="toggle-switch"><input type="checkbox" data-cx="${k}"${o[k] ? ' checked' : ''}><span class="track"></span><span class="knob"></span></span></label>`;
   // column-reverse sheet: the buttons come first and sit at the foot, by the thumb
   const el = xSheet('colExportSheet', `<div class="xn-acts"><button type="button" class="primary-btn" id="cxCopy">${mIco('copy')}${T('Kopi\u00ebren', 'Copy')}</button><button type="button" class="ghost-btn" id="cxFile">${mIco('export')}.txt</button><button type="button" class="ghost-btn" data-xclose>${T('Sluiten', 'Close')}</button></div>
     <div class="cx-grid">${sw('q', T('Aantal', 'Amount'))}${sw('set', 'Set')}${sw('cn', T('Nummer', 'Number'))}${sw('foil', 'Foil')}</div>
     <textarea class="bulk-textarea cx-text" id="cxText" readonly spellcheck="false"></textarea>
-    <div class="bc-head"><div><b>${escapeHtml(title)}</b> <span class="hint" id="cxN"></span></div></div>`);
+    <div class="bc-head"><div><b>${escapeHtml(title)}</b> <span class="hint" id="cxN"></span>${shown ? `<div class="cx-filt">${T('Alleen wat je filter toont', 'Only what your filter shows')}</div>` : ''}</div></div>`);
   const ta = el.querySelector('#cxText');
   const paint = ()=>{
     const txt = colExportText(rows, o), lines = txt ? txt.split('\n').length : 0;
@@ -21296,7 +21308,8 @@ function wireCollectionPage(){
     openFabMenu([
       ['bfImport', mIco('import') + trS('Import'), ()=>openCollectionImport(bid)],
       ...(isDesk() || bid === '__wants__' || bid === COL_SELL ? [] : [['bfScan', mIco('camera') + (appLang() === 'nl' ? 'Kaarten scannen' : 'Scan cards'), ()=>openScanner({ from: 'col' })]]),   // 4.203
-      ['bfSell', '<span class="ib"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6.5A7 7 0 1 0 18 17.5"/><path d="M4 10h9M4 14h9"/></svg></span>' + (appLang() === 'nl' ? 'Verkooplijst' : 'Sell list'), ()=>openSellList(bid)],
+      ...(bid === COL_SELL ? [] : [['bfExport', mIco('export') + (appLang() === 'nl' ? 'Exporteer als lijst' : 'Export as a list'), ()=>openColExport(bid)]]),   // 4.204: what the filter shows
+      ...(bid === '__wants__' ? [] : [['bfSell', '<span class="ib"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6.5A7 7 0 1 0 18 17.5"/><path d="M4 10h9M4 14h9"/></svg></span>' + (appLang() === 'nl' ? 'Verkooplijst' : 'Sell list'), ()=>openSellList(bid)]]),   // 4.204: the Wants are not yours to sell
       ...(isDesk() ? [['bfTrade', '<span class="ib"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5v17M7.5 20.5h9M4 7h16M12 4.6l-1.2 2.4h2.4z"/><path d="M6 7l-3 6.5a3 3 0 0 0 6 0z"/><path d="M18 7l-3 6.5a3 3 0 0 0 6 0z"/></svg></span>' + (appLang() === 'nl' ? 'Ruilen' : 'Trade'), ()=>switchPage('trade')]] : []),   // 4.47: the phone has its own Trade button
     ].concat(bid === '__wants__' ? [['bfWTrade', mIco('swap') + (appLang() === 'nl' ? 'Ruil met vrienden' : 'Trade with friends'), ()=>openWantsTrade()], ['bfBuy', mIco('cart') + (appLang() === 'nl' ? 'Kopen op Cardmarket' : 'Buy on Cardmarket'), ()=>openBuyCards('__wants__')], ['bfWShare', mIco('share') + (appLang() === 'nl' ? 'Deel je Wants' : 'Share your Wants') + (wantsShareGet() ? ` <span class="wo-cnt">${wantsShareGet().n || 0}</span>` : ''), ()=>openWantsShare()]] : []).concat((state.collection.binders || []).some(b=>b.id === bid)
       ? [['bfRules', mIco('settings') + (appLang() === 'nl' ? 'Map-instellingen' : 'Binder settings'), ()=>{ const b = state.collection.binders.find(x=>x.id === bid); if(b) openBinderRules(b, false); }]]
@@ -45319,7 +45332,7 @@ function openPackagesEditor(){
         <button type="button" class="ghost-btn" id="pkCancel">${T('Annuleren', 'Cancel')}</button>
         <button type="button" class="primary-btn" id="pkSave">${T('Opslaan', 'Save')}</button>
       </div>
-      <div class="pkg-find"><span class="tds-ico">${ICONS.search}</span><input id="pkFind" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${T('Kaart toevoegen…', 'Add a card…')}">${scanBtnHtml('pkScan', 'pkg-scan sb-scan')}</div>
+      <div class="pkg-find-row"><div class="pkg-find"><span class="tds-ico">${ICONS.search}</span><input id="pkFind" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${T('Kaart toevoegen…', 'Add a card…')}"></div>${scanBtnHtml('pkScan', 'pkg-cam sb-scan')}</div>
       <div class="panel-card"><div class="pkg-grid visual-grid" id="pkGrid"></div><div class="pkg-count" id="pkCount"></div></div>
       <div class="panel-card pkg-form">
         <div class="adv-row"><label>${T('Naam', 'Name')}</label><input id="pkName" type="text" maxlength="40" value="${escapeHtml(p.name)}" placeholder="${T('bijv. Ramp-basis', 'e.g. Ramp staples')}"></div>
