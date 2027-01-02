@@ -607,6 +607,13 @@ html:not(.desk) .brand-banner .compass svg{width:calc(var(--nb) * 0.57);height:c
 .app > main:has(> #inspireResults) > .browse-selects:has(.insp-land-row){margin-top:10px;}
 
 .pp-imghold{position:relative;display:block;}
+/* 4.199: the own pictures a card already wears, in the Add to collection window */
+.ac-own{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:0 0 10px;}
+.ac-own-b{padding:0;margin:0;background:none;border:2px solid transparent;border-radius:7px;line-height:0;cursor:pointer;}
+.ac-own-b img{width:46px;height:auto;border-radius:5px;display:block;}
+.ac-own-b.on{border-color:var(--gold);}
+/* 4.199 PC: a shelf heading in the printing chooser runs across the whole row instead of taking a card's place */
+html.desk #printOverlay .sr-grid > .section-label{flex:1 1 100% !important;max-width:none !important;width:auto !important;grid-column:1 / -1;}
 .pp-own{position:absolute;left:10px;bottom:10px;width:26px;height:26px;border-radius:50%;background:#1e8a4c;color:#fff;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:800;box-shadow:0 2px 8px rgba(0,0,0,0.5);pointer-events:none;}
 .otag-wrap{position:relative;}
 .otag-wrap.type-wrap{width:100%;min-width:0;}
@@ -13402,10 +13409,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.198';
+const APP_VERSION = '4.199';
 const CHANGELOG_NOTES = {
-  en: ['PC: pick cards by dragging the mouse', 'Works in collection, binders, decklist', 'Dragging back lets cards go again'],
-  nl: ['Pc: kaarten kiezen door te slepen', 'Werkt in collectie, mappen en decklist', 'Terugslepen laat kaarten weer los']
+  en: ['To collection: pick your own image too', 'A deck card keeps its own image', 'PC: printing headings span the row'],
+  nl: ['Naar collectie: ook je eigen afbeelding', 'Deckkaart houdt zijn eigen afbeelding', 'Pc: kopjes bij versies over hele rij']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -13414,6 +13421,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2027-01-02';
 const CHANGELOG_HISTORY = [
+  { v: '4.198', d: '2027-01-02', en: ['PC: pick cards by dragging the mouse', 'Works in collection, binders, decklist', 'Dragging back lets cards go again'], nl: ['Pc: kaarten kiezen door te slepen', 'Werkt in collectie, mappen en decklist', 'Terugslepen laat kaarten weer los'] },
   { v: '4.197', d: '2027-01-02', en: ['Collection: other device can’t wipe adds', 'Two devices: collections are combined', 'A removed card stays removed'], nl: ['Collectie: ander toestel wist niets meer', 'Twee toestellen: collecties samengevoegd', 'Een weggehaalde kaart blijft weg'] },
   { v: '4.196', d: '2027-01-01', en: ['Binder groups by type match the sort', 'A land that is a creature: with lands', 'No stored type: card database decides'], nl: ['Mapgroepen op type volgen sortering', 'Land dat ook wezen is: bij de lands', 'Geen type bewaard: database beslist'] },
   { v: '4.195', d: '2027-01-01', en: ['Binders: sort by card type', 'Card type: same order as the decklist', 'Also in friends’ shared collections'], nl: ['Mappen: sorteren op kaarttype', 'Kaarttype: volgorde van de decklist', 'Ook bij gedeelde collecties'] },
@@ -21490,7 +21498,8 @@ async function wantGotIt(name){
   if(!card){ toast(nl ? 'Kaart niet gevonden.' : 'Card not found.'); return; }
   openPrintingGrid(card, async (chosen)=>{
     await brAfterPop();
-    const slim = slimForCollection(chosen || card);
+    const mine = !!(chosen && chosen._ownPic);   // 4.199: the picture of your own that the card wears in a deck
+    const slim = mine ? colOwnSlim(chosen) : slimForCollection(chosen || card);
     const it = Object.assign({}, slim, { cond:'NM', qty:1 });
     const binders = state.collection.binders || [];
     let bid = null;
@@ -21500,15 +21509,18 @@ async function wantGotIt(name){
       else if(cands.length > 1) bid = (await openBinderConflict(it, cands)).id;
       else bid = (await openBinderConflict(it, binders, { noneFit:true })).id;
     }
-    const same = state.collection.items.find(x=>x.name===slim.name && x.set===slim.set && x.cn===slim.cn && x.cond==='NM' && !!x.foil===!!slim.foil && (x.binder||null)===(bid||null));
+    const same = mine ? colOwnSame(slim, 'NM', bid) : state.collection.items.find(x=>x.name===slim.name && x.set===slim.set && x.cn===slim.cn && x.cond==='NM' && !!x.foil===!!slim.foil && (x.binder||null)===(bid||null) && String(x.img || '').slice(0, 5) !== 'data:');
     if(same) same.qty += 1;
-    else state.collection.items.unshift(Object.assign({}, slim, { cond:'NM', qty:1, binder: bid, addedAt: Date.now() }));
+    else{
+      if(mine && !colOwnFits(slim.img)){ colOwnFull(); return; }
+      state.collection.items.unshift(Object.assign({}, slim, { cond:'NM', qty:1, binder: bid, addedAt: Date.now() }));
+    }
     state.collection.wantsManual = (state.collection.wantsManual || []).filter(w=>w.name !== slim.name);
     saveCollection();
     if(pwAll()[slim.name]){ delete pwAll()[slim.name]; pwSave(); }
     toast(`${slim.name} \u2192 ${brBinderName(bid)}`);
     if(state.screen === 'collection') colRenderKeep(slim.name);   // 4.194: the list stays where it was
-  }, { noCustom: true });
+  }, { noCustom: true, ownPics: true });
 }
 async function wantCardFor(name){
   { const p = wantPrinting(name); if(p && (p.oracle_text != null || Array.isArray(p.card_faces))) return p; }   // 4.99: the chosen set's printing
@@ -22556,6 +22568,28 @@ function scanOwnToggle(k){
   if(it.own) delete it.own; else it.own = 1;
   scanListSet(l); scanPaintList();
 }
+/* 4.199: the own pictures a card already wears somewhere -- in one of your decks, on a copy in the
+   collection, or remembered for the card -- so a new copy for the collection can take the same one */
+function ownPicsOf(name){
+  const out = [], seen = new Set();
+  const put = (img, from, extra)=>{ if(typeof img !== 'string' || img.slice(0, 5) !== 'data:' || seen.has(img)) return; seen.add(img); out.push(Object.assign({ img, from: from || '' }, extra || {})); };
+  try{
+    (state.decksIndex || []).forEach(d=>{ if(!d || d.collected) return;
+      [d.admiral, d.partner].concat(d.cards || [], d.maybeboard || []).forEach(c=>{ if(c && c.name === name) put(cardImageMedRaw(c), d.name || 'Untitled deck', { base: c }); }); });
+    ((state.collection && state.collection.items) || []).forEach(it=>{ if(it && it.name === name) put(it.img, it.binder ? brBinderName(it.binder) : (appLang() === 'nl' ? 'Collectie' : 'Collection'), { it }); });
+    const pr = _printPrefs(); Object.keys(pr).forEach(k=>{ const r = pr[k]; if(r && r.i && k.slice(-name.length - 1) === '|' + name) put(r.i.n || r.i.s, ''); });
+  }catch(e){}
+  return out;
+}
+/* the collection copy of a pick that wears an own picture, and whether that picture still fits (0.6 MB in all) */
+function colOwnSlim(ch){
+  const slim = slimForCollection(ch); slim.img = ch._ownPic; delete slim.foil;
+  const it = ch._ownIt; if(it){ ['set', 'set_name', 'cn', 'eur', 'lang'].forEach(k=>{ if(it[k] != null) slim[k] = it[k]; }); if(it.foil) slim.foil = true; }
+  return slim;
+}
+function colOwnSame(slim, cond, binder){ return (state.collection.items || []).find(x=>x.img === slim.img && x.name === slim.name && x.cond === cond && (x.binder || null) === (binder || null)); }
+function colOwnFits(img){ return 600000 - ownPicChars((state.collection && state.collection.items) || []) >= String(img || '').length; }
+function colOwnFull(){ toast(appLang() === 'nl' ? 'Geen ruimte meer voor eigen afbeeldingen in je collectie.' : 'No room left for own images in your collection.'); }
 /* how many characters of own pictures a deck or the collection holds already (they all travel along) */
 function ownPicChars(list){
   let n = 0; const add = (u)=>{ if(typeof u === 'string' && u.slice(0, 5) === 'data:') n += u.length; };
@@ -23490,6 +23524,7 @@ async function openAddToCollection(card){
       <div style="text-align:center;margin:6px 0 10px;"><img id="acImg" class="${wbClass(card)}" src="${cardImageMed(card)}" alt="${escapeHtml(card.name)}" style="width:120px;"></div>
       <p class="hint" style="margin-bottom:8px;text-align:center;">${escapeHtml(card.name)}</p>
       <button type="button" class="ghost-btn" id="acPic" style="width:100%;margin:0 0 10px;">${inlIco('camera')}<span class="ac-pic-t">${trS('Use your own image…')}</span></button><input type="file" id="acPicFile" accept="image/*" style="display:none;">
+      ${(()=>{ const l = ownPicsOf(card.name); return l.length ? `<div class="ac-own" id="acOwn">${l.map((o, i)=>`<button type="button" class="ac-own-b" data-aco="${i}" title="${escapeHtml(o.from)}" aria-label="${escapeHtml((appLang() === 'nl' ? 'Eigen afbeelding' : 'Own image') + (o.from ? ' \u00b7 ' + o.from : ''))}"><img src="${escapeHtml(o.img)}" alt=""></button>`).join('')}</div>` : ''; })()}
       <div class="adv-row"><label>Printing</label><div id="acPdBox">${printsDropdownHtml('acPd', [card], 0, true)}</div></div>
       <div class="adv-row" style="margin-top:10px;"><label>Condition</label>
         <select id="acCond" class="col-select">${COL_CONDS.map(([k,l])=>`<option value="${k}" ${k==='NM'?'selected':''}>${l}</option>`).join('')}</select>
@@ -23525,18 +23560,25 @@ async function openAddToCollection(card){
     wirePrintsDropdown(box, 'acPd', (i)=>{ sel = i; paintPd(); paintPic(); });
   };
   // 4.181: your own picture for this copy (a photo or a file), as on a card in a deck
-  let ownPic = null;
+  // 4.199: a card that wears a picture of your own (in a deck) keeps it; the ones it wears elsewhere are a tap away
+  const acOwn = ownPicsOf(card.name);
+  let ownPic = (()=>{ const u = cardImageMedRaw(card); return typeof u === 'string' && u.slice(0, 5) === 'data:' ? u : null; })();
+  // the chosen printing's real picture: a deck copy that wears an own picture lost its real one, so ask the card database
+  const isOwnUrl = (u)=>typeof u === 'string' && u.slice(0, 5) === 'data:';
+  const realPic = ()=>{ const pr = prints[sel] || card; if(!isOwnUrl(cardImageMedRaw(pr))) return cardImageMed(pr); let u = ''; try{ u = artOverride({ name: card.name }, 'normal'); }catch(e){} return u || ''; };
   const paintPic = ()=>{
     const im = document.getElementById('acImg'), b = document.querySelector('#acPic .ac-pic-t');
-    if(im) im.src = ownPic || cardImageMed(prints[sel] || card);
+    if(im) im.src = ownPic || realPic() || cardImageMed(prints[sel] || card);
     if(b) b.textContent = ownPic ? (appLang() === 'nl' ? 'Eigen afbeelding weghalen' : 'Remove your own image') : trS('Use your own image…');
+    document.querySelectorAll('#acOwn .ac-own-b').forEach(x=>{ const on = !!ownPic && acOwn[+x.dataset.aco] && acOwn[+x.dataset.aco].img === ownPic; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on ? 'true' : 'false'); });
   };
+  document.querySelectorAll('#acOwn .ac-own-b').forEach(x=>x.addEventListener('click', ()=>{ const o = acOwn[+x.dataset.aco]; if(!o) return; ownPic = ownPic === o.img ? null : o.img; paintPic(); }));
   document.getElementById('acPic')?.addEventListener('click', ()=>{ if(ownPic){ ownPic = null; paintPic(); return; } document.getElementById('acPicFile')?.click(); });
   document.getElementById('acPicFile')?.addEventListener('change', async (e)=>{
     const f = e.target.files && e.target.files[0]; e.target.value = ''; if(!f) return;
     try{ ownPic = await processCustomCardImage(f); paintPic(); }catch(err){ toast(appLang() === 'nl' ? 'Die afbeelding lukt niet.' : 'That image did not work.'); }
   });
-  paintPd();
+  paintPd(); paintPic();
   if(card.prints_search_uri){
     try{
       const r = await sfFetch(card.prints_search_uri);
@@ -23550,7 +23592,7 @@ async function openAddToCollection(card){
     }catch(e){}
   }
   loadingPrints = false;
-  paintPd();
+  paintPd(); paintPic();
   document.getElementById('acQplus')?.addEventListener('click', ()=>{ const q=document.getElementById('acQty'); q.value = (+q.value||1)+1; });
   document.getElementById('acQminus')?.addEventListener('click', ()=>{ const q=document.getElementById('acQty'); q.value = Math.max(1,(+q.value||1)-1); });
   document.getElementById('acCancel')?.addEventListener('click', closeTopOverlay);
@@ -23586,7 +23628,9 @@ async function openAddToCollection(card){
     }
     await colLangApply(slim, document.getElementById('acLang')?.value, !ownPic);
     if(ownPic) slim.img = ownPic;
-    const same = ownPic ? null : state.collection.items.find(x=>x.name===slim.name && x.set===slim.set && x.cn===slim.cn && x.cond===cond && !!x.foil===!!slim.foil && (x.binder||null)===(binder||null) && (x.lang || 'en') === (slim.lang || 'en') && String(x.img || '').slice(0, 5) !== 'data:');
+    else if(isOwnUrl(slim.img)){ const rp = realPic(); if(rp) slim.img = rp; }   // the own picture was taken off (kept when no real picture is known)
+    const same = ownPic ? state.collection.items.find(x=>x.img === ownPic && x.name === slim.name && x.cond === cond && !!x.foil === !!slim.foil && (x.binder || null) === (binder || null)) : state.collection.items.find(x=>x.name===slim.name && x.set===slim.set && x.cn===slim.cn && x.cond===cond && !!x.foil===!!slim.foil && (x.binder||null)===(binder||null) && (x.lang || 'en') === (slim.lang || 'en') && String(x.img || '').slice(0, 5) !== 'data:');
+    if(ownPic && !same && !colOwnFits(ownPic)){ colOwnFull(); return; }
     if(same){ same.qty += qty; }
     else state.collection.items.unshift({ ...slim, cond, qty, binder, addedAt: Date.now() });
     state.collection.wantsManual = state.collection.wantsManual.filter(w=>w.name!==slim.name);
@@ -37333,6 +37377,33 @@ async function openPrintingGrid(card, onPick, gOpts){
     const front = String(card.name).split('//')[0].trim();
     if(front && front !== card.name) candidates.push(nameQ(front));
   }
+  // 4.199: adding to the collection: the pictures of your own this card already wears are a choice too
+  const ownPics = (gOpts && gOpts.ownPics) ? ownPicsOf(card.name) : [];
+  const ownLbl = 'width:100%;flex:1 1 100%;border-bottom:2px solid var(--line);';
+  const ownHtml = ()=>{
+    if(!ownPics.length) return '';
+    const nl = appLang() === 'nl';
+    return `<div class="section-label" style="${ownLbl}">${nl ? 'Je eigen afbeelding' : 'Your own image'}</div>` + ownPics.map((o, i)=>{
+      const eur = o.base ? printEur(o.base) : (o.it && o.it.eur != null ? o.it.eur : null);
+      return `<div class="pp-wrap"><button class="sr-tile ta-tile pp-mine" data-own="${i}">
+        <span class="pp-imghold"><img src="${escapeHtml(o.img)}" alt="${escapeHtml(card.name)}" loading="lazy"></span>
+        <div class="st-body">
+          <div class="tp-set">${nl ? 'Eigen afbeelding' : 'Own image'}</div>
+          <div class="tp-sub">${escapeHtml(o.from)}</div>
+          <div class="st-price st-price-lg">${eur != null && !isNaN(eur) ? `€${(+eur).toFixed(2)}` : ''}</div>
+        </div></button></div>`;
+    }).join('');
+  };
+  const ownWire = (box)=>box.querySelectorAll('.pp-mine').forEach(btn=>btn.addEventListener('click', ()=>{
+    const o = ownPics[+btn.dataset.own]; if(!o) return;
+    const iu = { small: o.img, normal: o.img };
+    const chosen = Object.assign({}, o.base || card, { id: 'custom_' + Date.now(), name: card.name, image_uris: iu, _ownPic: o.img, pin: 1 });
+    if(chosen.card_faces) chosen.card_faces = chosen.card_faces.map(f=>Object.assign({}, f, { image_uris: iu }));
+    delete chosen._foilPick; delete chosen.foil;
+    if(o.it) chosen._ownIt = o.it;
+    closeTopOverlay();
+    onPick(chosen);
+  }));
   const attempt = async ()=>{
     let box = document.getElementById('ppList');
     if(box){ box.className='status'; box.innerHTML = '<div class="spinner"></div>Loading printings…'; }
@@ -37361,9 +37432,10 @@ async function openPrintingGrid(card, onPick, gOpts){
       const _restMin = sfPaused() ? Math.max(1, Math.round((sfPausedUntil() - Date.now()) / 60000)) : 0;
       const _msg = _restMin ? (appLang() === 'nl' ? `Scryfall vraagt om even rust. Probeer het over ~${_restMin} min opnieuw.` : `Scryfall asked for a short break. Try again in ~${_restMin} min.`)
         : hardFail ? "Couldn't load printings." : 'No printings with art found.';
-      box.innerHTML = `<div class="empty-note" style="margin-top:14px;">${_msg}</div>
+      box.innerHTML = `${ownPics.length ? `<div class="sr-grid">${ownHtml()}</div>` : ''}<div class="empty-note" style="margin-top:14px;">${_msg}</div>
         <button class="ghost-btn" id="ppRetry" style="width:100%;margin-top:10px;">↻ Try again</button>`;
       document.getElementById('ppRetry')?.addEventListener('click', attempt);
+      ownWire(box);
       return;
     }
     box.className='';
@@ -37390,7 +37462,7 @@ async function openPrintingGrid(card, onPick, gOpts){
     // a button nested in a button — browsers hoist nested buttons out, which
     // is exactly how the first attempt's foil control escaped its tile and
     // hijacked a whole grid cell. The tile itself stays untouched.
-    box.innerHTML = `<div class="sr-grid">${prints.map((p,i)=>{
+    box.innerHTML = `<div class="sr-grid">${ownHtml()}${prints.map((p,i)=>{
       // Array start renders at the FOOT. Two shelves split the grid rows:
       // 'In your collection' at the very bottom captioning the owned block
       // above it, then 'All printings' captioning everything else — each
@@ -37398,7 +37470,7 @@ async function openPrintingGrid(card, onPick, gOpts){
       const lblCss = 'width:100%;flex:1 1 100%;border-bottom:2px solid var(--line);';
       let shelf = '';
       if(owned.length && i === 0) shelf = `<div class="section-label" style="${lblCss}">${appLang()==='nl' ? 'In je collectie' : 'In your collection'}</div>`;
-      else if(owned.length && i === owned.length) shelf = `<div class="section-label" style="${lblCss}">${appLang()==='nl' ? 'Alle versies' : 'All printings'}</div>`;
+      else if((owned.length && i === owned.length) || (ownPics.length && !owned.length && i === 0)) shelf = `<div class="section-label" style="${lblCss}">${appLang()==='nl' ? 'Alle versies' : 'All printings'}</div>`;
       const ownMark = (owned.length && i < owned.length) ? '<span class="pp-own" title="In your collection">✓</span>' : '';
       return shelf + (()=>{
       const fins = p.finishes || [];
@@ -37426,7 +37498,8 @@ async function openPrintingGrid(card, onPick, gOpts){
         onPick(chosen);
       });
     });
-    box.querySelectorAll('.ta-tile').forEach(btn=>{
+    ownWire(box);
+    box.querySelectorAll('.ta-tile:not(.pp-mine)').forEach(btn=>{
       btn.addEventListener('click', ()=>{
         const p = prints[+btn.dataset.i];
         const chosen = btn.dataset.foilonly ? asFoil(p) : p;
@@ -39542,16 +39615,21 @@ function openFolderPickPopup(d, onPick){
 function colQuickAdd(card, binder){
   if(acctStop('col', ()=>colQuickAdd(card, binder))) return;
   openPrintingGrid(card, async (ch)=>{
-    const slim = colFoilSlim(slimForCollection(ch), ch, !!(ch._foilPick || ch.foil));
+    const mine = !!ch._ownPic;   // 4.199
+    const slim = mine ? colOwnSlim(ch) : colFoilSlim(slimForCollection(ch), ch, !!(ch._foilPick || ch.foil));
     let b = binder; if(b === '__auto__') b = await routeBinder({ ...slim, cond: 'NM', qty: 1 }, {});
     b = b || null;
-    const same = state.collection.items.find(x=>x.name === slim.name && x.set === slim.set && x.cn === slim.cn && x.cond === 'NM' && !!x.foil === !!slim.foil && (x.binder || null) === b && (x.lang || 'en') === (slim.lang || 'en') && String(x.img || '').slice(0, 5) !== 'data:');
-    if(same) same.qty += 1; else state.collection.items.unshift({ ...slim, cond: 'NM', qty: 1, binder: b, addedAt: Date.now() });
+    const same = mine ? colOwnSame(slim, 'NM', b) : state.collection.items.find(x=>x.name === slim.name && x.set === slim.set && x.cn === slim.cn && x.cond === 'NM' && !!x.foil === !!slim.foil && (x.binder || null) === b && (x.lang || 'en') === (slim.lang || 'en') && String(x.img || '').slice(0, 5) !== 'data:');
+    if(same) same.qty += 1;
+    else{
+      if(mine && !colOwnFits(slim.img)){ colOwnFull(); return; }
+      state.collection.items.unshift({ ...slim, cond: 'NM', qty: 1, binder: b, addedAt: Date.now() });
+    }
     state.collection.wantsManual = state.collection.wantsManual.filter(w=>w.name !== slim.name);
     saveCollection();
     toast(b ? `${slim.name} \u2192 ${brBinderName(b)}` : (appLang() === 'nl' ? `${slim.name} staat in je collectie.` : `${slim.name} added to your collection.`));
     if(state.screen === 'collection') render();
-  }, { noCustom: true });
+  }, { noCustom: true, ownPics: true });
 }
 function openDeckPickPopup(card, mode, refreshFn, pairWith, withCollection, pinnedDeck){
   closeDeckPickPopup();
