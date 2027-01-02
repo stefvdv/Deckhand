@@ -4035,6 +4035,10 @@ main.card-detail{zoom:0.9;}
 .tag-focus-row .tf-lbl{flex:0 0 auto;font-size:11px;color:var(--sub-text);text-transform:uppercase;letter-spacing:0.5px;}
 .tag-focus-row .nsel-btn{flex:1 1 auto;}
 /* The mouse hover preview: a big card beside the pointer, clicks pass through. */
+/* 4.198 PC: the frame of a drag select */
+#dragSelBox{position:fixed;z-index:390;pointer-events:none;box-sizing:border-box;border:1.5px solid var(--gold);border-radius:4px;}
+#dragSelBox::before{content:'';position:absolute;inset:0;background:var(--gold);opacity:0.12;}
+html.dsel-drag, html.dsel-drag *{-webkit-user-select:none !important;user-select:none !important;cursor:crosshair !important;}
 #hoverPrevBox{position:fixed;left:0;top:0;z-index:400;display:none;pointer-events:none;border-radius:4.75% / 3.5%;box-shadow:0 10px 36px rgba(0,0,0,0.7);overflow:hidden;background:#111;}
 #hoverPrevBox img{width:100%;height:100%;display:block;object-fit:cover;}
 @media (hover:none){ #hoverPrevBox{display:none !important;} }
@@ -13398,10 +13402,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.197';
+const APP_VERSION = '4.198';
 const CHANGELOG_NOTES = {
-  en: ['Collection: other device can’t wipe adds', 'Two devices: collections are combined', 'A removed card stays removed'],
-  nl: ['Collectie: ander toestel wist niets meer', 'Twee toestellen: collecties samengevoegd', 'Een weggehaalde kaart blijft weg']
+  en: ['PC: pick cards by dragging the mouse', 'Works in collection, binders, decklist', 'Dragging back lets cards go again'],
+  nl: ['Pc: kaarten kiezen door te slepen', 'Werkt in collectie, mappen en decklist', 'Terugslepen laat kaarten weer los']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -13410,6 +13414,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2027-01-02';
 const CHANGELOG_HISTORY = [
+  { v: '4.197', d: '2027-01-02', en: ['Collection: other device can’t wipe adds', 'Two devices: collections are combined', 'A removed card stays removed'], nl: ['Collectie: ander toestel wist niets meer', 'Twee toestellen: collecties samengevoegd', 'Een weggehaalde kaart blijft weg'] },
   { v: '4.196', d: '2027-01-01', en: ['Binder groups by type match the sort', 'A land that is a creature: with lands', 'No stored type: card database decides'], nl: ['Mapgroepen op type volgen sortering', 'Land dat ook wezen is: bij de lands', 'Geen type bewaard: database beslist'] },
   { v: '4.195', d: '2027-01-01', en: ['Binders: sort by card type', 'Card type: same order as the decklist', 'Also in friends’ shared collections'], nl: ['Mappen: sorteren op kaarttype', 'Kaarttype: volgorde van de decklist', 'Ook bij gedeelde collecties'] },
   { v: '4.194', d: '2027-01-01', en: ['Price alert: the page stays put', 'Wants: + leaves the list where it was', 'Alert bell is round, beside the +'], nl: ['Prijsalert: de pagina blijft staan', 'Wants: + laat de lijst op zijn plek', 'Alertbelletje is rond, naast de +'] },
@@ -20342,7 +20347,7 @@ function binderGroupOf(it, group){
    immediately. A re-render while you are scrolled away from the landing
    edge draws everything at once, so your place in the list is kept. */
 const COL_FIRST = 60;
-let _colRest = null, _colWire = null;
+let _colRest = null, _colWire = null, _colPick = null;   // 4.198: _colPick = pick or let go one card (the drag select uses it)
 function colGridsHtml(items, tileFn){
   const f = state.colFilter;
   let budget = COL_FIRST;
@@ -21285,6 +21290,7 @@ function wireCollectionPage(){
   });
   wireColTiles(document);
   _colWire = (root)=>{ wireWantTiles(root); wireColTiles(root); };
+  _colPick = colToggleSel;
   colAppendRestSoon();
   const sf = document.getElementById('colSelFab');
   if(sf) wireColSelFab(sf);
@@ -63103,6 +63109,7 @@ document.addEventListener('keydown', (e)=>{
   const hide = ()=>{ clearTimeout(timer); cur = null; if(box) box.style.display = 'none'; };
   document.addEventListener('pointermove', (e)=>{
     if(e.pointerType !== 'mouse' || !isDesk()) return;
+    if(document.documentElement.classList.contains('dsel-drag')){ if(cur) hide(); return; }   // 4.198
     const el = e.target.closest && e.target.closest(SEL);
     if(!el || el.closest('.overlay.cs-pop')){ if(cur) hide(); return; }
     if(el !== cur){
@@ -63402,6 +63409,109 @@ function deskAddCross(n){
     new MutationObserver(()=>{ pin(); setTimeout(pin, 80); }).observe(n, { childList: true });   // drawn again: the cross comes back
   }catch(e){}
 }
+
+/* 4.198 PC: drag select. Hold the left mouse button in the collection (all
+   cards, or a binder) or in a decklist and drag: a gold frame follows the
+   mouse, and every card it touches is picked -- the same picking as Shift +
+   click or a long press, so the same bar and menu follow. Dragging back lets
+   a card go again; cards picked before the drag stay picked. Near the top or
+   the foot of the window the page scrolls along. Escape undoes the drag.
+   In the stacked decklist only the strip of a card that shows counts. */
+(function dragSelect(){
+  const NO = 'button:not(.col-tile):not(.vg-hit), a, input, textarea, select, label, summary, [contenteditable="true"], .searchbar, .deck-dock, .dk-tab, .overlay, .menu-pop, .cselect, .cselect-panel, .adv-panel, .deck-fab, #tileMenuPop, .sel-check, .tile-fav';
+  const DECK = '#builderBody .vg-card[data-idx][data-loc="main"], #builderBody .vg-card[data-idx][data-loc="maybe"]', COL = '.app > main .col-tile[data-ci]';
+  let g = null, eatAt = 0;
+  const modeOf = (t)=>{
+    if(!isDesk() || !t || !t.closest || !t.closest('.app > main') || t.closest(NO)) return null;
+    if(document.getElementById('inAppConfirm') || document.getElementById('inAppPrompt') || document.querySelector('.modal-backdrop, .deckpick-scrim')) return null;
+    if(state.screen === 'collection' && _colPick && document.querySelector(COL)) return 'col';
+    if(state.screen === 'decklist' && document.querySelector(DECK)) return 'deck';
+    return null;
+  };
+  const keyOf = (t)=>g.mode === 'col' ? t.dataset.ci : t.dataset.loc + ':' + t.dataset.idx;
+  const isOn = (t)=>t.classList.contains(g.mode === 'col' ? 'csel' : 'dl-msel');
+  // what shows of a card: in a stack the next card lies over it
+  const seen = (t)=>{
+    const r = t.getBoundingClientRect(); let bottom = r.bottom;
+    if(g.mode === 'deck' && t.parentElement && t.parentElement.classList.contains('vg-stack')){
+      const nx = t.nextElementSibling;
+      if(nx && nx.classList.contains('vg-card')){ const r2 = nx.getBoundingClientRect(); if(r2.top > r.top && r2.top < bottom) bottom = r2.top; }
+    }
+    return { l: r.left, t: r.top, r: r.right, b: bottom };
+  };
+  const setDeck = (t, on)=>{
+    const k = keyOf(t);
+    state._dlSelTags = false;
+    if(on){ if(!state._dlSel) state._dlSel = new Set(); state._dlSel.add(k); t.classList.add('dl-msel'); }
+    else if(state._dlSel){ state._dlSel.delete(k); t.classList.remove('dl-msel'); if(!state._dlSel.size) state._dlSel = null; }
+  };
+  const paint = ()=>{
+    if(!g || !g.on) return;
+    const x0 = g.px - window.scrollX, y0 = g.py - window.scrollY;
+    const L = Math.min(x0, g.cx), T = Math.min(y0, g.cy), R = Math.max(x0, g.cx), B = Math.max(y0, g.cy);
+    const bs = g.box.style; bs.left = L + 'px'; bs.top = T + 'px'; bs.width = (R - L) + 'px'; bs.height = (B - T) + 'px';
+    const tiles = Array.from(document.querySelectorAll(g.mode === 'col' ? COL : DECK)), hit = [];
+    tiles.forEach(t=>{ if(!t.offsetParent) return; const v = seen(t); if(v.l < R && v.r > L && v.t < B && v.b > T) hit.push(t); });   // read first, then change
+    const inside = new Set(hit.map(keyOf)); let touched = false;
+    hit.forEach(t=>{ const k = keyOf(t); if(isOn(t)) return; g.mine.add(k); touched = true; if(g.mode === 'col') _colPick(+k, t); else setDeck(t, true); });
+    if(g.mine.size) tiles.forEach(t=>{ const k = keyOf(t); if(!g.mine.has(k) || inside.has(k)) return; g.mine.delete(k); touched = true; if(isOn(t)){ if(g.mode === 'col') _colPick(+k, t); else setDeck(t, false); } });
+    if(touched && g.mode === 'deck'){ const d = getDeck(state.activeDeckId); if(d) updateDeckMeter(d); }
+  };
+  const step = ()=>{
+    if(!g) return; g.raf = 0;
+    if(g.on){
+      const edge = 60, H = window.innerHeight; let dy = 0;
+      if(g.cy < g.top + edge) dy = -Math.min(34, Math.ceil((g.top + edge - g.cy) / 3));
+      else if(g.cy > H - edge) dy = Math.min(34, Math.ceil((g.cy - (H - edge)) / 3));
+      if(dy){ const was = window.scrollY; window.scrollBy(0, dy); if(window.scrollY !== was) g.raf = requestAnimationFrame(step); }
+      paint();
+    }
+  };
+  const stop = (undo)=>{
+    if(!g) return; const was = g; g = null;
+    if(was.raf) cancelAnimationFrame(was.raf);
+    document.removeEventListener('pointermove', move, true); document.removeEventListener('pointerup', up, true); document.removeEventListener('pointercancel', up, true);
+    if(!was.on) return;
+    if(undo && was.mine.size){
+      g = was; const tiles = Array.from(document.querySelectorAll(was.mode === 'col' ? COL : DECK));
+      tiles.forEach(t=>{ const k = keyOf(t); if(was.mine.has(k) && isOn(t)){ if(was.mode === 'col') _colPick(+k, t); else setDeck(t, false); } });
+      if(was.mode === 'deck'){ const d = getDeck(state.activeDeckId); if(d) updateDeckMeter(d); }
+      g = null;
+    }
+    was.box.remove(); document.documentElement.classList.remove('dsel-drag');
+    eatAt = Date.now();
+  };
+  function move(e){
+    if(!g || e.pointerId !== g.id) return;
+    g.cx = e.clientX; g.cy = e.clientY;
+    if(!g.on){
+      if(Math.abs(e.clientX - g.sx) < 6 && Math.abs(e.clientY - g.sy) < 6) return;
+      if(!(e.buttons & 1) || modeOf(g.target) !== g.mode){ stop(); return; }   // the button was let go elsewhere, or the page changed
+      g.box = document.createElement('div'); g.box.id = 'dragSelBox'; document.body.appendChild(g.box);
+      document.documentElement.classList.add('dsel-drag');
+      try{ g.top = deskTopCover(); }catch(err){ g.top = 0; }
+      g.on = true;
+      try{ g.target.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerType: 'mouse', pointerId: -7 })); }catch(err){}   // no long press under a drag (another pointer id: this drag itself goes on)
+      try{ window.getSelection().removeAllRanges(); }catch(err){}
+    }
+    if(!(e.buttons & 1)){ stop(); return; }
+    if(!g.raf) g.raf = requestAnimationFrame(step);
+  }
+  function up(e){ if(!g || e.pointerId !== g.id) return; if(g.on){ g.cx = e.clientX; g.cy = e.clientY; paint(); } stop(); }
+  document.addEventListener('pointerdown', (e)=>{
+    if(g) stop();
+    if(e.pointerType !== 'mouse' || e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey) return;
+    if(e.clientX >= document.documentElement.clientWidth) return;   // the scroll bar
+    const m = modeOf(e.target); if(!m) return;
+    g = { mode: m, id: e.pointerId, target: e.target, sx: e.clientX, sy: e.clientY, cx: e.clientX, cy: e.clientY, px: e.clientX + window.scrollX, py: e.clientY + window.scrollY, on: false, mine: new Set(), raf: 0, box: null, top: 0 };
+    document.addEventListener('pointermove', move, true); document.addEventListener('pointerup', up, true); document.addEventListener('pointercancel', up, true);
+  }, true);
+  window.addEventListener('scroll', ()=>{ if(g && g.on && !g.raf) g.raf = requestAnimationFrame(step); }, { passive: true });   // the wheel while dragging
+  window.addEventListener('keydown', (e)=>{ if(g && g.on && e.key === 'Escape'){ e.preventDefault(); e.stopImmediatePropagation(); stop(true); } }, true);
+  window.addEventListener('blur', ()=>stop());
+  // the click that ends a drag opens no card and lets nothing go
+  window.addEventListener('click', (e)=>{ if(eatAt && Date.now() - eatAt < 400){ eatAt = 0; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+})();
 
 /* Shift-click: start a selection, or select everything from the last
    picked card to this one -- the same selection a long-press makes. */
