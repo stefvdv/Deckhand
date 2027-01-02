@@ -5584,7 +5584,7 @@ html:not(.desk) .app > main:has(> #spAdvToggle)::after{content:'';position:fixed
 html:not(.desk) .app > main > #spAdvToggle{z-index:31;}
 
 /* ===== 1.102 ===== */
-html.desk.ov-lock, html.desk.ov-lock body{overflow:hidden !important;}
+html.desk.ov-lock{overflow:hidden !important;}   /* 4.200: the window alone. With the body clipped too the page behind lost its height, so it stood at its top when the window closed */
 /* 1.102 PC: easier to read -- the cap, the tabs, the tool row and the
    category headings a size up */
 html.desk #capDeckCount{font-size:17px !important;}
@@ -13409,10 +13409,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.199';
+const APP_VERSION = '4.200';
 const CHANGELOG_NOTES = {
-  en: ['To collection: pick your own image too', 'A deck card keeps its own image', 'PC: printing headings span the row'],
-  nl: ['Naar collectie: ook je eigen afbeelding', 'Deckkaart houdt zijn eigen afbeelding', 'Pc: kopjes bij versies over hele rij']
+  en: ['PC: page stays put when a window closes', 'PC: decklist stays put after a change', 'Classic layout: deck keeps its place', 'Search: results stay after a change'],
+  nl: ['Pc: pagina blijft staan na een venster', 'Pc: decklist blijft staan na wijziging', 'Klassiek: deck houdt zijn plek vast', 'Zoeken: resultaten blijven staan']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -13421,6 +13421,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2027-01-02';
 const CHANGELOG_HISTORY = [
+  { v: '4.199', d: '2027-01-02', en: ['To collection: pick your own image too', 'A deck card keeps its own image', 'PC: printing headings span the row'], nl: ['Naar collectie: ook je eigen afbeelding', 'Deckkaart houdt zijn eigen afbeelding', 'Pc: kopjes bij versies over hele rij'] },
   { v: '4.198', d: '2027-01-02', en: ['PC: pick cards by dragging the mouse', 'Works in collection, binders, decklist', 'Dragging back lets cards go again'], nl: ['Pc: kaarten kiezen door te slepen', 'Werkt in collectie, mappen en decklist', 'Terugslepen laat kaarten weer los'] },
   { v: '4.197', d: '2027-01-02', en: ['Collection: other device can’t wipe adds', 'Two devices: collections are combined', 'A removed card stays removed'], nl: ['Collectie: ander toestel wist niets meer', 'Twee toestellen: collecties samengevoegd', 'Een weggehaalde kaart blijft weg'] },
   { v: '4.196', d: '2027-01-01', en: ['Binder groups by type match the sort', 'A land that is a creature: with lands', 'No stored type: card database decides'], nl: ['Mapgroepen op type volgen sortering', 'Land dat ook wezen is: bij de lands', 'Geen type bewaard: database beslist'] },
@@ -16169,6 +16170,7 @@ function switchPage(p, topnav, keep){
   if(p === 'collection' || p === 'decks'){ try{ profRefreshFriendsSoon(); }catch(e){} }   // 4.17: what friends share shows up by itself
 }
 function scrollToPageFoot(){
+  if(_pageHold) _pageHold.stop();   // 4.200: a page that is sent to its foot on purpose is not held back
   if(readsDown()){
     // desk: a page opens at its TOP; the bottom-up "show the foot" nudges rest
     if(state._deskTop){ state._deskTop = false; requestAnimationFrame(()=>{ try{ window.scrollTo(0, 0); }catch(e){} }); }
@@ -16595,8 +16597,65 @@ function watchPageCap(){
     }
   }catch(e){}
 }
+/* 4.200: which page, and which part of it, is showing. The same key twice means the same place was drawn again. */
+function pagePlaceKey(){
+  try{
+    const s = state.screen, f = state.colFilter || {}, n = state.shNav || {};
+    const j = (o)=>{ try{ return JSON.stringify(o == null ? '' : o); }catch(e){ return ''; } };
+    return [s,
+      s === 'decklist' ? (state.activeDeckId || '') + '/' + (state.builderTab || '') : '',
+      s === 'decks' ? (state.folderNav || '') + '/' + (state.buyPick ? 'buy' : '') : '',
+      s === 'collection' ? (f.binder || '') + '/' + (state.cshPid || '') : '',
+      s === 'settings' ? (state.xtSub || '') : '',
+      s === 'spoilers' ? j(state.spSel) : '',
+      s === 'browse' ? j(state.browseSel) + '/' + (state.browseFormat || '') : '',
+      s === 'inspiration' ? (state.inspireDeckId || '') + '/' + j(state.inspPick) : '',
+      s === 'draft' ? ((state.draft || {}).phase || '') : '',
+      j([n.pid, n.gid, n.pub, n.grp, n.pv])].join('|');
+  }catch(e){ return ''; }
+}
+/* 4.200 PC: the side tab of a decklist closes and the list takes its full width again. For a moment the page is
+   short, and the browser then moves it up. Hold the card that was in view where it was until the page has settled;
+   the first touch, click, wheel or key lets go. */
+let _pageHold = null;
+function pageAnchorTake(){
+  try{
+    const H = window.innerHeight; let a = null;
+    for(const t of document.querySelectorAll('#builderBody .vg-card[data-idx][data-loc]')){
+      const r = t.getBoundingClientRect();
+      if(r.height > 0 && r.top >= 60 && r.top < H - 80){ a = { sel: '#builderBody .vg-card[data-idx="' + t.dataset.idx + '"][data-loc="' + t.dataset.loc + '"]', top: r.top }; break; }
+    }
+    return { y: window.scrollY, a, k: pagePlaceKey() };
+  }catch(e){ return null; }
+}
+function pageAnchorHold(h){
+  if(!h) return;
+  if(_pageHold) _pageHold.stop();
+  let left = h.once ? 10 : 30, done = false;
+  const ev = ['touchstart', 'pointerdown', 'wheel', 'keydown'];
+  const stop = ()=>{ if(done) return; done = true; if(_pageHold === h) _pageHold = null; ev.forEach(e=>window.removeEventListener(e, stop, true)); };
+  const put = ()=>{
+    try{
+      if(done) return;
+      if(pagePlaceKey() !== h.k){ stop(); return; }
+      const el = h.a && document.querySelector(h.a.sel);
+      if(el){ const d = el.getBoundingClientRect().top - h.a.top; if(Math.abs(d) > 1) window.scrollBy(0, d); }
+      else if(Math.abs(window.scrollY - h.y) > 1){ window.scrollTo(0, h.y); if(h.once && Math.abs(window.scrollY - h.y) <= 1) stop(); }   // once: the page was too short, it is long enough now
+      else if(h.once) stop();
+    }catch(e){}
+  };
+  const step = ()=>{ if(done) return; put(); if(--left > 0) requestAnimationFrame(step); else stop(); };
+  h.stop = stop; h.put = put; _pageHold = h;
+  ev.forEach(e=>window.addEventListener(e, stop, { capture: true, passive: true }));
+  put(); requestAnimationFrame(step);
+}
 function render(){
   if(state._viewDeck && state.screen !== 'decklist' && state.activeDeckId === state._viewDeck.id){ state.activeDeckId = state._viewPrev || null; state._viewDeck = null; }   // 3.43
+  // 4.200: the same place drawn again keeps its scroll position. While the page is rebuilt it can be short for a
+  // moment (the PC decklist fills in after), and the browser then puts it at its top.
+  let _pY = 0, _pSame = false;
+  try{ const k = pagePlaceKey(); _pSame = !!k && state._placeKey === k; state._placeKey = k; _pY = window.scrollY; }catch(e){}
+  try{ const n = (_pSame && state.screen === 'search') ? document.querySelectorAll('#searchResultsBox .sr-tile').length : 0; state._srKeep = n ? { n, pool: state.searchResults } : null; }catch(e){}
   // 1.98: a filter sheet that is already open stays put while the page is
   // redrawn around it (a list opening inside it): no second slide-in
   try{ document.documentElement.classList.toggle('sheet-stay', !!document.querySelector('.app > main :is(.adv-panel, #colAdvBox, #spAdvBox), .app > main.bs-filt-open > .browse-selects')); }catch(e){}
@@ -16693,6 +16752,15 @@ function render(){
     }catch(e){ appReady(); }
   }
   try{ watchPageCap(); requestAnimationFrame(watchPageCap); }catch(e){}   // 2.2
+  try{   // 4.200
+    if(_pageHold) _pageHold.put();
+    else if(_pSame && Math.abs(window.scrollY - _pY) > 1){
+      window.scrollTo(0, _pY);
+      // still short (the list arrives a moment later): try again for a few frames, and stop at the first success
+      // (a page that reads down only: bottom-up pages keep their foot themselves)
+      if(readsDown() && Math.abs(window.scrollY - _pY) > 1) pageAnchorHold({ y: _pY, a: null, k: state._placeKey, once: true });
+    }
+  }catch(e){}
 }
 /* 1.85: a copy of the home screen for the next start (see the small boot
    script after #root). Saved a moment after home is drawn and when the app
@@ -34616,7 +34684,7 @@ function refreshDecklistBox(d){
   if(box){ box.innerHTML = categorizedListHtml(d); wireDecklistInteractions(d); }
   // 1.103 PC: top-down, so the view holds its distance to the TOP -- the
   // commander block and what you look at stay put (finding, view changes)
-  if(box && state.screen === 'decklist' && isDesk()){
+  if(box && state.screen === 'decklist' && readsDown()){   // 4.200: the classic layout too, not the PC alone
     if(Math.abs(se.scrollTop - top0) > 1) se.scrollTop = top0;
   } else if(box && state.screen === 'decklist'){
     const want = Math.max(0, se.scrollHeight - fromFoot);
@@ -39201,7 +39269,10 @@ function renderSearchResultsBox(){
   // Rebuilding after an add used to restart at the first 20 tiles: the page
   // shrank, the browser clamped the scroll, and the view jumped somewhere
   // else. Re-render to the previous depth and put the scroll right back.
-  const prevShown = box.querySelectorAll('.sr-tile').length;
+  // 4.200: the whole page was drawn again over the same results: as many of them as were showing, so the
+  // reader's place still exists
+  const _sk = state._srKeep; state._srKeep = null;
+  const prevShown = box.querySelectorAll('.sr-tile').length || ((_sk && _sk.pool === state.searchResults) ? _sk.n : 0);
   const y = window.scrollY;
   box.innerHTML = '';
   pagedGrid(box, srPool,
@@ -45780,7 +45851,14 @@ function dkTabSync(){
     }
     de.classList.toggle('dk-tab-min', any && !!state._dkTabMin);
     try{ if(window._dkWheelOn) window._dkWheelOn(any && isDesk()); }catch(e){}   // 2.82
+    // 4.200: before the list changes width. Not scrolled while the tab stood open: back to the very spot it
+    // opened at. Scrolled meanwhile: the card in view stays in view.
+    const _tabWas = de.classList.contains('dk-tab-on');
+    if(any && !_tabWas) state._dkTabY0 = window.scrollY;
+    const _hold = (!any && _tabWas && state.screen === 'decklist') ? pageAnchorTake() : null;
+    if(_hold && state._dkTabY0 != null){ if(Math.abs(_hold.y - state._dkTabY0) <= 2) _hold.a = null; state._dkTabY0 = null; }
     de.classList.toggle('dk-tab-on', any);
+    if(_hold) pageAnchorHold(_hold);
     de.classList.toggle('ov-lock', isDesk() && !!document.querySelector('body > .overlay:not(.cs-pop):not(.swipe-leaving):not(.dk-tab)'));
     let x = document.getElementById('dkTabX');
     if(any && !x){
@@ -46199,9 +46277,7 @@ function inspThemesArrived(key){
   if(state.openCSelect) return;
   if(document.querySelector('#inspKindred, [data-cs="inspKindred"]') && state._inspMenusFor === key) return;
   state._inspMenusFor = key;
-  const y = document.documentElement.scrollHeight - window.scrollY;
-  render();
-  window.scrollTo(0, document.documentElement.scrollHeight - y);
+  keepFoot(render);   // 4.200: bottom-up keeps its foot, a page that reads down keeps its top
 }
 function inspPaintIfCurrent(key, slug){
   const d = getDeck(state.inspireDeckId);
@@ -47029,10 +47105,10 @@ function paintCuts(d){
   const ctx = inspCutCtx(d);
   const plan = deckCutPlan(d, ctx.stats, ctx);
   if(!plan || !(plan.over > 0)){ slot.remove(); placeInspJump(); return; }
-  const fromFoot = document.documentElement.scrollHeight - window.scrollY;
+  const fromFoot = document.documentElement.scrollHeight - window.scrollY, _y0 = window.scrollY;
   slot.innerHTML = cutsBlockHtml(d, plan);
   wireCutsBlock(d, plan);
-  window.scrollTo(0, document.documentElement.scrollHeight - fromFoot);
+  window.scrollTo(0, readsDown() ? _y0 : document.documentElement.scrollHeight - fromFoot);   // 4.200: a page that reads down keeps its top
   placeInspJump();
 }
 function wireCutsBlock(d, plan){
@@ -47077,7 +47153,7 @@ function renderInspEdh(d, entry, keepScroll, partial, okSet){
   swFirst('Inspiration');
   if(okSet) entry._ok = okSet;
   const pool = inspEdhFilter(d, entry.pool, entry._ok || null);
-  const fromFoot = document.documentElement.scrollHeight - window.scrollY;
+  const fromFoot = document.documentElement.scrollHeight - window.scrollY, _y0 = window.scrollY;
   state._inspRepaint = ()=>renderInspEdh(d, entry, true, partial);
   paintCuts(d);
   if(!pool.length){
@@ -47120,7 +47196,7 @@ function renderInspEdh(d, entry, keepScroll, partial, okSet){
   // first-60 cut left exactly those on "…" forever. Filling prices is a
   // lookup in what is already known (no network), so no cap is needed.
   loadTilePrices(shown);
-  if(keepScroll) window.scrollTo(0, document.documentElement.scrollHeight - fromFoot);
+  if(keepScroll) window.scrollTo(0, readsDown() ? _y0 : document.documentElement.scrollHeight - fromFoot);   // 4.200
   else scrollToPageFoot();
 }
 /* Card-type + theme clauses combine, all inside the Admiral's color identity. */
@@ -56358,6 +56434,7 @@ function pwPillHtml(name){
 /* 4.194: draw the Wants page again and leave the reader where they were. A card on screen keeps its place; the
    scroll position alone does not do that, because the rows above are drawn at a guessed height first. */
 function colRenderKeep(skip){
+  if(_pageHold) _pageHold.stop();   // 4.200: this keeps the place itself
   let key = null, top = 0;
   const tiles = ()=>Array.from(document.querySelectorAll('.col-grid .want-tile')), nameOf = t=>{ const b = t.querySelector('[data-wantbell]'); return b ? b.dataset.wantbell : null; };
   try{
