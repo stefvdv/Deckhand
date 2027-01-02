@@ -13475,10 +13475,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.205';
+const APP_VERSION = '4.206';
 const CHANGELOG_NOTES = {
-  en: ['Collection menu: Export as a list', 'Export: choose which binders go in', 'Export: loose cards are a choice too'],
-  nl: ['Collectiemenu: Exporteer als lijst', 'Export: kies welke mappen meedoen', 'Export: losse kaarten ook te kiezen']
+  en: ['Card: Add to collection is In collection', 'In collection: shows how many you have', 'In collection: Save sets the amount', 'Export list: tap it to type in it'],
+  nl: ['Kaart: In collectie i.p.v. toevoegen', 'In collectie: toont hoeveel je hebt', 'In collectie: Opslaan zet het aantal', 'Exportlijst: tik erin om te typen']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -13487,6 +13487,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2027-01-02';
 const CHANGELOG_HISTORY = [
+  { v: '4.205', d: '2027-01-02', en: ['Collection menu: Export as a list', 'Export: choose which binders go in', 'Export: loose cards are a choice too'], nl: ['Collectiemenu: Exporteer als lijst', 'Export: kies welke mappen meedoen', 'Export: losse kaarten ook te kiezen'] },
   { v: '4.204', d: '2027-01-02', en: ['Binder menu: Export as a list', 'Export follows your filter', 'Wants: Sell list is gone from the menu', 'Packages: camera beside the field'], nl: ['Mapmenu: Exporteer als lijst', 'Export volgt je filter', 'Wants: Verkooplijst is uit het menu', 'Pakketten: camera naast het veld'] },
   { v: '4.203', d: '2027-01-02', en: ['Deck: camera stands beside the add bar', 'Trade: camera stands beside the bar', 'Collection menu: Scan cards', 'In a binder: Scan cards in the menu'], nl: ['Deck: camera staat naast de balk', 'Ruilen: camera staat naast de balk', 'Collectiemenu: Kaarten scannen', 'In een map: Kaarten scannen in menu'] },
   { v: '4.202', d: '2027-01-02', en: ['Price filter: two handles, from and to', 'Binders: export as a text list', 'Export: pick amount, set, number, foil', 'Collection: back from binder keeps spot'], nl: ['Prijsfilter: twee stippen, van en tot', 'Mappen: exporteren als tekstlijst', 'Export: kies aantal, set, nummer, foil', 'Collectie: terug uit map houdt je plek'] },
@@ -21193,7 +21194,7 @@ function openColExport(id){
   // column-reverse sheet: the buttons come first and sit at the foot, by the thumb
   const el = xSheet('colExportSheet', `<div class="xn-acts"><button type="button" class="primary-btn" id="cxCopy">${mIco('copy')}${T('Kopi\u00ebren', 'Copy')}</button><button type="button" class="ghost-btn" id="cxFile">${mIco('export')}.txt</button><button type="button" class="ghost-btn" data-xclose>${T('Sluiten', 'Close')}</button></div>
     <div class="cx-grid">${sw('q', T('Aantal', 'Amount'))}${sw('set', 'Set')}${sw('cn', T('Nummer', 'Number'))}${sw('foil', 'Foil')}</div>
-    <textarea class="bulk-textarea cx-text" id="cxText" readonly spellcheck="false"></textarea>
+    <textarea class="bulk-textarea cx-text" id="cxText" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off"></textarea>
     ${chipsHtml}
     <div class="bc-head"><div><b>${escapeHtml(title)}</b> <span class="hint" id="cxN"></span>${shown ? `<div class="cx-filt">${T('Alleen wat je filter toont', 'Only what your filter shows')}</div>` : ''}</div></div>`);
   const ta = el.querySelector('#cxText');
@@ -21209,6 +21210,11 @@ function openColExport(id){
     el.querySelector('#cxN').textContent = '\u00b7 ' + total + ' ' + (total === 1 ? T('kaart', 'card') : T('kaarten', 'cards')) + ' \u00b7 ' + lines + ' ' + (lines === 1 ? T('regel', 'line') : T('regels', 'lines'));
   };
   el.querySelectorAll('[data-cx]').forEach(i=>i.addEventListener('change', ()=>{ o[i.dataset.cx] = i.checked; paint(); }));
+  // 4.206: the list can be changed by hand before it is copied or saved; the count follows what stands there
+  ta.addEventListener('input', ()=>{
+    const ls = ta.value.split('\n').filter(l=>l.trim()), n = ls.reduce((a, l)=>{ const m = /^\s*(\d+)\s/.exec(l); return a + (m ? +m[1] : 1); }, 0);
+    el.querySelector('#cxN').textContent = '\u00b7 ' + n + ' ' + (n === 1 ? T('kaart', 'card') : T('kaarten', 'cards')) + ' \u00b7 ' + ls.length + ' ' + (ls.length === 1 ? T('regel', 'line') : T('regels', 'lines'));
+  });
   el.querySelectorAll('[data-cxb]').forEach(c=>c.addEventListener('click', ()=>{ const k = c.dataset.cxb; if(pick.has(k)) pick.delete(k); else pick.add(k); paint(); }));
   el.querySelector('#cxAll')?.addEventListener('click', ()=>{ if(pick.size === chips.length) pick.clear(); else chips.forEach(c=>pick.add(c.k)); paint(); });   // all in, or none
   el.querySelector('#cxCopy').addEventListener('click', ()=>{
@@ -23769,8 +23775,18 @@ function clearSelectionOnBack(){
   if(state.screen === 'spoilers' && state.spSel && state.spSel.size){ selDropAsk(state.spSel.size, spSelClear); return true; }   // 1.19
   return false;
 }
+/* 4.206: "In collection". The window shows what you have of this card: the amount is how many you own (whatever
+   the printing), the other fields are those of your copy (the one of this printing, else the one you have most of).
+   Save makes it so: more copies are added, fewer are taken out, 0 takes the card out of the collection. A card you
+   do not have starts at 1. With the card in several printings or binders the window is about that one copy; the
+   amount stays the total, and copies that must go leave that copy first. */
 async function openAddToCollection(card){
   if(acctStop('col', ()=>openAddToCollection(card))) return;   // 4.82
+  const acNl = appLang() === 'nl', acT = (a, b)=>acNl ? a : b;
+  const acMine = (state.collection.items || []).filter(x=>x && x.name === card.name);
+  const acOwned = acMine.reduce((a, x)=>a + (x.qty || 1), 0);
+  const acMain = acMine.find(x=>x.set === card.set && String(x.cn || '') === String(card.collector_number || card.cn || '')) || acMine.slice().sort((a, b)=>(b.qty || 1) - (a.qty || 1))[0] || null;
+  const acBinderOk = acMain && acMain.binder && state.collection.binders.some(b=>b.id === acMain.binder) ? acMain.binder : '';
   pushOverlay('addColl', ()=>document.getElementById('addCollOverlay')?.remove());
   let el = document.getElementById('addCollOverlay');
   if(!el){ el = document.createElement('div'); el.className='overlay'; el.id='addCollOverlay'; }
@@ -23778,49 +23794,50 @@ async function openAddToCollection(card){
   el.innerHTML = `<div class="overlay-inner" style="max-width:380px;">
     <main style="padding:14px;">
     <div class="panel-card">
-      <div class="panel-h"><span class="ib">${ICONS.collection}</span>Add to collection</div>
+      <div class="panel-h"><span class="ib">${ICONS.collection}</span>${acT('In collectie', 'In collection')}</div>
       <div style="text-align:center;margin:6px 0 10px;"><img id="acImg" class="${wbClass(card)}" src="${cardImageMed(card)}" alt="${escapeHtml(card.name)}" style="width:120px;"></div>
       <p class="hint" style="margin-bottom:8px;text-align:center;">${escapeHtml(card.name)}</p>
       <button type="button" class="ghost-btn" id="acPic" style="width:100%;margin:0 0 10px;">${inlIco('camera')}<span class="ac-pic-t">${trS('Use your own image…')}</span></button><input type="file" id="acPicFile" accept="image/*" style="display:none;">
       ${(()=>{ const l = ownPicsOf(card.name); return l.length ? `<div class="ac-own" id="acOwn">${l.map((o, i)=>`<button type="button" class="ac-own-b" data-aco="${i}" title="${escapeHtml(o.from)}" aria-label="${escapeHtml((appLang() === 'nl' ? 'Eigen afbeelding' : 'Own image') + (o.from ? ' \u00b7 ' + o.from : ''))}"><img src="${escapeHtml(o.img)}" alt=""></button>`).join('')}</div>` : ''; })()}
       <div class="adv-row"><label>Printing</label><div id="acPdBox">${printsDropdownHtml('acPd', [card], 0, true)}</div></div>
       <div class="adv-row" style="margin-top:10px;"><label>Condition</label>
-        <select id="acCond" class="col-select">${COL_CONDS.map(([k,l])=>`<option value="${k}" ${k==='NM'?'selected':''}>${l}</option>`).join('')}</select>
+        <select id="acCond" class="col-select">${COL_CONDS.map(([k,l])=>`<option value="${k}" ${k===((acMain && acMain.cond) || 'NM')?'selected':''}>${l}</option>`).join('')}</select>
       </div>
-      <div class="adv-row"><label>Foil</label><label class="ac-foil"><input type="checkbox" id="acFoil"> ✨ Foil</label></div>
+      <div class="adv-row"><label>Foil</label><label class="ac-foil"><input type="checkbox" id="acFoil"${acMain && acMain.foil ? ' checked' : ''}> ✨ Foil</label></div>
       ${colLangRowHtml()}
-      <div class="adv-row"><label>Amount</label>
+      <div class="adv-row"><label>Amount${acMine.length > 1 ? ' ' + infoBtnHtml(acT('Je hebt deze kaart op ' + acMine.length + ' plekken: in meer versies of mappen. Het aantal is alles bij elkaar. Dit venster gaat over het exemplaar hierboven; wat eraf gaat, gaat daar eerst af.', 'You have this card in ' + acMine.length + ' places: several printings or binders. The amount is all of them together. This window is about the copy above; what goes, goes from that one first.')) : ''}</label>
         <div class="action-row" style="margin:0;">
           <button class="ghost-btn" id="acQminus" style="flex:none;width:44px;">−</button>
-          <input id="acQty" type="number" min="1" value="1" class="col-filter-input" style="max-width:70px;text-align:center;">
+          <input id="acQty" type="number" min="${acOwned ? 0 : 1}" value="${acOwned || 1}" class="col-filter-input" style="max-width:70px;text-align:center;">
           <button class="ghost-btn" id="acQplus" style="flex:none;width:44px;">＋</button>
         </div>
       </div>
       <div class="adv-row"><label>Binder</label>
         <select id="acBinder" class="col-select">
-          ${ruledBinders().length ? `<option value="__auto__"${(state.colFilter && state.collection.binders.some(b=>b.id===state.colFilter.binder)) ? '' : ' selected'}>✦ ${appLang()==='nl' ? 'Automatisch (map-regels)' : 'Automatic (binder rules)'}</option>` : ''}
-          <option value="">— No binder —</option>
-          ${state.collection.binders.map(b=>`<option value="${b.id}" ${(state.colFilter && state.colFilter.binder===b.id)?'selected':''}>${escapeHtml(b.name)}</option>`).join('')}
-          <option value="__wants__">🔖 Wants list</option>
+          ${ruledBinders().length ? `<option value="__auto__"${acMain || (state.colFilter && state.collection.binders.some(b=>b.id===state.colFilter.binder)) ? '' : ' selected'}>✦ ${appLang()==='nl' ? 'Automatisch (map-regels)' : 'Automatic (binder rules)'}</option>` : ''}
+          <option value=""${acMain && !acBinderOk ? ' selected' : ''}>— No binder —</option>
+          ${state.collection.binders.map(b=>`<option value="${b.id}" ${(acMain ? acBinderOk === b.id : (state.colFilter && state.colFilter.binder===b.id))?'selected':''}>${escapeHtml(b.name)}</option>`).join('')}
+          ${acOwned ? '' : '<option value="__wants__">🔖 Wants list</option>'}
           <option value="__new__">＋ New binder…</option>
         </select>
       </div>
-      <button class="primary-btn" id="acAdd" style="margin-top:12px;">Add to collection</button>
+      <button class="primary-btn" id="acAdd" style="margin-top:12px;">${acT('Opslaan', 'Save')}</button>
       <button class="ghost-btn" id="acCancel" style="width:100%;margin-top:8px;">Cancel</button>
     </div>
     </main>
   </div>`;
-  let prints = [card], sel = 0, loadingPrints = true;
+  let prints = [card], sel = 0, loadingPrints = true, pdTouched = false;
+  if(acMain && acMain.lang){ const ls = document.getElementById('acLang'); if(ls) ls.value = acMain.lang; }
   const paintPd = ()=>{
     const box = document.getElementById('acPdBox');
     if(!box) return;
     box.innerHTML = printsDropdownHtml('acPd', prints, sel, loadingPrints);
-    wirePrintsDropdown(box, 'acPd', (i)=>{ sel = i; paintPd(); paintPic(); });
+    wirePrintsDropdown(box, 'acPd', (i)=>{ sel = i; pdTouched = true; paintPd(); paintPic(); });
   };
   // 4.181: your own picture for this copy (a photo or a file), as on a card in a deck
   // 4.199: a card that wears a picture of your own (in a deck) keeps it; the ones it wears elsewhere are a tap away
   const acOwn = ownPicsOf(card.name);
-  let ownPic = (()=>{ const u = cardImageMedRaw(card); return typeof u === 'string' && u.slice(0, 5) === 'data:' ? u : null; })();
+  let ownPic = (()=>{ const u = acMain ? acMain.img : cardImageMedRaw(card); return typeof u === 'string' && u.slice(0, 5) === 'data:' ? u : null; })();
   // the chosen printing's real picture: a deck copy that wears an own picture lost its real one, so ask the card database
   const isOwnUrl = (u)=>typeof u === 'string' && u.slice(0, 5) === 'data:';
   const realPic = ()=>{ const pr = prints[sel] || card; if(!isOwnUrl(cardImageMedRaw(pr))) return cardImageMed(pr); let u = ''; try{ u = artOverride({ name: card.name }, 'normal'); }catch(e){} return u || ''; };
@@ -23845,14 +23862,15 @@ async function openAddToCollection(card){
         if((d.data||[]).length){
           prints = d.data.slice(0,30);
           sel = Math.max(0, prints.findIndex(p=>p.set===card.set && p.collector_number===card.collector_number));
+          if(acMain){ const mi = prints.findIndex(p=>p.set === acMain.set && String(p.collector_number) === String(acMain.cn || '')); if(mi >= 0) sel = mi; }   // your copy's printing
         }
       }
     }catch(e){}
   }
   loadingPrints = false;
   paintPd(); paintPic();
-  document.getElementById('acQplus')?.addEventListener('click', ()=>{ const q=document.getElementById('acQty'); q.value = (+q.value||1)+1; });
-  document.getElementById('acQminus')?.addEventListener('click', ()=>{ const q=document.getElementById('acQty'); q.value = Math.max(1,(+q.value||1)-1); });
+  document.getElementById('acQplus')?.addEventListener('click', ()=>{ const q=document.getElementById('acQty'); q.value = (isFinite(+q.value) && q.value !== '' ? +q.value : 0) + 1; });
+  document.getElementById('acQminus')?.addEventListener('click', ()=>{ const q=document.getElementById('acQty'), lo = acOwned ? 0 : 1; q.value = Math.max(lo, (isFinite(+q.value) && q.value !== '' ? +q.value : 1) - 1); });
   document.getElementById('acCancel')?.addEventListener('click', closeTopOverlay);
   document.getElementById('acAdd')?.addEventListener('click', ()=>{
     const p = prints[sel] || card;
@@ -23864,12 +23882,61 @@ async function openAddToCollection(card){
         if(!name || !name.trim()) return;
         const b = { id: 'bnd_'+Date.now().toString(36), name: name.trim() };
         state.collection.binders.push(b);
-        finishAdd(p, b.id);
+        (acMain ? finishSave : finishAdd)(p, b.id);
       });
       return;
     }
-    finishAdd(p, chosen);
+    (acMain ? finishSave : finishAdd)(p, chosen);
   });
+  // 4.206: the card is in the collection already: make it what the window says
+  async function finishSave(p, binder){
+    const items = state.collection.items, cond = document.getElementById('acCond').value;
+    const raw = document.getElementById('acQty').value, target = Math.max(0, Math.floor(raw === '' || !isFinite(+raw) ? acOwned : +raw));
+    const foil = !!document.getElementById('acFoil')?.checked, lang = document.getElementById('acLang')?.value || 'en';
+    const main = items.includes(acMain) ? acMain : null;
+    if(!main){ finishAdd(p, binder); return; }   // it left the collection meanwhile (another device)
+    const others = items.filter(x=>x !== main && x && x.name === card.name);
+    const mq = target - others.reduce((a, x)=>a + (x.qty || 1), 0);
+    const pIsMain = !!p && p.set === main.set && String(p.collector_number || p.cn || '') === String(main.cn || '');
+    const samePrint = !pdTouched || pIsMain, picWas = isOwnUrl(main.img) ? main.img : null;
+    const printChange = !samePrint || foil !== !!main.foil || lang !== (main.lang || 'en') || ownPic !== picWas;
+    if(ownPic && ownPic !== picWas && !colOwnFits(ownPic)){ colOwnFull(); return; }
+    if(mq >= 1){
+      let it = main;
+      if(printChange){
+        // the printing's own fields again; everything else your copy carries stays
+        let slim;
+        if(!samePrint || (pIsMain && p.prices)){ slim = slimForCollection(p); if(foil) colFoilSlim(slim, p, true); }
+        else { slim = { name: main.name, set: main.set, set_name: main.set_name, cn: main.cn, img: main.img, eur: main.eur }; if(foil) slim.foil = true; }
+        if(!foil) delete slim.foil;
+        Object.keys(slim).forEach(k=>{ if(slim[k] === undefined) delete slim[k]; });
+        await colLangApply(slim, lang, !ownPic);
+        if(ownPic) slim.img = ownPic;
+        else if(isOwnUrl(slim.img)){ const rp = realPic(); if(rp) slim.img = rp; }
+        it = Object.assign({}, main, slim);
+        if(!slim.foil) delete it.foil;
+        if(!slim.lang) delete it.lang;
+        const at = items.indexOf(main); if(at >= 0) items[at] = it;
+      }
+      it.cond = cond; it.qty = mq;
+      if(binder === '__auto__') binder = await routeBinder({ ...it, cond, qty: mq }, {});
+      it.binder = binder || null;
+      // it now reads like another copy you have: they become one
+      const own = isOwnUrl(it.img);
+      const twin = items.find(x=>x !== it && x.name === it.name && x.set === it.set && String(x.cn || '') === String(it.cn || '') && x.cond === it.cond && !!x.foil === !!it.foil && (x.binder || null) === (it.binder || null) && (x.lang || 'en') === (it.lang || 'en') && (own ? x.img === it.img : !isOwnUrl(x.img)));
+      if(twin){ twin.qty = (twin.qty || 1) + it.qty; items.splice(items.indexOf(it), 1); }
+    } else {
+      // your copy goes, and what is still too many goes from the others, the newest first
+      items.splice(items.indexOf(main), 1);
+      let need = -mq;
+      others.sort((a, b)=>(b.addedAt || 0) - (a.addedAt || 0)).forEach(x=>{ if(need <= 0) return; const k = Math.min(need, x.qty || 1); x.qty = (x.qty || 1) - k; need -= k; if(x.qty <= 0){ const i = items.indexOf(x); if(i >= 0) items.splice(i, 1); } });
+    }
+    if(target > 0) state.collection.wantsManual = state.collection.wantsManual.filter(w=>w.name !== card.name);
+    saveCollection();
+    toast(target > 0 ? (acNl ? `${card.name}: ${target} in je collectie.` : `${card.name}: ${target} in your collection.`) : (acNl ? `${card.name} is uit je collectie gehaald.` : `${card.name} is out of your collection.`));
+    closeTopOverlay();
+    try{ if(state.screen === 'collection' || state.screen === 'decklist') render(); }catch(e){}   // the count marks follow
+  }
   async function finishAdd(p, binder){
     const cond = document.getElementById('acCond').value;
     const qty = Math.max(1, +document.getElementById('acQty').value || 1);
@@ -23895,7 +23962,7 @@ async function openAddToCollection(card){
     saveCollection();
     toast(binder ? `${slim.name} ×${qty} → ${brBinderName(binder)}` : `${slim.name} ×${qty} added to your collection.`);
     closeTopOverlay();
-    if(state.screen==='collection') render();
+    if(state.screen==='collection' || state.screen === 'decklist') render();   // 4.206: the count marks follow
   }
 }
 
@@ -36256,7 +36323,7 @@ function renderCardSheet(d, card, loc, idx){
   // Share · Tags · ∞ into three icon buttons: never a row of one.
   const _pairTC = `<div class="cs-pair">${_tag}${_cmb}</div>`;
   const _trio = `<div class="cs-pair cs-trio"><button class="ghost-btn" id="csShare" title="${trS('Share')}" aria-label="${trS('Share')}"><span class="ib">${ICONS.share}</span></button><button class="ghost-btn" id="csTags" title="${trS('Tags')}" aria-label="${trS('Tags')}"><span class="ib">${ICONS.tag}</span></button>${_cmb}</div>`;
-  const _coll = `<button class="ghost-btn" id="csCollSheet" style="width:100%;"><span class="ib">${ICONS.collection}</span>${trS('Add to collection')}</button>`;
+  const _coll = `<button class="ghost-btn" id="csCollSheet" style="width:100%;"><span class="ib">${ICONS.collection}</span>${appLang() === 'nl' ? 'In collectie' : 'In collection'}</button>`;   // 4.206
   if(d && d._view){
     // 4.1: a friend's deck cannot change here -- its card page suggests instead
     const nlv = appLang() === 'nl', inMain = loc === 'main', nofr = !d._view.pid;
