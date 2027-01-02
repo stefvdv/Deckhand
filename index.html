@@ -12749,13 +12749,18 @@ function cardUse(name){
    which deck: first a copy of the printing the deck already shows, then the rest in order (plain before foil).
    - A deck chooses a printing: the copy that deck gets becomes that printing too -- that copy alone.
    - A copy changes printing, or a copy comes in: the deck that gets it shows that printing.
-   Basic lands keep their own, and a copy with a picture of your own is left alone. A maybeboard, a deck that
-   stays out of the collection and someone else's saved deck take no part (they get no copies). */
+   Basic lands keep their own. A maybeboard, a deck that stays out of the collection and someone else's saved
+   deck take no part (they get no copies).
+   4.209: a picture of your own goes along, both ways. A deck slot and a copy that wear the same picture belong
+   together before anything else. Room is limited (0.6 MB in the collection, 1.2 MB a deck): where a picture
+   does not fit, that side keeps what it had. */
 function pkOwnPic(u){ return typeof u === 'string' && u.slice(0, 5) === 'data:'; }
 function pkSame(it, p){ return !!p && String(it.set || '').toLowerCase() === p.set && String(it.cn || '') === p.cn; }
 function deckPrintOf(dd, name){
   const c = deckLeaders(dd).concat(dd.cards || []).find(x=>x && x.name === name);
-  return c ? { set: String(c.set || '').toLowerCase(), cn: String(c.collector_number || ''), foil: !!c._foilPick } : null;
+  if(!c) return null;
+  const img = cardImageMedRaw(c);
+  return { set: String(c.set || '').toLowerCase(), cn: String(c.collector_number || ''), foil: !!c._foilPick, pic: pkOwnPic(img) ? img : '' };
 }
 function colHandOut(name){
   let rows = []; try{ rows = cardUse(name).rows.filter(r=>r.got > 0); }catch(e){}
@@ -12765,6 +12770,7 @@ function colHandOut(name){
   const left = new Map(items.map(it=>[it, it.qty || 1])), need = new Map(rows.map(r=>[r.id, r.got])), out = [];
   const take = (r, it)=>{ const k = Math.min(need.get(r.id), left.get(it)); if(k <= 0) return; left.set(it, left.get(it) - k); need.set(r.id, need.get(r.id) - k); out.push({ id: r.id, it, n: k }); };
   const P = new Map(rows.map(r=>{ const dd = getDeck(r.id); return [r.id, dd ? deckPrintOf(dd, name) : null]; }));
+  rows.forEach(r=>{ const p = P.get(r.id); if(p && p.pic) items.forEach(it=>{ if(it.img === p.pic) take(r, it); }); });   // 4.209: the same own picture
   rows.forEach(r=>{ const p = P.get(r.id); if(p) items.forEach(it=>{ if(pkSame(it, p) && !!it.foil === p.foil) take(r, it); }); });
   rows.forEach(r=>{ const p = P.get(r.id); if(p) items.forEach(it=>{ if(pkSame(it, p)) take(r, it); }); });
   rows.forEach(r=>items.forEach(it=>take(r, it)));
@@ -12774,34 +12780,49 @@ function colHandOut(name){
 function colHandedTo(name, d){
   try{ const h = d && colHandOut(name).find(x=>x.id === d.id && x.it.set && x.it.cn); return h ? h.it : null; }catch(e){ return null; }
 }
-/* a deck chose a printing: the copies it gets become that printing. ho: colHandOut(name) from BEFORE the deck
-   changed. Returns how many copies changed. */
-function deckPrintToCol(d, name, chosen, ho){
-  if(!d || !chosen || isBasicLandCard(chosen) || pkOwnPic(cardImageMedRaw(chosen))) return 0;
+/* a deck chose a printing or a picture of your own: the copies it gets follow. ho: colHandOut(name) from BEFORE
+   the deck changed; prevPic: the own picture the slot wore before (''). Returns { n: copies changed, full: a
+   picture found no room }. */
+function deckPrintToCol(d, name, chosen, ho, prevPic){
+  const R = { n: 0, full: false };
+  if(!d || !chosen || isBasicLandCard(chosen)) return R;
   const items = state.collection.items, foil = !!chosen._foilPick, cs = String(chosen.set || '').toLowerCase(), cc = String(chosen.collector_number || '');
-  let n = 0;
+  const img = cardImageMedRaw(chosen), pic = pkOwnPic(img) ? img : '';
   (ho || []).filter(x=>x.id === d.id).forEach(x=>{
     const it = x.it, at = items.indexOf(it);
-    if(at < 0 || pkOwnPic(it.img)) return;
-    const samePr = String(it.set || '').toLowerCase() === cs && String(it.cn || '') === cc;
-    if(samePr && !!it.foil === foil) return;
-    const slim = colFoilSlim(slimForCollection(chosen), chosen, foil);
-    Object.keys(slim).forEach(k=>{ if(slim[k] === undefined) delete slim[k]; });
-    if(samePr){ delete slim.img; }   // only plain or foil changed: the picture (a language version) stays
+    if(at < 0) return;
+    let slim;
+    if(pic){
+      // a picture of your own: the copy wears it; its set, number and price stay what they are
+      if(it.img === pic) return;
+      if(!items.some(y=>y && y.img === pic) && !colOwnFits(pic)){ R.full = true; return; }
+      slim = { img: pic };
+    } else {
+      if(pkOwnPic(it.img) && it.img !== prevPic) return;   // a picture you gave this copy yourself, not the deck's: left alone
+      const samePr = String(it.set || '').toLowerCase() === cs && String(it.cn || '') === cc;
+      if(samePr && !!it.foil === foil && !pkOwnPic(it.img)) return;
+      slim = colFoilSlim(slimForCollection(chosen), chosen, foil);
+      Object.keys(slim).forEach(k=>{ if(slim[k] === undefined) delete slim[k]; });
+      if(samePr && !pkOwnPic(it.img)) delete slim.img;   // only plain or foil changed: the picture (a language version) stays
+      slim._foil = foil; slim._lang = !samePr;
+    }
     const k = Math.min(x.n, it.qty || 1);
+    const drop = { foil: slim._foil === false, lang: !!slim._lang }; delete slim._foil; delete slim._lang;
     let nw;
     if(k >= (it.qty || 1)){ nw = Object.assign({}, it, slim); items[at] = nw; }
     else { it.qty = (it.qty || 1) - k; nw = Object.assign({}, it, slim, { qty: k }); items.splice(at, 0, nw); }
-    if(!foil) delete nw.foil;
-    if(!samePr) delete nw.lang;
-    // the same printing in the same binder already: one line
-    const twin = items.find(y=>y !== nw && y && y.name === nw.name && y.set === nw.set && String(y.cn || '') === String(nw.cn || '') && y.cond === nw.cond && !!y.foil === !!nw.foil && (y.binder || null) === (nw.binder || null) && (y.lang || 'en') === (nw.lang || 'en') && !pkOwnPic(y.img));
+    if(drop.foil) delete nw.foil;
+    if(drop.lang) delete nw.lang;
+    // the same card in the same binder already: one line
+    const twin = items.find(y=>y !== nw && y && y.name === nw.name && y.cond === nw.cond && (y.binder || null) === (nw.binder || null) && (pic ? y.img === pic : (y.set === nw.set && String(y.cn || '') === String(nw.cn || '') && !!y.foil === !!nw.foil && (y.lang || 'en') === (nw.lang || 'en') && !pkOwnPic(y.img))));
     if(twin){ twin.qty = (twin.qty || 1) + (nw.qty || 1); items.splice(items.indexOf(nw), 1); }
-    n += k;
+    R.n += k;
   });
-  if(n){ saveCollection(); liveRefresh(name); }
-  return n;
+  if(R.n){ saveCollection(); liveRefresh(name); }
+  return R;
 }
+/* how much room a deck has left for own pictures */
+function pkDeckFits(dd, pic){ return 1200000 - ownPicChars([dd.admiral, dd.partner].concat(dd.cards || [], dd.maybeboard || [])) >= String(pic || '').length; }
 /* copies changed printing or came in: the decks that get them show that printing.
    list: [{ it, full, ids }] -- it: the copy as it is now; full: its Scryfall card; ids: the decks that had this
    copy before it changed (left out for a new copy: the decks that get it now). Returns the decks that changed. */
@@ -12809,17 +12830,30 @@ function colPrintToDecks(list){
   const touched = [];
   (list || []).forEach(x=>{
     try{
-      const it = x.it, full = x.full;
-      if(!it || !full || full.name !== it.name || isBasicLandCard(full) || pkOwnPic(it.img)) return;
-      if(String(full.set || '').toLowerCase() !== String(it.set || '').toLowerCase() || String(full.collector_number || '') !== String(it.cn || '')) return;   // not this copy's card
+      const it = x.it, full = x.full, pic = it && pkOwnPic(it.img) ? it.img : '';
+      if(!it || (!pic && !full)) return;
+      if(!pic){
+        if(full.name !== it.name || isBasicLandCard(full)) return;
+        if(String(full.set || '').toLowerCase() !== String(it.set || '').toLowerCase() || String(full.collector_number || '') !== String(it.cn || '')) return;   // not this copy's card
+      }
       const ids = x.ids || colHandOut(it.name).filter(h=>h.it === it).map(h=>h.id);
-      const same = (c)=>String(c.set || '').toLowerCase() === String(it.set || '').toLowerCase() && String(c.collector_number || '') === String(it.cn || '') && !!c._foilPick === !!it.foil;
-      const make = (old)=>{ const nc = JSON.parse(JSON.stringify(full)); delete nc._scanFoil; delete nc._foilPick; delete nc.pin; if(it.foil) nc._foilPick = true; if(old && old.pin) nc.pin = 1; return nc; };
+      // printing: the slot becomes the copy's card; an own picture: the slot keeps its card and wears the picture (4.209)
+      const same = (c)=>pic ? cardImageMedRaw(c) === pic : (String(c.set || '').toLowerCase() === String(it.set || '').toLowerCase() && String(c.collector_number || '') === String(it.cn || '') && !!c._foilPick === !!it.foil && !pkOwnPic(cardImageMedRaw(c)));
+      const make = (old)=>{
+        if(pic){
+          const iu = { small: pic, normal: pic }, nc = Object.assign({}, old, { id: 'custom_' + Date.now(), image_uris: iu, pin: 1 });
+          if(nc.card_faces) nc.card_faces = nc.card_faces.map(f=>Object.assign({}, f, { image_uris: iu }));
+          return nc;
+        }
+        const nc = JSON.parse(JSON.stringify(full)); delete nc._scanFoil; delete nc._foilPick; delete nc.pin; delete nc._ownPic; delete nc._ownIt;
+        if(it.foil) nc._foilPick = true; if(old && old.pin) nc.pin = 1; return nc;
+      };
       ids.forEach(id=>{
         const dd = getDeck(id); if(!dd || dd._view || dd.collected) return;
         let ch = false;
-        ['admiral', 'partner'].forEach(k=>{ const c = dd[k]; if(c && c.name === it.name && !same(c)){ dd[k] = make(c); ch = true; } });
-        (dd.cards || []).forEach((c, i)=>{ if(c && c.name === it.name && !same(c)){ dd.cards[i] = make(c); ch = true; } });
+        const ok = (c)=>c && c.name === it.name && !same(c) && !isBasicLandCard(c) && (!pic || pkDeckFits(dd, pic) || [dd.admiral, dd.partner].concat(dd.cards || []).some(y=>y && cardImageMedRaw(y) === pic));
+        ['admiral', 'partner'].forEach(k=>{ const c = dd[k]; if(ok(c)){ dd[k] = make(c); ch = true; } });
+        (dd.cards || []).forEach((c, i)=>{ if(ok(c)){ dd.cards[i] = make(c); ch = true; } });
         if(ch){ dd._undoQuiet = true; scheduleSave(dd); if(!touched.includes(dd)) touched.push(dd); }
       });
     }catch(e){}
@@ -12834,6 +12868,11 @@ function colPrintToDecks(list){
 function pkShownMsg(chosen){
   const f = chosen && chosen._foilPick ? ' \u2728 foil' : '', sn = (chosen && chosen.set_name) || '';
   return appLang() === 'nl' ? `Versie: ${sn}${f}.` : `Now showing the ${sn}${f} printing.`;
+}
+/* one short line for the message: the collection followed, or a picture found no room there */
+function pkColNote(n, full){
+  const nl = appLang() === 'nl';
+  return n ? (nl ? ' Ook in je collectie.' : ' Also in your collection.') : full ? (nl ? ' Geen ruimte meer voor eigen afbeeldingen in je collectie.' : ' No room left for own images in your collection.') : '';
 }
 /* one short line for the message: which decks follow */
 function pkDecksNote(ds){
@@ -13572,10 +13611,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.208';
+const APP_VERSION = '4.209';
 const CHANGELOG_NOTES = {
-  en: ['Deck printing also sets your copy', 'Copy’s printing also sets its deck', 'New copy: its deck shows that printing', 'Only the copy that deck gets changes'],
-  nl: ['Versie in deck geldt ook voor je kaart', 'Versie in collectie geldt ook in deck', 'Nieuw exemplaar: deck toont die versie', 'Alleen het exemplaar van dat deck']
+  en: ['Own image in a deck: your copy gets it', 'Own image on a copy: its deck shows it', 'Real printing again: both go back'],
+  nl: ['Eigen foto in deck: ook op je kaart', 'Eigen foto op kaart: ook in het deck', 'Gewone versie terug: allebei terug']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -13584,6 +13623,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2027-01-02';
 const CHANGELOG_HISTORY = [
+  { v: '4.208', d: '2027-01-02', en: ['Deck printing also sets your copy', 'Copy’s printing also sets its deck', 'New copy: its deck shows that printing', 'Only the copy that deck gets changes'], nl: ['Versie in deck geldt ook voor je kaart', 'Versie in collectie geldt ook in deck', 'Nieuw exemplaar: deck toont die versie', 'Alleen het exemplaar van dat deck'] },
   { v: '4.207', d: '2027-01-02', en: ['Collection: changes show at once', 'Card: the tile behind it follows', 'Card: the count mark follows too', 'Search: tile marks follow at once'], nl: ['Collectie: wijziging meteen zichtbaar', 'Kaart: de tegel erachter loopt mee', 'Kaart: het teken op de kaart ook', 'Zoeken: tekens op tegels lopen mee'] },
   { v: '4.206', d: '2027-01-02', en: ['Card: Add to collection is In collection', 'In collection: shows how many you have', 'In collection: Save sets the amount', 'Export list: tap it to type in it'], nl: ['Kaart: In collectie i.p.v. toevoegen', 'In collectie: toont hoeveel je hebt', 'In collectie: Opslaan zet het aantal', 'Exportlijst: tik erin om te typen'] },
   { v: '4.205', d: '2027-01-02', en: ['Collection menu: Export as a list', 'Export: choose which binders go in', 'Export: loose cards are a choice too'], nl: ['Collectiemenu: Exporteer als lijst', 'Export: kies welke mappen meedoen', 'Export: losse kaarten ook te kiezen'] },
@@ -24040,7 +24080,7 @@ async function openAddToCollection(card){
     if(target > 0) state.collection.wantsManual = state.collection.wantsManual.filter(w=>w.name !== card.name);
     saveCollection();
     // 4.208: another printing or foil for your copy: the decks that have it follow (p is that printing's card)
-    let pkDs = []; try{ if(pkNow && printChange && p && (!samePrint || pIsMain)) pkDs = colPrintToDecks([{ it: pkNow, full: p, ids: pkIds }]); }catch(e){}
+    let pkDs = []; try{ if(pkNow && printChange && (pkOwnPic(pkNow.img) || (p && (!samePrint || pIsMain)))) pkDs = colPrintToDecks([{ it: pkNow, full: p, ids: pkIds }]); }catch(e){}
     toast((target > 0 ? (acNl ? `${card.name}: ${target} in je collectie.` : `${card.name}: ${target} in your collection.`) : (acNl ? `${card.name} is uit je collectie gehaald.` : `${card.name} is out of your collection.`)) + pkDecksNote(pkDs));
     closeTopOverlay();
     if(pkDs.some(d=>d.id === state.activeDeckId) && state.screen === 'decklist' && (state.overlayStack || []).some(o=>o && /^card(Sheet|Info)$/.test(o.id))) closeTopOverlay();   // the card page showed the old printing: back to the list, where the new one stands
@@ -37833,9 +37873,9 @@ async function openPrintingGrid(card, onPick, gOpts){
       // 1.18: the place decides: a deck slot or a collection copy takes the
       // image itself; anywhere else it is that place's pick
       if(gOpts && typeof gOpts.onCustom === 'function'){
-        gOpts.onCustom(custom);
+        const pkNote = gOpts.onCustom(custom);
         closeTopOverlay(); closeTopOverlay();
-        toast(trS('Custom image set for this card.'));
+        toast(trS('Custom image set for this card.') + (typeof pkNote === 'string' ? pkNote : ''));
         setTimeout(()=>{ try{ render(); }catch(err){} }, 30);
         return;
       }
@@ -38002,28 +38042,30 @@ function openPrintingPicker(d, card, loc, idx){
   openPrintingGrid(card, (picked)=>{
     // 1.39: this deck's slot wears the pick; other decks keep their own
     const chosen = Object.assign({}, picked, { pin: 1 });
-    let ho = []; try{ if(loc !== 'maybe' && !d._view) ho = colHandOut(card.name); }catch(e){}   // 4.208: before the deck changes
+    let ho = [], prevPic = ''; try{ if(loc !== 'maybe' && !d._view){ ho = colHandOut(card.name); prevPic = (deckPrintOf(d, card.name) || {}).pic || ''; } }catch(e){}   // 4.208: before the deck changes
     if(loc==='admiral') d.admiral = chosen;
     else if(loc==='partner') d.partner = chosen;
     else pinAllCopies(loc==='maybe' ? d.maybeboard : d.cards, idx, chosen);   // 2.58: the whole stack (Forest ×30)
     scheduleSave(d);
-    let inCol = 0; try{ inCol = deckPrintToCol(d, card.name, chosen, ho); }catch(e){}   // 4.208: the copy this deck gets follows
+    let inCol = 0, inFull = false; try{ const r = deckPrintToCol(d, card.name, chosen, ho, prevPic); inCol = r.n; inFull = r.full; }catch(e){}   // 4.208: the copy this deck gets follows
     // Picking a printing finishes the errand: close the card sheet too and
     // land back on the deck list, where the confirmation and new art show.
     // 1.101: only when that sheet is still open -- on the PC the card menu
     // already closed when the printings opened, and one step back too many
     // left the deck for its folder.
     if((state.overlayStack || []).some(o=>o && /^card(Sheet|Info)$/.test(o.id))) closeTopOverlay();
-    toast(pkShownMsg(chosen) + (inCol ? (appLang() === 'nl' ? ' Ook in je collectie.' : ' Also in your collection.') : ''));
+    toast(pkShownMsg(chosen) + pkColNote(inCol, inFull));
     setTimeout(()=>{ try{ render(); }catch(e){} }, 30);
   }, { onCustom: (custom)=>{
     // 1.18: your own image dresses THIS slot only
     const chosen = Object.assign({}, card, { id: custom.id, image_uris: custom.image_uris, pin: 1 });
     if(chosen.card_faces) chosen.card_faces = chosen.card_faces.map(f=>Object.assign({}, f, { image_uris: custom.image_uris }));
+    let ho = []; try{ if(loc !== 'maybe' && !d._view) ho = colHandOut(card.name); }catch(e){}   // 4.209: before the deck changes
     if(loc==='admiral') d.admiral = chosen;
     else if(loc==='partner') d.partner = chosen;
     else pinAllCopies(loc==='maybe' ? d.maybeboard : d.cards, idx, chosen);   // 2.58
     scheduleSave(d);
+    try{ const r = deckPrintToCol(d, card.name, chosen, ho, ''); return pkColNote(r.n, r.full); }catch(e){ return ''; }   // 4.209: the copy this deck gets wears it too
   } });
 }
 /* 2.58: a deck shows a card's copies as one stack, so a chosen printing
@@ -41554,8 +41596,10 @@ function openCardInfo(card, opts){
     }, { onCustom: (custom)=>{
       // 1.18: your own image dresses THIS copy only
       const it = state.collection.items[colIdx]; if(!it) return;
+      let pkIds = []; try{ pkIds = colHandOut(it.name).filter(h=>h.it === it).map(h=>h.id); }catch(e){}   // 4.209: the decks that have this copy
       it.img = custom.image_uris.normal;
       saveCollection(); state._colDirty = true; liveRefresh();
+      try{ return pkDecksNote(colPrintToDecks([{ it, ids: pkIds }])); }catch(e){ return ''; }   // 4.209
     } }), 40);
   });
   document.getElementById('ciPrint')?.addEventListener('click', ()=>openPrintingBrowse(card, opts));
