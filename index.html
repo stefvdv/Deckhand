@@ -6072,6 +6072,12 @@ html.tag-typing:not(.desk) body > .overlay{bottom:0 !important;}
 .cx-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 18px;}
 .cx-sw{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 2px;cursor:pointer;font-size:15px;color:var(--ink-text);}
 .cx-filt{margin-top:4px;font-size:13px;color:var(--brass);}
+/* 4.205: which binders go into the list: two columns, a chosen one is the filled gold chip of the binder rules */
+.cx-pick{display:grid;grid-template-columns:1fr 1fr;gap:6px;max-height:30vh;overflow-y:auto;overscroll-behavior:contain;}
+.deckpick .cx-chip{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;margin:0;padding:9px 12px;background:transparent;background-image:none;border:1px solid var(--hair-2);border-radius:10px;box-shadow:none;color:var(--ink-text);font-size:14px;font-weight:500;text-align:left;cursor:pointer;}
+.cx-chip .n{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.cx-chip .c{flex:none;font-size:12.5px;opacity:0.75;font-family:'JetBrains Mono',monospace;}
+.deckpick .cx-chip.on{background:var(--gold) !important;background-image:none !important;border-color:var(--gold) !important;color:#241A04 !important;-webkit-text-fill-color:#241A04;font-weight:800;}
 .cx-text{min-height:150px;max-height:38vh;margin:0;white-space:pre;overflow:auto;resize:none;}
 #colExportSheet .xn-acts button{display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;}
 #colExportSheet .xn-acts .ib{display:inline-flex;}
@@ -13469,10 +13475,10 @@ lsBigReady();
    FRESH START (the maker, 9 Oct 2026): the line that ran to 1.41 starts over at
    1.0, the version shared with friends. A device that last saw a higher
    number simply adopts 1.0 (see maybeShowChangelog). */
-const APP_VERSION = '4.204';
+const APP_VERSION = '4.205';
 const CHANGELOG_NOTES = {
-  en: ['Binder menu: Export as a list', 'Export follows your filter', 'Wants: Sell list is gone from the menu', 'Packages: camera beside the field'],
-  nl: ['Mapmenu: Exporteer als lijst', 'Export volgt je filter', 'Wants: Verkooplijst is uit het menu', 'Pakketten: camera naast het veld']
+  en: ['Collection menu: Export as a list', 'Export: choose which binders go in', 'Export: loose cards are a choice too'],
+  nl: ['Collectiemenu: Exporteer als lijst', 'Export: kies welke mappen meedoen', 'Export: losse kaarten ook te kiezen']
 };
 /* The history. PUBLISHER, every release: move the previous CHANGELOG_NOTES
    to the top of CHANGELOG_HISTORY (with its date), then write the new notes
@@ -13481,6 +13487,7 @@ const CHANGELOG_NOTES = {
    button appears once there is a history: 1.0 is the starting point). */
 const APP_DATE = '2027-01-02';
 const CHANGELOG_HISTORY = [
+  { v: '4.204', d: '2027-01-02', en: ['Binder menu: Export as a list', 'Export follows your filter', 'Wants: Sell list is gone from the menu', 'Packages: camera beside the field'], nl: ['Mapmenu: Exporteer als lijst', 'Export volgt je filter', 'Wants: Verkooplijst is uit het menu', 'Pakketten: camera naast het veld'] },
   { v: '4.203', d: '2027-01-02', en: ['Deck: camera stands beside the add bar', 'Trade: camera stands beside the bar', 'Collection menu: Scan cards', 'In a binder: Scan cards in the menu'], nl: ['Deck: camera staat naast de balk', 'Ruilen: camera staat naast de balk', 'Collectiemenu: Kaarten scannen', 'In een map: Kaarten scannen in menu'] },
   { v: '4.202', d: '2027-01-02', en: ['Price filter: two handles, from and to', 'Binders: export as a text list', 'Export: pick amount, set, number, foil', 'Collection: back from binder keeps spot'], nl: ['Prijsfilter: twee stippen, van en tot', 'Mappen: exporteren als tekstlijst', 'Export: kies aantal, set, nummer, foil', 'Collectie: terug uit map houdt je plek'] },
   { v: '4.201', d: '2027-01-02', en: ['Card marks: in decks / in collection', 'Green, yellow or red per deck', 'Collection marks: green or red only', 'Tap a mark: decks with tick or cross'], nl: ['Kaarttekens: in decks / in collectie', 'Groen, geel of rood per deck', 'Collectie: tekens alleen groen of rood', 'Tik op teken: decks met vink of kruis'] },
@@ -21155,32 +21162,63 @@ function colExportText(rows, o){
   rows.forEach(r=>{ let t = r.name; if(o.set && r.set) t += ' (' + r.set + ')'; if(o.cn && r.cn) t += ' ' + r.cn; if(o.foil && r.foil) t += ' *F*'; m.set(t, (m.get(t) || 0) + r.qty); });
   return Array.from(m.entries()).sort((a, b)=>a[0].localeCompare(b[0])).map(([t, n])=>(o.q ? n + ' ' : '') + t).join('\n');
 }
+/* 4.205: from the overview (id '__pick__') you choose which binders go into the list: a gold chip is in. "Loose
+   cards" are the cards in no binder. A filter on the overview counts here too. The choice stays for the session. */
+function colExportPool(){
+  const ids = new Set((state.collection.binders || []).map(b=>b.id));
+  const filt = state.screen === 'collection' && !state.colFilter.binder && colFilterActive();
+  const l = (filt ? colFilteredItems() : (state.collection.items || [])).filter(it=>it && it.name);
+  return { filt, items: l.map(it=>({ k: it.binder && ids.has(it.binder) ? it.binder : '', r: { name: it.name, qty: it.qty || 1, set: String(it.set || '').toUpperCase(), cn: String(it.cn || ''), foil: !!it.foil } })) };
+}
 function openColExport(id){
   const nl = appLang() === 'nl', T = (a, b)=>nl ? a : b;
   const b = (state.collection.binders || []).find(x=>x.id === id);
-  const title = id === '__all__' ? T('Alle kaarten', 'All cards') : id === '__wants__' ? 'Wants' : (b ? b.name : '');
+  const pickMode = id === '__pick__', pool = pickMode ? colExportPool() : null;
+  const title = pickMode ? T('Collectie', 'Collection') : id === '__all__' ? T('Alle kaarten', 'All cards') : id === '__wants__' ? 'Wants' : (b ? b.name : '');
   const o = state._colExp = state._colExp || { q: true, set: true, cn: true, foil: true };
-  const shown = colExportShown(id), rows = colExportRows(id, shown), total = rows.reduce((a, r)=>a + r.qty, 0);
-  if(!rows.length){ toast(shown ? T('Je filter laat geen kaarten over.', 'Your filter leaves no cards.') : T('Hier zitten geen kaarten in.', 'There are no cards in here.')); return; }
+  const shown = pickMode ? pool.filt : colExportShown(id);
+  let rows = pickMode ? [] : colExportRows(id, shown), total = rows.reduce((a, r)=>a + r.qty, 0);
+  if(pickMode ? !pool.items.length : !rows.length){ toast(shown ? T('Je filter laat geen kaarten over.', 'Your filter leaves no cards.') : T('Hier zitten geen kaarten in.', 'There are no cards in here.')); return; }
+  // the chips: every binder that holds cards (of what the filter shows), then the loose cards
+  let chips = [], pick = null;
+  if(pickMode){
+    const cnt = new Map(); pool.items.forEach(x=>cnt.set(x.k, (cnt.get(x.k) || 0) + x.r.qty));
+    chips = (state.collection.binders || []).filter(x=>cnt.has(x.id)).map(x=>({ k: x.id, n: x.name || '', c: cnt.get(x.id) }));
+    if(cnt.has('')) chips.push({ k: '', n: T('Losse kaarten', 'Loose cards'), c: cnt.get('') });
+    const keep = Array.isArray(state._colExpPick) ? state._colExpPick.filter(k=>chips.some(c=>c.k === k)) : null;
+    pick = new Set(keep && keep.length ? keep : chips.map(c=>c.k));
+  }
+  const chipsHtml = pickMode ? `<div class="cx-pick" id="cxPick"><button type="button" class="cx-chip cx-all" id="cxAll"><span class="n">${T('Alles', 'All')}</span></button>${chips.map(c=>`<button type="button" class="cx-chip" data-cxb="${escapeHtml(c.k)}"><span class="n">${escapeHtml(c.n)}</span><span class="c">${c.c}</span></button>`).join('')}</div>` : '';
   const sw = (k, l)=>`<label class="cx-sw"><span>${l}</span><span class="toggle-switch"><input type="checkbox" data-cx="${k}"${o[k] ? ' checked' : ''}><span class="track"></span><span class="knob"></span></span></label>`;
   // column-reverse sheet: the buttons come first and sit at the foot, by the thumb
   const el = xSheet('colExportSheet', `<div class="xn-acts"><button type="button" class="primary-btn" id="cxCopy">${mIco('copy')}${T('Kopi\u00ebren', 'Copy')}</button><button type="button" class="ghost-btn" id="cxFile">${mIco('export')}.txt</button><button type="button" class="ghost-btn" data-xclose>${T('Sluiten', 'Close')}</button></div>
     <div class="cx-grid">${sw('q', T('Aantal', 'Amount'))}${sw('set', 'Set')}${sw('cn', T('Nummer', 'Number'))}${sw('foil', 'Foil')}</div>
     <textarea class="bulk-textarea cx-text" id="cxText" readonly spellcheck="false"></textarea>
+    ${chipsHtml}
     <div class="bc-head"><div><b>${escapeHtml(title)}</b> <span class="hint" id="cxN"></span>${shown ? `<div class="cx-filt">${T('Alleen wat je filter toont', 'Only what your filter shows')}</div>` : ''}</div></div>`);
   const ta = el.querySelector('#cxText');
   const paint = ()=>{
+    if(pickMode){
+      rows = pool.items.filter(x=>pick.has(x.k)).map(x=>x.r); total = rows.reduce((a, r)=>a + r.qty, 0);
+      state._colExpPick = Array.from(pick);
+      el.querySelectorAll('[data-cxb]').forEach(c=>{ const on = pick.has(c.dataset.cxb); c.classList.toggle('on', on); c.setAttribute('aria-pressed', String(on)); });
+      const all = el.querySelector('#cxAll'), full = pick.size === chips.length; all.classList.toggle('on', full); all.setAttribute('aria-pressed', String(full));
+    }
     const txt = colExportText(rows, o), lines = txt ? txt.split('\n').length : 0;
     ta.value = txt; ta.scrollTop = 0;
     el.querySelector('#cxN').textContent = '\u00b7 ' + total + ' ' + (total === 1 ? T('kaart', 'card') : T('kaarten', 'cards')) + ' \u00b7 ' + lines + ' ' + (lines === 1 ? T('regel', 'line') : T('regels', 'lines'));
   };
   el.querySelectorAll('[data-cx]').forEach(i=>i.addEventListener('change', ()=>{ o[i.dataset.cx] = i.checked; paint(); }));
+  el.querySelectorAll('[data-cxb]').forEach(c=>c.addEventListener('click', ()=>{ const k = c.dataset.cxb; if(pick.has(k)) pick.delete(k); else pick.add(k); paint(); }));
+  el.querySelector('#cxAll')?.addEventListener('click', ()=>{ if(pick.size === chips.length) pick.clear(); else chips.forEach(c=>pick.add(c.k)); paint(); });   // all in, or none
   el.querySelector('#cxCopy').addEventListener('click', ()=>{
+    if(!ta.value){ toast(T('Kies eerst een map.', 'Choose a binder first.')); return; }
     const done = ()=>toast(T('Lijst gekopieerd.', 'List copied.')), hand = ()=>{ try{ ta.focus(); ta.select(); if(document.execCommand('copy')){ done(); return; } }catch(e){} toast(T('Selecteer de lijst en kopieer hem zelf.', 'Select the list and copy it yourself.')); };
     try{ if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(ta.value).then(done).catch(hand); return; } }catch(e){}
     hand();
   });
   el.querySelector('#cxFile').addEventListener('click', ()=>{
+    if(!ta.value){ toast(T('Kies eerst een map.', 'Choose a binder first.')); return; }
     try{
       const url = URL.createObjectURL(new Blob([ta.value], { type: 'text/plain' }));
       const safe = String(title || 'deckhand').replace(/[^\w\- ]+/g, '').trim() || 'deckhand';
@@ -21335,6 +21373,7 @@ function wireCollectionPage(){
       }],
       ['fabImport', mIco('import') + trS('Import'), ()=>openCollectionImport()],
       ...(isDesk() ? [] : [['fabScan', mIco('camera') + (appLang() === 'nl' ? 'Kaarten scannen' : 'Scan cards'), ()=>openScanner({ from: 'col' })]]),   // 4.203
+      ['fabExport', mIco('export') + (appLang() === 'nl' ? 'Exporteer als lijst' : 'Export as a list'), ()=>openColExport('__pick__')],   // 4.205: you choose the binders
     ].concat(ruledBinders().length ? [['fabResort', '<span class="ib"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></span>' + (appLang() === 'nl' ? 'Mappen opnieuw sorteren' : 'Re-sort binders'), ()=>binderResort()]] : []).concat([
       ['fabView', folderViewToggleLabel('col'), ()=>{ setFolderView('col', folderView('col') === 'list' ? 'tiles' : 'list'); render(); scrollToPageFoot(); }]
     ]));
